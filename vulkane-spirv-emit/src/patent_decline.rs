@@ -120,6 +120,7 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::ProxyFence { .. }
         | Stmt::Fence { .. }
         | Stmt::Assume { .. }
+        | Stmt::ScheduleHint { .. }
         | Stmt::Mma { .. }
         | Stmt::TileLoad { .. }
         | Stmt::TileMma { .. }

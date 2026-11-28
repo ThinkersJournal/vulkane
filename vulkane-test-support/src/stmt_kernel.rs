@@ -4,8 +4,8 @@
 
 use unpopped::exec::ExecId;
 use unpopped::exec::{AllocDecl, Extent, LaunchShape, MemorySpace};
-use unpopped::ir::{BinaryOp, ScalarExpr};
-use unpopped::kernel::{Block, BufferRole, KernelFn, Param, Place, Stmt};
+use unpopped::ir::{BinaryOp, ScalarExpr, UnaryOp};
+use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, ScheduleHint, Stmt};
 use unpopped_vocab::ElementKind::U32;
 
 /// The kernel whose whole body is `stmt`.
@@ -117,5 +117,126 @@ pub fn assume_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
             kernel(vec![store(1), fact(), store(2), fact()]),
         ),
         ("alone", kernel(vec![]), kernel(vec![fact()])),
+    ]
+}
+
+/// The 22 libm members unpopped 0.66.0 added to `UnaryOp` (15) and `BinaryOp` (7), each as a checker-valid-or-named kernel over one `F32`
+/// load and store: `(name, kernel)`. Many are refused by the CHECKER (`OpNotComputed`: the oracle does not compute them yet), the rest reach
+/// the emitter, which must refuse BY NAME with a typed error and never panic. `Ldexp`, `Jn` and `Yn` carry an integer-valued operand
+/// (`3.0`), the only form the checker admits for them.
+#[must_use]
+pub fn libm_kernels() -> Vec<(&'static str, KernelFn)> {
+    use unpopped_vocab::ElementKind::F32;
+    let place = || Place::Logical {
+        buffer: 0,
+        coords: vec![ScalarExpr::Exec(ExecId::ThreadIdx(0))],
+    };
+    let x = || Box::new(ScalarExpr::Local(0));
+    let int_valued = || Box::new(ScalarExpr::Const(3.0));
+    let kernel = |value: ScalarExpr| {
+        let mut k = KernelFn::new(
+            "libm_probe",
+            F32,
+            vec![Param::buffer("out", F32, BufferRole::ReadWrite, Some(1))],
+            vec![LocalDecl::scalar(F32)],
+            Block(vec![
+                Stmt::Load {
+                    local: 0,
+                    place: place(),
+                },
+                Stmt::Store {
+                    place: place(),
+                    value,
+                },
+            ]),
+        );
+        k.launch = Some(LaunchShape::new([32, 1, 1], [1, 1, 1]));
+        k
+    };
+    let mut out = Vec::new();
+    for (name, op) in [
+        ("Erfinv", UnaryOp::Erfinv),
+        ("Erfcinv", UnaryOp::Erfcinv),
+        ("Erfcx", UnaryOp::Erfcx),
+        ("Normcdf", UnaryOp::Normcdf),
+        ("Normcdfinv", UnaryOp::Normcdfinv),
+        ("Tgamma", UnaryOp::Tgamma),
+        ("Sinpi", UnaryOp::Sinpi),
+        ("Cospi", UnaryOp::Cospi),
+        ("J0", UnaryOp::J0),
+        ("J1", UnaryOp::J1),
+        ("Y0", UnaryOp::Y0),
+        ("Y1", UnaryOp::Y1),
+        ("CylBesselI0", UnaryOp::CylBesselI0),
+        ("CylBesselI1", UnaryOp::CylBesselI1),
+        ("RoundAway", UnaryOp::RoundAway),
+    ] {
+        out.push((name, kernel(ScalarExpr::Unary(op, x()))));
+    }
+    for (name, op, first_is_int) in [
+        ("Hypot", BinaryOp::Hypot, false),
+        ("Rhypot", BinaryOp::Rhypot, false),
+        ("Ldexp", BinaryOp::Ldexp, false),
+        ("RemIeee", BinaryOp::RemIeee, false),
+        ("Fdim", BinaryOp::Fdim, false),
+        ("Jn", BinaryOp::Jn, true),
+        ("Yn", BinaryOp::Yn, true),
+    ] {
+        let (a, b) = match (name, first_is_int) {
+            ("Ldexp", _) => (x(), int_valued()),
+            (_, true) => (int_valued(), x()),
+            _ => (x(), x()),
+        };
+        out.push((name, kernel(ScalarExpr::Binary(op, a, b))));
+    }
+    out
+}
+
+/// `Stmt::ScheduleHint` (unpopped 0.66.0, U55) means nothing: the oracle runs a kernel as if the hint were absent, ignoring it is always
+/// correct, and it is never a fence or a barrier. Every emitter here OMITS it. `(label, without, with)`: the same kernel with and without
+/// the hint (both kinds, `Barrier` and `GroupBarrier`) in three placements; the emitter test is byte-equal emission plus a control that two
+/// different kernels do NOT emit equal text.
+#[must_use]
+pub fn schedule_hint_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
+    let store = |v: i64| Stmt::Store {
+        place: Place::Logical {
+            buffer: 0,
+            coords: vec![ScalarExpr::ConstInt(0, U32)],
+        },
+        value: ScalarExpr::ConstInt(v, U32),
+    };
+    let barrier = || Stmt::ScheduleHint {
+        hint: ScheduleHint::Barrier { mask: 0 },
+    };
+    let group = || Stmt::ScheduleHint {
+        hint: ScheduleHint::GroupBarrier {
+            mask: 0x8,
+            size: 2,
+            id: 1,
+        },
+    };
+    let kernel = |body: Vec<Stmt>| {
+        let mut k = KernelFn::new(
+            "hint_probe",
+            U32,
+            vec![Param::buffer("out", U32, BufferRole::ReadWrite, Some(1))],
+            vec![],
+            Block(body),
+        );
+        k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+        k
+    };
+    vec![
+        (
+            "first",
+            kernel(vec![store(7)]),
+            kernel(vec![barrier(), store(7)]),
+        ),
+        (
+            "between and last, both kinds",
+            kernel(vec![store(1), store(2)]),
+            kernel(vec![store(1), group(), store(2), barrier()]),
+        ),
+        ("alone", kernel(vec![]), kernel(vec![group()])),
     ]
 }

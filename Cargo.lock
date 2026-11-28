@@ -438,8 +438,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a57a0a323e025e92fad1805cab641c252d1854c7643549058f49359455873d8b"
 dependencies = [
  "kiss-vulkan-vocab 0.6.0",
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.65.1",
+ "unpopped-vocab 0.65.1",
 ]
 
 [[package]]
@@ -450,8 +450,8 @@ checksum = "14880e311ed6614cc12e5cb67d037edbe31ada3f915e5517448cc648555a128f"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",
- "unpopped",
- "unpopped-convert",
+ "unpopped 0.65.1",
+ "unpopped-convert 0.65.1",
 ]
 
 [[package]]
@@ -1979,7 +1979,19 @@ dependencies = [
  "libm",
  "serde",
  "serde_json",
- "unpopped-vocab",
+ "unpopped-vocab 0.65.1",
+]
+
+[[package]]
+name = "unpopped"
+version = "0.66.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d325eb36670b2bc4df8583603b2aa8eb3ea453c2e66b828ffbf6f1279d32ef0e"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+ "unpopped-vocab 0.66.0",
 ]
 
 [[package]]
@@ -1989,18 +2001,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d800943ff5d5a134e8fcfe3def1e93884039b8d9308c1357202c8bf57ec69a5"
 dependencies = [
  "tree-sitter",
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.65.1",
+ "unpopped-vocab 0.65.1",
+]
+
+[[package]]
+name = "unpopped-convert"
+version = "0.66.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d022cb3913d35ced4fccbfd9716051549b30ed362c9a0c379374731af582d4b6"
+dependencies = [
+ "tree-sitter",
+ "unpopped 0.66.0",
+ "unpopped-vocab 0.66.0",
 ]
 
 [[package]]
 name = "unpopped-cpu-c"
-version = "0.65.1"
+version = "0.66.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca66474c7ded34ee0b7f403683471741dc9c92625c3df04107511ae85fdfe893"
+checksum = "855796943d2c0c1bb577e9a243e953f9aa0fc71666ccb236fed6e84b04c62548"
 dependencies = [
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.66.0",
+ "unpopped-vocab 0.66.0",
 ]
 
 [[package]]
@@ -2008,6 +2031,16 @@ name = "unpopped-vocab"
 version = "0.65.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1fad1982a4e130be9ef8d07db599530b760cc0747492213b07a499afdb25664"
+dependencies = [
+ "float8",
+ "half",
+]
+
+[[package]]
+name = "unpopped-vocab"
+version = "0.66.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30f10aaee889df19281d2ae98c2bf1c1dcadc9694583324c9d7d2bfb3f6bcf7d"
 dependencies = [
  "float8",
  "half",
@@ -2094,8 +2127,8 @@ dependencies = [
 name = "vulkane-glsl-emit"
 version = "0.35.1"
 dependencies = [
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.66.0",
+ "unpopped-vocab 0.66.0",
  "vulkane",
  "vulkane-kernel-text",
  "vulkane-spirv-emit",
@@ -2108,10 +2141,10 @@ version = "0.35.1"
 dependencies = [
  "fishstringer-slang-emit",
  "tempfile",
- "unpopped",
- "unpopped-convert",
+ "unpopped 0.66.0",
+ "unpopped-convert 0.66.0",
  "unpopped-cpu-c",
- "unpopped-vocab",
+ "unpopped-vocab 0.66.0",
  "vulkane",
  "vulkane-hlsl-parse",
  "vulkane-kernel-text",
@@ -2125,17 +2158,17 @@ version = "0.35.1"
 dependencies = [
  "tree-sitter",
  "tree-sitter-hlsl",
- "unpopped",
- "unpopped-convert",
- "unpopped-vocab",
+ "unpopped 0.66.0",
+ "unpopped-convert 0.66.0",
+ "unpopped-vocab 0.66.0",
 ]
 
 [[package]]
 name = "vulkane-kernel-text"
 version = "0.35.1"
 dependencies = [
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.66.0",
+ "unpopped-vocab 0.66.0",
 ]
 
 [[package]]
@@ -2146,8 +2179,8 @@ version = "0.35.1"
 name = "vulkane-msl-emit"
 version = "0.35.1"
 dependencies = [
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.66.0",
+ "unpopped-vocab 0.66.0",
  "vulkane-kernel-text",
  "vulkane-test-support",
 ]
@@ -2173,9 +2206,9 @@ dependencies = [
  "fishstringer-slang-emit",
  "rspirv",
  "tempfile",
- "unpopped",
+ "unpopped 0.66.0",
  "unpopped-cpu-c",
- "unpopped-vocab",
+ "unpopped-vocab 0.66.0",
  "vulkane",
  "vulkane-kernel-text",
  "vulkane-spirv-parse",
@@ -2195,8 +2228,8 @@ name = "vulkane-test-support"
 version = "0.35.1"
 dependencies = [
  "tempfile",
- "unpopped",
- "unpopped-vocab",
+ "unpopped 0.66.0",
+ "unpopped-vocab 0.66.0",
  "vulkane",
  "vulkane-spirv-emit",
 ]
@@ -2206,9 +2239,9 @@ name = "vulkane-wgsl-emit"
 version = "0.35.1"
 dependencies = [
  "naga",
- "unpopped",
+ "unpopped 0.66.0",
  "unpopped-cpu-c",
- "unpopped-vocab",
+ "unpopped-vocab 0.66.0",
  "vulkane",
  "vulkane-kernel-text",
  "vulkane-spirv-emit",

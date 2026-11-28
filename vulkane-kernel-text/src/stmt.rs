@@ -188,6 +188,9 @@ impl W<'_> {
             // cannot change defined behaviour) and the migration note lets an emitter ignore it. Emitting nothing keeps every
             // kernel a front end gives a `multiple_of` fact; a hint is a later row, after the target's documented hint is read.
             Stmt::Assume { .. } => Ok(()),
+            // U55 (unpopped 0.66): a scheduling hint (`sched_barrier`-style) means nothing and ignoring it is always correct (the
+            // migration note); it is never a fence or a barrier. Omitted; no AMD lowering has a patent read, so none is spelled.
+            Stmt::ScheduleHint { .. } => Ok(()),
             other => Err(self.no(format!(
                 "`Stmt::{}` is not lowered (v1: Let, Load, Assign, Store, MaskedLoad, MaskedStore, Barrier, Fence, atomics where the dialect spells them, control flow){}",
                 stmt_name(other),
