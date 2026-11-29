@@ -436,7 +436,7 @@ fn f64_binary_tol(op: BinaryOp) -> Tol {
 }
 
 /// Every `f64` case: each unary and binary op the `f32` oracle runs (the op lists, `F32_UNARY` and `F32_BINARY`), `Asinh`, `Acosh`,
-/// `Atanh` and `Cbrt`, three constants-in-the-body cases and the four arithmetic operators, at `f64`. **No case is dropped here for being declined**: an emitter that does not lower an op at `f64` declines it
+/// `Atanh` and `Cbrt`, five constants-in-the-body cases and the four arithmetic operators, at `f64`. **No case is dropped here for being declined**: an emitter that does not lower an op at `f64` declines it
 /// (`try_generate` returns `Err`) and the device test reports it as declined, so the list is the whole family the oracle could cover,
 /// and what each emitter accepts is read off the emitter. Needs a device with `shaderFloat64` and a host C compiler.
 #[must_use]
@@ -475,12 +475,17 @@ pub fn f64_cases() -> Vec<Case> {
     }
     // Constants IN THE BODY (not read from a buffer): a literal that does not survive a round trip through `f32` (`0.1`, `1.0e200`,
     // `1 + 2^-52`) tells an emitter that spells an `f64` constant with an `f32` literal from one that does not.
-    let consts: [(&str, f64, Build); 3] = [
+    let consts: [(&str, f64, Build); 5] = [
         ("mul_0p1", 0.1, || input(0) * konst(0.1)),
         ("add_large", 1.0e200, || input(0) + konst(1.0e200)),
         ("sub_one_plus_eps", 1.000_000_000_000_000_2, || {
             input(0) - konst(1.000_000_000_000_000_2)
         }),
+        // A constant that is an intrinsic ARGUMENT, and one that stands alone, not the operand of an arithmetic operator.
+        ("max_0p1", 0.1, || {
+            input(0).binary(BinaryOp::Max, konst(0.1))
+        }),
+        ("alone_0p1", 0.1, || konst(0.1) + konst(0.2)),
     ];
     for (tag, _value, build) in consts {
         let name = format!("k_{tag}_f64");
@@ -626,7 +631,7 @@ mod f64_agree_tests {
     #[test]
     fn the_f64_cases_are_well_formed() {
         let cases = f64_cases();
-        assert_eq!(cases.len(), 31 + 4 + 3 + 14 + 4);
+        assert_eq!(cases.len(), 31 + 4 + 5 + 14 + 4);
         for c in &cases {
             assert_eq!(c.dt, ElementKind::F64);
             let n = c.inputs[0].len();
