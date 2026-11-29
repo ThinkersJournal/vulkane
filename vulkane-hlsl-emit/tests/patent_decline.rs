@@ -361,3 +361,30 @@ fn every_new_libm_member_is_refused_with_a_typed_error() {
         }
     }
 }
+
+/// Every multimem form the unpopped checker admits since 0.66.5 and 0.66.7 (and the 0.66.0 forms and `multimem.st`): the kernels pass the checker,
+/// and no emitter here lowers any of them, so each is REFUSED with a typed error, never lowered and never a panic. HLSL goes through
+/// `fishstringer-slang-emit`, whose refusal text this test does not pin.
+#[test]
+fn every_multimem_form_is_refused_with_a_typed_error() {
+    let all = vulkane_test_support::stmt_kernel::multimem_kernels();
+    assert!(
+        all.len() > 200,
+        "the table covers ld_reduce, red and st: {}",
+        all.len()
+    );
+    for (label, k) in &all {
+        check_kernel(k)
+            .unwrap_or_else(|e| panic!("{label}: the kernel must be checker-valid: {e:?}"));
+        match Hlsl.lower_kernel(k) {
+            Err(
+                LowerError::UnsupportedKernel { detail }
+                | LowerError::UnsupportedOp { detail }
+                | LowerError::UnsupportedDtype { detail, .. },
+            ) => {
+                assert!(!detail.is_empty(), "{label}: a refusal with a reason");
+            }
+            other => panic!("{label}: wanted a typed refusal, got {other:?}"),
+        }
+    }
+}
