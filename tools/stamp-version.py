@@ -156,7 +156,13 @@ def stamp_manifest(t, old, new, ws_old):
         t = set_table_version(t, "package", old, new)
     if workspace_version(t) == old:
         t = set_table_version(t, "workspace.package", old, new)
-    return stamp_dep_lines(t, re.escape(old), new), (nm.group(1) if carries and nm else None)
+    t = stamp_dep_lines(t, re.escape(old), new)
+    # 2026-11-29 (vulkane, found by pm-assist): a workspace `path` + `version = "0.N"` (two-part) requirement is NOT the full x.y.z the lines above
+    # match; a minor/major stamp left it behind and `cargo metadata --locked` exited 101. Move such a requirement to the new minor.
+    omm, nmm = ".".join(old.split(".")[:2]), ".".join(new.split(".")[:2])
+    if omm != nmm:
+        t = stamp_dep_lines(t, re.escape(omm), nmm)
+    return t, (nm.group(1) if carries and nm else None)
 
 
 def manifest_changes(root, old, new):
