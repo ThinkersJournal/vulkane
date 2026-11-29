@@ -199,3 +199,41 @@ fn every_multimem_form_is_refused_with_a_typed_error() {
         }
     }
 }
+
+/// ROADMAP 8w: the `coverage` table and the emitter agree. For every ruled kind (and `Ballot`, which `collective_is_ruled` admits) at
+/// subgroup scope, `coverage_in(true, ..)` says Lowered and this emitter lowers the kernel, so the table cannot say
+/// "declined for exposure" where the emitter lowers (the stale answer of #186 and #195), nor the reverse.
+#[test]
+fn the_coverage_table_agrees_with_this_emitter_on_every_ruled_collective() {
+    use unpopped::kernel::{CollectiveKind, Stmt, VoteKind};
+    use vulkane_kernel_text::{Coverage, coverage_in};
+    let mut kinds = vulkane_test_support::collective_kernel::kinds();
+    kinds.push(("vote_ballot", CollectiveKind::Vote(VoteKind::Ballot)));
+    for (name, kind) in kinds {
+        let k = vulkane_test_support::collective_kernel::kernel(kind);
+        let stmt = k
+            .body
+            .0
+            .iter()
+            .find(|s| matches!(s, Stmt::Collective { .. }))
+            .expect("the kernel holds its collective")
+            .clone();
+        assert_eq!(
+            coverage_in(true, &stmt),
+            Coverage::Lowered,
+            "{name}: the table"
+        );
+        let lowered = Msl.lower_kernel(&k);
+        if name == "vote_ballot" {
+            // KNOWN DIVERGENCE (stated, not hidden): `collective_is_ruled` admits `Ballot` (so the table says Lowered: it is not
+            // refused for exposure), but MSL declines it for a different reason, an unmeasured `simd_vote` mask conversion.
+            // When MSL lowers it this arm fails and the exception is deleted.
+            assert!(
+                matches!(&lowered, Err(LowerError::UnsupportedKernel { detail }) if detail.contains("Ballot")),
+                "vote_ballot: MSL declines Ballot as unmeasured ({lowered:?})"
+            );
+            continue;
+        }
+        assert_eq!(lowered.is_ok(), true, "{name}: the emitter ({lowered:?})");
+    }
+}
