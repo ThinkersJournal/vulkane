@@ -335,6 +335,9 @@ impl Kc<'_> {
             // U50 (unpopped 0.64): omitted, as in the shared walker. `OpAssumeTrueKHR` needs `SPV_KHR_expect_assume`, which
             // this emitter does not enable; a hint is a later row, after the extension's documented use is read.
             Stmt::Assume { .. } => Ok(()),
+            // U55 (unpopped 0.66): a scheduling hint (`sched_barrier`-style) means nothing and ignoring it is always correct (the
+            // migration note); it is never a fence or a barrier. Omitted; no AMD lowering has a patent read, so none is spelled.
+            Stmt::ScheduleHint { .. } => Ok(()),
             other => Err(refuse(
                 self.kernel,
                 format!(

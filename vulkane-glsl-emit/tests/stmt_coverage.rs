@@ -114,3 +114,56 @@ fn an_assume_never_changes_the_emitted_code_of_the_rest_of_the_kernel() {
         "control: two different kernels must not emit equal text"
     );
 }
+
+/// The 22 libm members of unpopped 0.66.0 (7 `BinaryOp`, 15 `UnaryOp`): every one is REFUSED with a typed error, never lowered and never a
+/// panic. Table-driven over `libm_kernels()`: some are refused by the checker (`OpNotComputed`, naming the op), the rest by the emitter's own
+/// operation gate.
+#[test]
+fn every_new_libm_member_is_refused_with_a_typed_error() {
+    let all = vulkane_test_support::stmt_kernel::libm_kernels();
+    assert_eq!(all.len(), 22, "7 binary + 15 unary members");
+    for (name, k) in &all {
+        match Glsl.lower_kernel(k) {
+            Err(
+                unpopped::backend::LowerError::UnsupportedKernel { detail }
+                | unpopped::backend::LowerError::UnsupportedOp { detail }
+                | unpopped::backend::LowerError::UnsupportedDtype { detail, .. },
+            ) => {
+                assert!(
+                    detail.contains(name),
+                    "{name}: the refusal must name the operation: {detail}"
+                );
+            }
+            other => panic!("{name}: wanted a typed refusal, got {other:?}"),
+        }
+    }
+}
+
+/// `Stmt::ScheduleHint` (unpopped 0.66.0, U55) is omitted: the emission with the hint(s) equals the emission without them, byte for byte, in
+/// every placement and for both kinds; and the comparison is not vacuous (two different kernels do not emit equal text).
+#[test]
+fn a_schedule_hint_never_changes_the_emitted_code_of_the_rest_of_the_kernel() {
+    let pairs = vulkane_test_support::stmt_kernel::schedule_hint_pairs();
+    for (label, without, with) in &pairs {
+        unpopped::kernel::check_kernel(with)
+            .unwrap_or_else(|e| panic!("{label}: the hint kernel must be checker-valid: {e:?}"));
+        let a = Glsl
+            .lower_kernel(without)
+            .unwrap_or_else(|e| panic!("{label}: the kernel without the hint must lower: {e:?}"));
+        let b = Glsl
+            .lower_kernel(with)
+            .unwrap_or_else(|e| panic!("{label}: the kernel with the hint must lower: {e:?}"));
+        assert_eq!(
+            format!("{a:?}"),
+            format!("{b:?}"),
+            "{label}: a ScheduleHint changed the emitted code"
+        );
+    }
+    let one = Glsl.lower_kernel(&pairs[0].1).expect("lowers");
+    let other = Glsl.lower_kernel(&pairs[1].1).expect("lowers");
+    assert_ne!(
+        format!("{one:?}"),
+        format!("{other:?}"),
+        "control: two different kernels must not emit equal text"
+    );
+}

@@ -38,7 +38,9 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::AtomicRmw { .. }
         | Stmt::AtomicCas { .. }
         // Lowered BY OMISSION (unpopped 0.64, U50): a value fact that reads and writes nothing; no emitted text.
-        | Stmt::Assume { .. } => Coverage::Lowered,
+        | Stmt::Assume { .. }
+        // Lowered BY OMISSION (unpopped 0.66, U55): a scheduling hint means nothing and ignoring it is always correct.
+        | Stmt::ScheduleHint { .. } => Coverage::Lowered,
         Stmt::Call { .. } | Stmt::CallTuple { .. } | Stmt::ExternCall { .. } => {
             Coverage::Row("ROADMAP row 8g: device function calls are not lowered yet")
         }

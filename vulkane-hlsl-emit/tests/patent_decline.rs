@@ -311,3 +311,53 @@ fn an_assume_never_changes_the_emitted_code_of_the_rest_of_the_kernel() {
         "control: two different kernels must not emit equal text"
     );
 }
+
+/// `Stmt::ScheduleHint` (unpopped 0.66.0, U55) is omitted: the emission with the hint(s) equals the emission without them, byte for byte, in
+/// every placement and for both kinds; and the comparison is not vacuous. HLSL goes through `fishstringer-slang-emit`, which omits it since
+/// 0.16 (its own take of unpopped 0.66).
+#[test]
+fn a_schedule_hint_never_changes_the_emitted_code_of_the_rest_of_the_kernel() {
+    let pairs = vulkane_test_support::stmt_kernel::schedule_hint_pairs();
+    for (label, without, with) in &pairs {
+        check_kernel(with)
+            .unwrap_or_else(|e| panic!("{label}: the hint kernel must be checker-valid: {e:?}"));
+        let a = Hlsl
+            .lower_kernel(without)
+            .unwrap_or_else(|e| panic!("{label}: the kernel without the hint must lower: {e:?}"));
+        let b = Hlsl
+            .lower_kernel(with)
+            .unwrap_or_else(|e| panic!("{label}: the kernel with the hint must lower: {e:?}"));
+        assert_eq!(
+            format!("{a:?}"),
+            format!("{b:?}"),
+            "{label}: a ScheduleHint changed the emitted code"
+        );
+    }
+    let one = Hlsl.lower_kernel(&pairs[0].1).expect("lowers");
+    let other = Hlsl.lower_kernel(&pairs[1].1).expect("lowers");
+    assert_ne!(
+        format!("{one:?}"),
+        format!("{other:?}"),
+        "control: two different kernels must not emit equal text"
+    );
+}
+
+/// The 22 libm members of unpopped 0.66.0: every one is REFUSED with a typed error, never lowered and never a panic. HLSL refuses an F32
+/// kernel before it reaches the operation (no float-control spelling), so the refusal names the dtype, not the op: this pins a typed refusal.
+#[test]
+fn every_new_libm_member_is_refused_with_a_typed_error() {
+    let all = vulkane_test_support::stmt_kernel::libm_kernels();
+    assert_eq!(all.len(), 22, "7 binary + 15 unary members");
+    for (name, k) in &all {
+        match Hlsl.lower_kernel(k) {
+            Err(
+                LowerError::UnsupportedKernel { detail }
+                | LowerError::UnsupportedOp { detail }
+                | LowerError::UnsupportedDtype { detail, .. },
+            ) => {
+                assert!(!detail.is_empty(), "{name}: a refusal with a reason");
+            }
+            other => panic!("{name}: wanted a typed refusal, got {other:?}"),
+        }
+    }
+}
