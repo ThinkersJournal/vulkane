@@ -220,6 +220,6 @@ fn the_coverage_table_agrees_with_this_emitter_on_every_ruled_collective() {
             "{name}: the table"
         );
         let lowered = Wgsl.lower_kernel(&k);
-        assert_eq!(lowered.is_ok(), true, "{name}: the emitter ({lowered:?})");
+        assert!(lowered.is_ok(), "{name}: the emitter ({lowered:?})");
     }
 }
