@@ -138,3 +138,35 @@ fn a_schedule_hint_never_changes_the_emitted_code_of_the_rest_of_the_kernel() {
         "control: two different kernels must not emit equal text"
     );
 }
+
+/// Every multimem form the unpopped checker admits since 0.66.5 and 0.66.7 (64-bit integer and `F64` `ld_reduce` and `red`, `And`/`Or`/`Xor`,
+/// `Relaxed` `red`, `Block`/`Device` scope, plus the 0.66.0 forms and `multimem.st`): the kernels pass the checker, and no emitter here lowers
+/// any of them, so each is REFUSED with a typed error, never lowered and never a panic.
+#[test]
+fn every_multimem_form_is_refused_with_a_typed_error() {
+    let all = vulkane_test_support::stmt_kernel::multimem_kernels();
+    assert!(
+        all.len() > 200,
+        "the table covers ld_reduce, red and st: {}",
+        all.len()
+    );
+    for (label, k) in &all {
+        unpopped::kernel::check_kernel(k)
+            .unwrap_or_else(|e| panic!("{label}: the kernel must be checker-valid: {e:?}"));
+        match SpirV.lower_kernel(k) {
+            Err(
+                unpopped::backend::LowerError::UnsupportedKernel { detail }
+                | unpopped::backend::LowerError::UnsupportedOp { detail }
+                | unpopped::backend::LowerError::UnsupportedDtype { detail, .. },
+            ) => {
+                assert!(
+                    detail.contains("Multicast")
+                        || detail.contains("Release")
+                        || detail.contains("multimem"),
+                    "{label}: the refusal must name the multimem form (or its memory order): {detail}"
+                );
+            }
+            other => panic!("{label}: wanted a typed refusal, got {other:?}"),
+        }
+    }
+}

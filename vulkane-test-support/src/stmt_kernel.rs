@@ -5,7 +5,9 @@
 use unpopped::exec::ExecId;
 use unpopped::exec::{AllocDecl, Extent, LaunchShape, MemorySpace};
 use unpopped::ir::{BinaryOp, ScalarExpr, UnaryOp};
-use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, ScheduleHint, Stmt};
+use unpopped::kernel::{
+    AtomicOp, Block, BufferRole, KernelFn, LocalDecl, MemoryOrder, Param, Place, ScheduleHint, Stmt,
+};
 use unpopped_vocab::ElementKind::U32;
 
 /// The kernel whose whole body is `stmt`.
@@ -239,4 +241,190 @@ pub fn schedule_hint_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
         ),
         ("alone", kernel(vec![]), kernel(vec![group()])),
     ]
+}
+
+/// Every multimem form the unpopped checker admits (0.66.0, 0.66.5 and 0.66.7), as `(label, kernel)` over a launch of two devices: the
+/// reducing read (`Stmt::MulticastLoadReduce`, PTX `multimem.ld_reduce`), the reduction into every copy (`Stmt::AtomicRmw` on a
+/// `Place::Multicast`, `multimem.red`) and the store to every copy (`Stmt::Store` on a `Place::Multicast`, `multimem.st`). No emitter
+/// here lowers any of them: each must refuse with a typed error, never lower and never panic. The test asserts each kernel is
+/// checker-valid, so a refusal is the emitter's own and not the checker's.
+#[must_use]
+pub fn multimem_kernels() -> Vec<(String, KernelFn)> {
+    use unpopped::exec::Scope;
+    use unpopped_vocab::ElementKind::{F32, F64, I32, I64, U32, U64};
+    let place = || Place::Multicast {
+        buffer: 0,
+        coords: vec![ScalarExpr::ConstInt(0, U32)],
+    };
+    let kernel = |t: unpopped_vocab::ElementKind, stmt: Stmt| {
+        let mut k = KernelFn::new(
+            "multimem_probe",
+            t,
+            vec![Param::buffer("buf", t, BufferRole::ReadWrite, Some(1))],
+            vec![LocalDecl::scalar(t)],
+            Block(vec![stmt]),
+        );
+        k.launch = Some(LaunchShape::new([32, 1, 1], [1, 1, 1]).with_devices(2));
+        k
+    };
+    let value = |t: unpopped_vocab::ElementKind| {
+        if matches!(t, F32 | F64) {
+            ScalarExpr::Const(1.0)
+        } else {
+            ScalarExpr::ConstInt(1, t)
+        }
+    };
+    let mut out = Vec::new();
+    // ld_reduce: (element, ops)
+    let ld: [(unpopped_vocab::ElementKind, &[AtomicOp]); 6] = [
+        (
+            I32,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (
+            U32,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (
+            I64,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (
+            U64,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (F32, &[AtomicOp::Add]),
+        (F64, &[AtomicOp::Add]),
+    ];
+    for (t, ops) in ld {
+        for op in ops {
+            for order in [MemoryOrder::Relaxed, MemoryOrder::Acquire] {
+                out.push((
+                    format!("ld_reduce {t:?} {op:?} {order:?}"),
+                    kernel(
+                        t,
+                        Stmt::MulticastLoadReduce {
+                            local: 0,
+                            place: place(),
+                            op: *op,
+                            order,
+                        },
+                    ),
+                ));
+            }
+        }
+    }
+    // red: an AtomicRmw on a Multicast place (no `old`, order Relaxed or Release, scope Block, Device or System)
+    let red: [(unpopped_vocab::ElementKind, &[AtomicOp]); 5] = [
+        (
+            I32,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (
+            U32,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (
+            I64,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (
+            U64,
+            &[
+                AtomicOp::Add,
+                AtomicOp::Min,
+                AtomicOp::Max,
+                AtomicOp::And,
+                AtomicOp::Or,
+                AtomicOp::Xor,
+            ],
+        ),
+        (F32, &[AtomicOp::Add]),
+    ];
+    let red_f64: [(unpopped_vocab::ElementKind, &[AtomicOp]); 1] = [(F64, &[AtomicOp::Add])];
+    for (t, ops) in red.into_iter().chain(red_f64) {
+        for op in ops {
+            for order in [MemoryOrder::Relaxed, MemoryOrder::Release] {
+                for scope in [Scope::Block, Scope::Device, Scope::System] {
+                    out.push((
+                        format!("red {t:?} {op:?} {order:?} {scope:?}"),
+                        kernel(
+                            t,
+                            Stmt::AtomicRmw {
+                                op: *op,
+                                place: place(),
+                                value: value(t),
+                                old: None,
+                                order,
+                                scope,
+                            },
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    // st: a Store to a Multicast place (I32, U32, F32)
+    for t in [I32, U32, F32] {
+        out.push((
+            format!("st {t:?}"),
+            kernel(
+                t,
+                Stmt::Store {
+                    place: place(),
+                    value: value(t),
+                },
+            ),
+        ));
+    }
+    out
 }
