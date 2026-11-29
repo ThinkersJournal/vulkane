@@ -145,9 +145,11 @@ fn pairs(values: &[u32]) -> Vec<Vec<u32>> {
 fn unary_tol(op: UnaryOp) -> Tol {
     use UnaryOp::*;
     match op {
-        Neg | Abs | Floor | Ceil | Trunc | Round | Relu | Step => Tol::Exact,
-        // `sign(+-0)` is 0, and which zero a device returns is not specified (Lavapipe: `-0`).
-        Sign => Tol::ZeroSign,
+        Neg | Abs | Floor | Ceil | Trunc | Round | Step => Tol::Exact,
+        // `sign(+-0)` is 0, and which zero a device returns is not specified (Lavapipe: `-0`). `relu(-0)` is `max(-0, 0)`, an IEEE
+        // `maxNum` tie of two zeros: the NVIDIA GeForce RTX 4070 (621.40) returns `+0` where the host keeps `-0`, found when
+        // `VULKANE_DEVICE_NAME` first ran this oracle on that adapter (the Radeon, the first compute device, returns `-0`).
+        Sign | Relu => Tol::ZeroSign,
         // Vulkan gives these no tight accuracy bound; Lavapipe's `asin`/`acos` are a few 1e-5 off.
         Sin | Cos | Tan | Asin | Acos => TRIG,
         _ => CLOSE,
@@ -335,9 +337,9 @@ pub fn cases() -> Vec<Case> {
 // An `f64` element is two device words, low then high, so an `f64` case's columns hold `2 * rows` words and its results do too.
 
 /// Values chosen to tell a real double from an `f32` that was widened: `1 + 2^-52`, `0.1` and `pi` do not survive a round trip
-/// through `f32`, and `1e300` does not fit one. No subnormals: whether a device flushes them is a float-controls question this
+/// through `f32`, and `1.0e200` does not fit one. No subnormals: whether a device flushes them is a float-controls question this
 /// oracle does not ask.
-const F64_VALUES: [f64; 15] = [
+const F64_SAMPLES: [f64; 15] = [
     -3.5,
     -2.5,
     -0.0,
@@ -350,15 +352,14 @@ const F64_VALUES: [f64; 15] = [
     0.1,
     std::f64::consts::PI,
     -std::f64::consts::E,
-    1e300,
-    -1e300,
-    1e-300,
+    1.0e200,
+    -1.0e200,
+    1.0e-200,
 ];
 
 /// The words of `values`, low then high.
-fn f64_words(values: &[f64]) -> Vec<u32> {
-    values
-        .iter()
+fn f64_words(vals: &[f64]) -> Vec<u32> {
+    vals.iter()
         .flat_map(|v| {
             let b = v.to_bits();
             [b as u32, (b >> 32) as u32]
@@ -366,11 +367,11 @@ fn f64_words(values: &[f64]) -> Vec<u32> {
         .collect()
 }
 
-/// All ordered pairs of `F64_VALUES` as two parallel word columns.
+/// All ordered pairs of `F64_SAMPLES` as two parallel word columns.
 fn f64_pairs() -> Vec<Vec<u32>> {
     let (mut a, mut b) = (Vec::new(), Vec::new());
-    for &x in &F64_VALUES {
-        for &y in &F64_VALUES {
+    for &x in &F64_SAMPLES {
+        for &y in &F64_SAMPLES {
             a.push(x);
             b.push(y);
         }
@@ -451,7 +452,7 @@ pub fn f64_cases() -> Vec<Case> {
             dt: f,
             tol: f64_unary_tol(op),
             key: key(2, OpCategory::UnaryElementwise, f),
-            inputs: vec![f64_words(&F64_VALUES)],
+            inputs: vec![f64_words(&F64_SAMPLES)],
         });
     }
     // The unary ops the `f32` list does not carry that an emitter can still accept at `f64` (the Slang emitter inlines the first four).
@@ -469,14 +470,14 @@ pub fn f64_cases() -> Vec<Case> {
             dt: f,
             tol: F64_TRANSCENDENTAL,
             key: key(2, OpCategory::UnaryElementwise, f),
-            inputs: vec![f64_words(&F64_VALUES)],
+            inputs: vec![f64_words(&F64_SAMPLES)],
         });
     }
-    // Constants IN THE BODY (not read from a buffer): a literal that does not survive a round trip through `f32` (`0.1`, `1e300`,
+    // Constants IN THE BODY (not read from a buffer): a literal that does not survive a round trip through `f32` (`0.1`, `1.0e200`,
     // `1 + 2^-52`) tells an emitter that spells an `f64` constant with an `f32` literal from one that does not.
     let consts: [(&str, f64, Build); 3] = [
         ("mul_0p1", 0.1, || input(0) * konst(0.1)),
-        ("add_1e300", 1e300, || input(0) + konst(1e300)),
+        ("add_large", 1.0e200, || input(0) + konst(1.0e200)),
         ("sub_one_plus_eps", 1.000_000_000_000_000_2, || {
             input(0) - konst(1.000_000_000_000_000_2)
         }),
@@ -490,7 +491,7 @@ pub fn f64_cases() -> Vec<Case> {
             dt: f,
             tol: Tol::Exact,
             key: key(2, OpCategory::UnaryElementwise, f),
-            inputs: vec![f64_words(&F64_VALUES)],
+            inputs: vec![f64_words(&F64_SAMPLES)],
         });
     }
     for op in F32_BINARY {
@@ -630,7 +631,7 @@ mod f64_agree_tests {
             assert_eq!(c.dt, ElementKind::F64);
             let n = c.inputs[0].len();
             assert!(
-                n % 2 == 0 && n >= 2 * F64_VALUES.len(),
+                n % 2 == 0 && n >= 2 * F64_SAMPLES.len(),
                 "{}: {n} words",
                 c.name
             );
