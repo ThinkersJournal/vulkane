@@ -6,7 +6,7 @@
 //!
 //! Integer ops, comparisons, `min`/`max` and the rounding family must agree bit for bit.
 //! Transcendentals are not required to: Vulkan grants them a precision budget and a host libm
-//! another, so they are held to a tolerance that is small next to any wrong-function error.
+//! another, so they are held to a tolerance that is small next to the difference between two intrinsics.
 //! Both NaNs count as equal (payloads are not specified across the two).
 //!
 //! `f64` runs in its own test, `emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device` (ROADMAP row 3f), on a device created
