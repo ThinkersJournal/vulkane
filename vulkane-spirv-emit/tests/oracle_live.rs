@@ -32,6 +32,9 @@ use std::process::Command;
 use unpopped::try_generate;
 use unpopped_cpu_c::CpuC;
 use unpopped_vocab::ElementKind;
+
+/// A case name with a count of cells.
+type NameCount = (String, usize);
 use vulkane_spirv_emit::SpirV;
 
 use cases::{Case, Tol, agree, cases as all_cases, compare_f64, f64_cases};
@@ -328,8 +331,8 @@ fn emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device() {
     let host = host_c::host_results(&cc, &cases, &c_sources);
 
     let (mut compared, mut agree, mut bad) = (0usize, Vec::new(), Vec::new());
-    let (mut diverge, mut reported): (Vec<(String, usize)>, Vec<(String, usize)>) =
-        (Vec::new(), Vec::new());
+    let mut diverge: Vec<NameCount> = Vec::new();
+    let mut reported: Vec<NameCount> = Vec::new();
     for (i, c) in cases.iter().enumerate() {
         let got = gpu.run(&spirv[i].0, &spirv[i].1, &columns(c));
         let o = compare_f64(c, &got, &host[i]);
