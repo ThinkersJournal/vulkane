@@ -35,7 +35,7 @@ mod scalarize;
 mod scope;
 mod stmt;
 
-pub use coverage::{Coverage, coverage, not_lowered_note};
+pub use coverage::{Coverage, coverage, coverage_in, not_lowered_note};
 pub use decline::{
     DECLINED_434C, DECLINED_434C_EXT, collective_is_ruled, declined_by_name, declined_by_name_with,
 };

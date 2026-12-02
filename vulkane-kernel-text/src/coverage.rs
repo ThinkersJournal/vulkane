@@ -3,6 +3,8 @@
 
 use unpopped::kernel::Stmt;
 
+use crate::decline::collective_is_ruled;
+
 /// What the emitters of this repository do with a statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Coverage {
@@ -16,7 +18,29 @@ pub enum Coverage {
     Nvidia(&'static str),
 }
 
-/// The coverage of `stmt`. **This match has no wildcard arm on purpose**: it names every [`Stmt`] variant, so a new
+/// The coverage of `stmt` for an emitter that lowers the ruled subgroup collectives (`lift_subgroup`, the answer of
+/// `Dialect::subgroup_collectives()`: WGSL and MSL since #186) or not (every other emitter). It is [`coverage`] except for a
+/// `Stmt::Collective` that [`collective_is_ruled`] admits, which a lifting emitter LOWERS: [`coverage`] alone says "refused for
+/// exposure" (ROADMAP row 8w). It calls `collective_is_ruled` exactly, so what counts as lowered cannot widen here without
+/// widening there; the unruled kinds and scopes, and `CollectiveTuple`, stay [`Coverage::Patent`] for every emitter.
+///
+/// `Lowered` here answers the exposure question (is it refused by name?), not "does every emitter lower every form": MSL still
+/// declines `Vote(Ballot)` as an unmeasured conversion, a different refusal that its own test pins.
+#[must_use]
+pub fn coverage_in(lift_subgroup: bool, stmt: &Stmt) -> Coverage {
+    if lift_subgroup {
+        if let Stmt::Collective { kind, scope, .. } = stmt {
+            if collective_is_ruled(kind, *scope) {
+                return Coverage::Lowered;
+            }
+        }
+    }
+    coverage(stmt)
+}
+
+/// The coverage of `stmt`, **dialect-agnostic**: an emitter that lowers the ruled subgroup collectives (WGSL, MSL) lowers more
+/// than this says for a `Collective`, so ask [`coverage_in`] with its `subgroup_collectives()`. **This match has no wildcard arm on
+/// purpose**: it names every [`Stmt`] variant, so a new
 /// statement in `unpopped` fails to compile here until someone decides which of the four it is.
 #[must_use]
 pub fn coverage(stmt: &Stmt) -> Coverage {
@@ -160,5 +184,131 @@ mod tests {
         );
         let p = not_lowered_note(&Stmt::AsyncCommit).expect("a note");
         assert!(p.contains("board 434 C"), "{p}");
+    }
+}
+
+#[cfg(test)]
+mod collective_coverage_tests {
+    use super::*;
+    use unpopped::exec::Scope;
+    use unpopped::ir::{ReduceOp, ScalarExpr};
+    use unpopped::kernel::{CollectiveKind, ShuffleMode, VoteKind};
+
+    /// Every `CollectiveKind` shape the type has, over every operand an enum carries, so a `(kind, scope)` pair that
+    /// `collective_is_ruled` could admit or refuse is in the table.
+    fn every_kind() -> Vec<CollectiveKind> {
+        let ops = [
+            ReduceOp::Sum,
+            ReduceOp::Mean,
+            ReduceOp::Max,
+            ReduceOp::Min,
+            ReduceOp::Prod,
+            ReduceOp::And,
+            ReduceOp::Or,
+            ReduceOp::Xor,
+        ];
+        let mut kinds = Vec::new();
+        for mode in [
+            ShuffleMode::Idx,
+            ShuffleMode::Up,
+            ShuffleMode::Down,
+            ShuffleMode::Xor,
+        ] {
+            kinds.push(CollectiveKind::Shuffle {
+                mode,
+                operand: ScalarExpr::ConstInt(1, unpopped_vocab::ElementKind::U32),
+            });
+        }
+        for v in [VoteKind::All, VoteKind::Any, VoteKind::Ballot] {
+            kinds.push(CollectiveKind::Vote(v));
+        }
+        kinds.push(CollectiveKind::MatchAny);
+        for op in ops {
+            kinds.push(CollectiveKind::Reduce(op));
+            for exclusive in [false, true] {
+                kinds.push(CollectiveKind::Scan { op, exclusive });
+            }
+        }
+        kinds.push(CollectiveKind::Broadcast {
+            lane: ScalarExpr::ConstInt(3, unpopped_vocab::ElementKind::U32),
+        });
+        kinds.push(CollectiveKind::ReduceWith { combine: 0 });
+        kinds.push(CollectiveKind::ScanWith { combine: 0 });
+        kinds
+    }
+
+    const SCOPES: [Scope; 7] = [
+        Scope::Thread,
+        Scope::Subgroup,
+        Scope::Warpgroup,
+        Scope::Block,
+        Scope::Cluster,
+        Scope::Device,
+        Scope::System,
+    ];
+
+    fn collective(kind: &CollectiveKind, scope: Scope) -> Stmt {
+        Stmt::Collective {
+            kind: kind.clone(),
+            value: ScalarExpr::ConstInt(0, unpopped_vocab::ElementKind::U32),
+            result: 0,
+            scope,
+        }
+    }
+
+    /// The two cannot drift: for every `(kind, scope)` pair an emitter that lifts the ruled subgroup collectives reports
+    /// exactly what `collective_is_ruled` admits as lowered and everything else as `Patent`; an emitter that does not lift
+    /// reports `Patent` for all of them (so `coverage` and `coverage_in(false, ..)` agree).
+    #[test]
+    fn coverage_in_follows_collective_is_ruled_for_every_kind_and_scope() {
+        let kinds = every_kind();
+        let mut ruled = 0;
+        for kind in &kinds {
+            for scope in SCOPES {
+                let stmt = collective(kind, scope);
+                let want = if collective_is_ruled(kind, scope) {
+                    ruled += 1;
+                    Coverage::Lowered
+                } else {
+                    Coverage::Patent
+                };
+                assert_eq!(
+                    coverage_in(true, &stmt),
+                    want,
+                    "{kind:?} at {scope:?}, lifting"
+                );
+                assert_eq!(
+                    coverage_in(false, &stmt),
+                    Coverage::Patent,
+                    "{kind:?} at {scope:?}, not lifting"
+                );
+                assert_eq!(
+                    coverage(&stmt),
+                    Coverage::Patent,
+                    "{kind:?} at {scope:?}: the dialect-agnostic answer"
+                );
+            }
+        }
+        // the control: the table holds ruled and unruled pairs, so the comparison is not over one answer. The ruled pairs are the
+        // subgroup-scope ones: 4 shuffles + 3 votes + 1 broadcast + 7 reductions (every `ReduceOp` but `Mean`) = 15 of the 245.
+        assert_eq!(
+            ruled,
+            15,
+            "ruled (kind, scope) pairs of {}",
+            kinds.len() * SCOPES.len()
+        );
+    }
+
+    /// `CollectiveTuple` is never lifted: it stays `Patent` for every emitter (a tuple state needs a combine function).
+    #[test]
+    fn a_collective_tuple_stays_patent_for_every_emitter() {
+        let stmt = Stmt::CollectiveTuple {
+            kind: CollectiveKind::ReduceWith { combine: 0 },
+            values: vec![ScalarExpr::ConstInt(0, unpopped_vocab::ElementKind::U32)],
+            results: vec![0],
+            scope: Scope::Subgroup,
+        };
+        assert_eq!(coverage_in(true, &stmt), Coverage::Patent);
+        assert_eq!(coverage_in(false, &stmt), Coverage::Patent);
     }
 }
