@@ -427,15 +427,15 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
 name = "fishstringer-kernels-source"
-version = "0.16.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa717f583835af4dd95596b7ba7e6c75c7f247bbb80e4bef2be548513a33d997"
+checksum = "eb6a86fead2bf306a55fc74e76196d56665dfa78e2746ca4f1ead4cf3e935173"
 
 [[package]]
 name = "fishstringer-slang-emit"
-version = "0.16.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a288e1cf99eaf61f3baf93913bc7aacbfdd29200a1da465fe5c46e334d86b4a"
+checksum = "9114cc7b364728a7bb0f9828221be00f30179134219202e6f06b6d7cc9f84243"
 dependencies = [
  "kiss-vulkan-vocab 0.6.0",
  "unpopped",
@@ -444,9 +444,9 @@ dependencies = [
 
 [[package]]
 name = "fishstringer-slang-parse"
-version = "0.16.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab58d3eff9d55aad513ce234d1cc465dd2375a1f8901cf297c90ae177b5fb4ef"
+checksum = "40b55acecd0bb60877c1469028a81f41309900c7128f051a8dc584ccb86b7a7c"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",

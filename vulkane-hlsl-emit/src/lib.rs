@@ -40,7 +40,6 @@ mod patent_decline;
 
 use fishstringer_slang_emit::Slang;
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
-use unpopped::ir::{BinaryOp, ScalarExpr, UnaryOp};
 use unpopped::plan::KernelPlan;
 use unpopped_vocab::{ElementKind, TargetId};
 
@@ -159,115 +158,6 @@ fn float_kernel_refusal(kernel: &unpopped::kernel::KernelFn) -> Option<String> {
     ))
 }
 
-/// The `f64` ops this emitter refuses on the plan path until the HLSL f64 intrinsic spelling is settled (ROADMAP row 3f): the same
-/// 28 unary and 4 binary ops `fishstringer-slang-emit` declines in its fix for that spelling (fishstringer#67), so lifting this when
-/// that fix is published is one change.
-///
-/// **To lift the refusal**: make both arrays empty (and nothing else): the test
-/// `hlsl_f64_intrinsic_spelling_is_refused_by_name_on_the_plan_path` then fails on its first line and is deleted with them, and
-/// `tests/oracle_live.rs` runs these ops at `f64` again (a device oracle over every one of them, measured on two adapters).
-///
-/// **Relation to the byte-identical relabel** (`body_is_byte_identical_to_the_slang_emitter`): that test compares the text of the
-/// kernels this crate DOES emit with Slang's, and it still holds for every one of them. The refusal makes this crate emit fewer
-/// kernels than Slang does (these ops at `f64`); it never emits different text, so the pin needs no exception.
-const F64_INTRINSIC_SPELLING_UNARY: [UnaryOp; 28] = [
-    UnaryOp::Sqrt,
-    UnaryOp::Rsqrt,
-    UnaryOp::Exp,
-    UnaryOp::Log,
-    UnaryOp::Tanh,
-    UnaryOp::Sigmoid,
-    UnaryOp::Silu,
-    UnaryOp::Sin,
-    UnaryOp::Cos,
-    UnaryOp::Floor,
-    UnaryOp::Ceil,
-    UnaryOp::Round,
-    UnaryOp::Trunc,
-    UnaryOp::Exp2,
-    UnaryOp::Log2,
-    UnaryOp::Expm1,
-    UnaryOp::Log10,
-    UnaryOp::Log1p,
-    UnaryOp::Sinh,
-    UnaryOp::Cosh,
-    UnaryOp::Tan,
-    UnaryOp::Asin,
-    UnaryOp::Acos,
-    UnaryOp::Atan,
-    UnaryOp::Asinh,
-    UnaryOp::Acosh,
-    UnaryOp::Atanh,
-    UnaryOp::Cbrt,
-];
-
-/// The binary half of [`F64_INTRINSIC_SPELLING_UNARY`].
-const F64_INTRINSIC_SPELLING_BINARY: [BinaryOp; 4] = [
-    BinaryOp::Pow,
-    BinaryOp::Rem,
-    BinaryOp::RemTrunc,
-    BinaryOp::Atan2,
-];
-
-/// The first node of `e` that is one of the refused ops (searching the whole expression tree), named, or `None`. Written without a
-/// wildcard arm so a new `ScalarExpr` node must be classified here.
-fn f64_intrinsic_spelling_op(e: &ScalarExpr) -> Option<String> {
-    match e {
-        ScalarExpr::Unary(op, x) => {
-            if F64_INTRINSIC_SPELLING_UNARY.contains(op) {
-                Some(format!("{op:?}"))
-            } else {
-                f64_intrinsic_spelling_op(x)
-            }
-        }
-        ScalarExpr::Binary(op, a, b) => {
-            if F64_INTRINSIC_SPELLING_BINARY.contains(op) {
-                Some(format!("{op:?}"))
-            } else {
-                f64_intrinsic_spelling_op(a).or_else(|| f64_intrinsic_spelling_op(b))
-            }
-        }
-        ScalarExpr::Add(a, b)
-        | ScalarExpr::Sub(a, b)
-        | ScalarExpr::Mul(a, b)
-        | ScalarExpr::Div(a, b) => {
-            f64_intrinsic_spelling_op(a).or_else(|| f64_intrinsic_spelling_op(b))
-        }
-        ScalarExpr::Select(a, b, c) | ScalarExpr::Fma(a, b, c) => f64_intrinsic_spelling_op(a)
-            .or_else(|| f64_intrinsic_spelling_op(b))
-            .or_else(|| f64_intrinsic_spelling_op(c)),
-        ScalarExpr::Pack(xs) => xs.iter().find_map(f64_intrinsic_spelling_op),
-        ScalarExpr::Extract(x, _)
-        | ScalarExpr::BitcastPacked(x, _, _)
-        | ScalarExpr::Cast(x, _)
-        | ScalarExpr::Bitcast(x, _)
-        | ScalarExpr::Qualified(x, _) => f64_intrinsic_spelling_op(x),
-        ScalarExpr::Input(_)
-        | ScalarExpr::Const(_)
-        | ScalarExpr::Param(_)
-        | ScalarExpr::Reduced(_)
-        | ScalarExpr::Coord(_)
-        | ScalarExpr::CoordInt(..)
-        | ScalarExpr::ConstInt(..)
-        | ScalarExpr::Local(_)
-        | ScalarExpr::Exec(_) => None,
-    }
-}
-
-/// The by-name refusal of a plan that applies one of [`F64_INTRINSIC_SPELLING_OPS`] at `f64`, or `None`.
-fn f64_intrinsic_spelling_refusal(plan: &KernelPlan<'_>) -> Option<LowerError> {
-    if plan.dtype != ElementKind::F64 {
-        return None;
-    }
-    let op = f64_intrinsic_spelling_op(plan.body)?;
-    Some(LowerError::UnsupportedOp {
-        detail: format!(
-            "hlsl backend: `{op}` at F64 is not lowered: HLSL f64 intrinsic spelling is not settled for this op (kernel `{}`)",
-            plan.op_name
-        ),
-    })
-}
-
 impl Backend for Hlsl {
     fn name(&self) -> &str {
         "hlsl"
@@ -302,10 +192,9 @@ impl Backend for Hlsl {
     }
 
     fn lower(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
-        if let Some(refusal) = f64_intrinsic_spelling_refusal(plan) {
-            return Err(refusal);
-        }
-        Slang.lower(plan).map(|k| retarget(&k, plan.dtype))
+        // `lower_hlsl` is `lower` for text that `dxc` compiles as HLSL: it declines by name the f64 ops whose HLSL spelling
+        // `fishstringer-slang-emit` does not settle (ROADMAP row 3f), so this crate keeps no list of its own.
+        Slang.lower_hlsl(plan).map(|k| retarget(&k, plan.dtype))
     }
 }
 
@@ -374,74 +263,90 @@ mod tests {
         }
     }
 
-    /// HLSL f64 intrinsic spelling (ROADMAP row 3f): the plan path names and refuses an `f64` `Sqrt`, `Floor`, `Ceil` or `Trunc`
-    /// (typed, naming the op and the reason) wherever it sits in the body, and still lowers every other `f64` op and the same four at
-    /// `f32`. RED FIRST: with `f64_intrinsic_spelling_refusal` returning `None` this test fails on every refused op.
+    /// HLSL f64 intrinsic spelling (ROADMAP row 3f): the plan path refuses an `f64` op whose HLSL spelling `fishstringer-slang-emit`
+    /// 0.16.1 does not settle (`Slang::lower_hlsl`), by name, wherever the op sits in the body, and lowers the same op at `f32` and
+    /// every other `f64` op. RED FIRST: with `Hlsl::lower` calling the target-agnostic `Slang::lower` this test fails on the first op.
     #[test]
     fn hlsl_f64_intrinsic_spelling_is_refused_by_name_on_the_plan_path() {
+        use unpopped::ir::{BinaryOp, UnaryOp};
         use unpopped::try_generate;
-        let unary = |name: &str, op: UnaryOp, dt: ElementKind| {
-            let def = OpDef::elementwise(name, 1, &[dt], input(0).unary(op));
+        const UNARY: [UnaryOp; 28] = [
+            UnaryOp::Sqrt,
+            UnaryOp::Rsqrt,
+            UnaryOp::Exp,
+            UnaryOp::Log,
+            UnaryOp::Tanh,
+            UnaryOp::Sigmoid,
+            UnaryOp::Silu,
+            UnaryOp::Sin,
+            UnaryOp::Cos,
+            UnaryOp::Floor,
+            UnaryOp::Ceil,
+            UnaryOp::Round,
+            UnaryOp::Trunc,
+            UnaryOp::Exp2,
+            UnaryOp::Log2,
+            UnaryOp::Expm1,
+            UnaryOp::Log10,
+            UnaryOp::Log1p,
+            UnaryOp::Sinh,
+            UnaryOp::Cosh,
+            UnaryOp::Tan,
+            UnaryOp::Asin,
+            UnaryOp::Acos,
+            UnaryOp::Atan,
+            UnaryOp::Asinh,
+            UnaryOp::Acosh,
+            UnaryOp::Atanh,
+            UnaryOp::Cbrt,
+        ];
+        const BINARY: [BinaryOp; 4] = [
+            BinaryOp::Pow,
+            BinaryOp::Rem,
+            BinaryOp::RemTrunc,
+            BinaryOp::Atan2,
+        ];
+        let refused = |r: Result<GeneratedKernel, LowerError>, what: &str| match r {
+            Err(e) => {
+                assert!(
+                    matches!(e, LowerError::UnsupportedDtype { .. }),
+                    "{what}: {e:?}"
+                );
+                let text = format!("{e:?}");
+                assert!(text.contains("f64 intrinsic spelling"), "{what}: {text}");
+            }
+            Ok(_) => panic!("{what} at F64 must be refused by name"),
+        };
+        let unary = |op: UnaryOp, dt: ElementKind, nested: bool| {
+            let body = if nested {
+                (input(0) + input(0)).unary(op) * input(0)
+            } else {
+                input(0).unary(op)
+            };
+            let def = OpDef::elementwise("t", 1, &[dt], body);
             let a = OperandDesc::new(1, &[1 << 20], &[1], dt, 4);
             let k = structure_key(OpCategory::UnaryElementwise, &[a, a], ArchSku::Sm89);
             try_generate(&def, &k, &Hlsl)
         };
-        for op in F64_INTRINSIC_SPELLING_UNARY {
-            match unary("t", op, ElementKind::F64) {
-                Err(LowerError::UnsupportedOp { detail }) => {
-                    assert!(
-                        detail.contains("HLSL f64 intrinsic spelling"),
-                        "{op:?}: {detail}"
-                    );
-                    assert!(
-                        detail.contains(&format!("`{op:?}`")),
-                        "{op:?} is named: {detail}"
-                    );
-                }
-                other => panic!("{op:?} at F64 must be refused by name, got {other:?}"),
-            }
-            // the same op at f32 is lowered (an op the `f32` path never lowered would show here, not as a refusal)
+        for op in UNARY {
+            refused(unary(op, ElementKind::F64, false), &format!("{op:?}"));
             assert!(
-                unary("t", op, ElementKind::F32).is_ok(),
+                unary(op, ElementKind::F32, false).is_ok(),
                 "{op:?} at F32 lowers"
             );
         }
-        for op in F64_INTRINSIC_SPELLING_BINARY {
+        refused(unary(UnaryOp::Sqrt, ElementKind::F64, true), "nested Sqrt");
+        for op in BINARY {
             let def =
                 OpDef::elementwise("t", 2, &[ElementKind::F64], input(0).binary(op, input(1)));
             let a = OperandDesc::new(1, &[1 << 20], &[1], ElementKind::F64, 4);
             let k = structure_key(OpCategory::BinaryElementwise, &[a, a, a], ArchSku::Sm89);
-            match try_generate(&def, &k, &Hlsl) {
-                Err(LowerError::UnsupportedOp { detail }) => {
-                    assert!(
-                        detail.contains("HLSL f64 intrinsic spelling"),
-                        "{op:?}: {detail}"
-                    );
-                    assert!(
-                        detail.contains(&format!("`{op:?}`")),
-                        "{op:?} is named: {detail}"
-                    );
-                }
-                other => panic!("{op:?} at F64 must be refused by name, got {other:?}"),
-            }
+            refused(try_generate(&def, &k, &Hlsl), &format!("{op:?}"));
         }
-        // nested: the op two levels down in the body is found too
-        let def = OpDef::elementwise(
-            "n",
-            1,
-            &[ElementKind::F64],
-            (input(0) + input(0)).unary(UnaryOp::Sqrt) * input(0),
-        );
-        let a = OperandDesc::new(1, &[1 << 20], &[1], ElementKind::F64, 4);
-        let k = structure_key(OpCategory::UnaryElementwise, &[a, a], ArchSku::Sm89);
-        assert!(
-            try_generate(&def, &k, &Hlsl).is_err(),
-            "a nested F64 Sqrt is refused"
-        );
         // controls: other f64 ops still lower (the refusal is not a blanket f64 decline)
         for op in [UnaryOp::Neg, UnaryOp::Abs, UnaryOp::Sqr] {
             assert!(
-                unary("c", op, ElementKind::F64).is_ok(),
+                unary(op, ElementKind::F64, false).is_ok(),
                 "{op:?} at F64 lowers"
             );
         }
