@@ -12,7 +12,7 @@ pub enum Coverage {
     Lowered,
     /// Not lowered yet, and a ROADMAP row says what it waits for (the text).
     Row(&'static str),
-    /// Refused by name for possible patent exposure (board 434 C, and its extension): see `declined_by_name`.
+    /// Refused by name for possible patent exposure (board 434 C, its extension, and board 539): see `declined_by_name`.
     Patent,
     /// An NVIDIA-specific operation with no spelling in the target languages of this repository; the reason.
     Nvidia(&'static str),
@@ -89,7 +89,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::CopyBulk { .. }
         | Stmt::Tcgen05Commit { .. }
         | Stmt::WgmmaWait { .. }
-        | Stmt::CopyUnpack { .. } => Coverage::Patent,
+        | Stmt::CopyUnpack { .. }
+        | Stmt::LaunchGrid { .. } => Coverage::Patent,
         Stmt::Wgmma { .. } | Stmt::WgmmaCommit => Coverage::Nvidia(
             "a warpgroup-level asynchronous matrix multiply-accumulate (PTX `wgmma`, Hopper); none of SPIR-V, GLSL, HLSL, WGSL or MSL has a construct with its asynchronous warpgroup semantics",
         ),
@@ -119,6 +120,10 @@ pub fn not_lowered_note(stmt: &Stmt) -> Option<String> {
     match coverage(stmt) {
         Coverage::Lowered => None,
         Coverage::Row(why) => Some(why.to_string()),
+        Coverage::Patent if matches!(stmt, Stmt::LaunchGrid { .. }) => Some(
+            "refused by name for possible patent exposure (board 539), see `declined_by_name`"
+                .to_string(),
+        ),
         Coverage::Patent => Some(
             "refused by name for possible patent exposure (board 434 C), see `declined_by_name`"
                 .to_string(),

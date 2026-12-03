@@ -31,6 +31,11 @@ fn readme_carries_the_infringement_note() {
         "US11803380B2",
         "US12204897B2",
         "PATENT-SWEEP",
+        "`LaunchGrid`",
+        "board 539",
+        "US 12,650,881",
+        "US 12,801,436",
+        "`KernelFn::max_depth`",
     ] {
         assert!(README.contains(needle), "README.md lost `{needle}`");
     }

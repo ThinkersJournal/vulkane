@@ -22,6 +22,15 @@
 //! - NVIDIA US12204897B2 and its continuation US12710961B2 (a wait on a count of pending matrix-multiply
 //!   operations): `WgmmaWait`.
 //!
+//!
+//! Board 539 (CireSnave 2026-12-02; `unpopped` `docs/PATENT-SWEEP.md`): `LaunchGrid` (a running kernel starts a new
+//! grid). `unpopped` 0.67 says emitters for targets other than NVIDIA CUDA must decline it by name, because
+//! implementing it there would likely violate US 12,650,881 or US 12,801,436 (findings, not a clearance, not legal
+//! advice). **Do not lower it in this crate.**
+//!
+//! [`KernelFn::max_depth`] (bounded recursion, `unpopped` 0.67) is refused by name too; that is not a patent refusal:
+//! only a CUDA target spells it.
+//!
 //! **Do not lower any of these to a hardware operation in this crate.** The walk below matches every [`Stmt`]
 //! variant explicitly and has no wildcard arm, so a new statement fails to compile here until someone decides which
 //! side of this list it is on.
@@ -33,6 +42,11 @@ use unpopped::kernel::{Block, KernelFn, Stmt};
 pub(crate) const DECLINED_434C: &str = "declined: possible exposure, board 434 C";
 /// The reason text the seven board 434 C extended refusals carry.
 pub(crate) const DECLINED_434C_EXT: &str = "declined: possible exposure, board 434 C extended";
+/// The reason text the board 539 refusal (`LaunchGrid`) carries.
+pub(crate) const DECLINED_539: &str = "declined: possible exposure, board 539";
+/// The refusal text of a kernel that declares [`KernelFn::max_depth`].
+pub(crate) const DECLINED_MAX_DEPTH: &str =
+    "bounded recursion (`KernelFn::max_depth`) is declined by name; only a CUDA target spells it";
 
 /// The name of the first declined statement in `block` and the ruling text it carries, looking inside `If`, `For`
 /// and `While` at any depth.
@@ -46,6 +60,7 @@ type Declined = (&'static str, &'static str);
 fn find_stmt(stmt: &Stmt) -> Option<Declined> {
     declined_434c(stmt)
         .or_else(|| declined_extension(stmt))
+        .or_else(|| declined_539(stmt))
         .or_else(|| nested(stmt))
 }
 
@@ -79,6 +94,11 @@ fn declined_extension(stmt: &Stmt) -> Option<Declined> {
     Some((name, DECLINED_434C_EXT))
 }
 
+/// `LaunchGrid`, board 539.
+fn declined_539(stmt: &Stmt) -> Option<Declined> {
+    matches!(stmt, Stmt::LaunchGrid { .. }).then_some(("LaunchGrid", DECLINED_539))
+}
+
 /// Look inside `If`, `For` and `While`. **This match has no wildcard arm on purpose**: it names every [`Stmt`] variant,
 /// so a new statement in `unpopped` fails to compile here until someone decides which side of the declined list it is
 /// on. The declined ones are listed (and answered `None`: they were already found by the two functions above).
@@ -100,6 +120,7 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::Tcgen05Commit { .. }
         | Stmt::WgmmaWait { .. }
         | Stmt::CopyUnpack { .. }
+        | Stmt::LaunchGrid { .. }
         // Every other statement is not declined by name here; the kernel layer is not lowered by this emitter at all
         // yet, so the default refusal applies.
         | Stmt::Let { .. }
@@ -143,7 +164,7 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
 
 /// Whether the kernel holds a statement refused by name.
 pub(crate) fn is_declined(kernel: &KernelFn) -> bool {
-    find(&kernel.body).is_some()
+    find(&kernel.body).is_some() || kernel.max_depth.is_some()
 }
 
 /// `Backend::lower_kernel` for an emitter that does not lower kernel-layer kernels yet: the typed refusal
@@ -152,6 +173,10 @@ pub(crate) fn refuse_kernel(backend: &str, kernel: &KernelFn) -> LowerError {
     let detail = match find(&kernel.body) {
         Some((name, ruling)) => format!(
             "backend `{backend}` refuses `Stmt::{name}` by name ({ruling}); it is not lowered to a hardware operation on non-NVIDIA hardware (kernel `{}`)",
+            kernel.name
+        ),
+        None if kernel.max_depth.is_some() => format!(
+            "backend `{backend}`: {DECLINED_MAX_DEPTH} (kernel `{}`)",
             kernel.name
         ),
         None => format!(

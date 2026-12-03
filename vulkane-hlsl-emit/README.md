@@ -11,6 +11,10 @@ order gives bindings 0..N.
 
 Not yet on crates.io (first publish is the PM's).
 
+## Declined: `LaunchGrid` and `max_depth`
+
+- Board 539 (CireSnave 2026-12-02): `LaunchGrid` (a running kernel starts a new grid). Emitters for targets other than NVIDIA CUDA risk infringing US 12,650,881 or US 12,801,436 by implementing it (`unpopped` `docs/PATENT-SWEEP.md`; findings, not a clearance, not legal advice); do not lower it. The text carries `declined: possible exposure, board 539`. `KernelFn::max_depth` (bounded recursion) is also refused by name, not for a patent: only a CUDA target spells it.
+
 Licensed under either of Apache-2.0 or MIT, at your option. Provenance: `THIRD-PARTY-NOTICES.md`.
 
 ## Declined: possible patent exposure (board 434 C and its extension)
