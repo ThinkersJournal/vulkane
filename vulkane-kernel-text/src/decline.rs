@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Statements this emitter refuses **by name** because lowering them to a hardware operation on non-NVIDIA
-//! hardware risks infringing NVIDIA's patents. Twelve names: the four of board 434 C plus `CollectiveTuple` (CireSnave 2026-11-13) and the
-//! seven of its extension (CireSnave 2026-11-16).
+//! hardware risks infringing NVIDIA's patents. Fourteen names: the four of board 434 C plus `CollectiveTuple` (CireSnave 2026-11-13) and the
+//! seven of its extension (CireSnave 2026-11-16), plus `CopyUnpack` (unpopped 0.58) and `LaunchGrid` (board 539).
 //!
 //! - Board 434 C, *"emitters may lower AsyncWait/CopyAsync/AsyncCommit/Collective for NVIDIA devices ... and decline by
 //!   name for non-NVIDIA devices"* (CireSnave 2026-11-13, "434: C."): `CopyAsync`, `AsyncCommit`, `AsyncWait` (NVIDIA

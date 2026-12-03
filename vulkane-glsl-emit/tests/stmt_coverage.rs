@@ -227,3 +227,23 @@ fn the_coverage_table_agrees_with_this_emitter_on_every_ruled_collective() {
         assert!(!lowered.is_ok(), "{name}: the emitter ({lowered:?})");
     }
 }
+
+/// `LaunchGrid` is refused by name (board 539), and the coverage table says so with that board, not 434 C.
+#[test]
+fn the_coverage_table_reports_launch_grid_as_a_board_539_decline() {
+    use unpopped::fixtures::{Fixture, fixture};
+    use unpopped::kernel::Stmt;
+    use vulkane_kernel_text::{Coverage, coverage_in, not_lowered_note};
+    let Some(Fixture::Module { module, entry }) = fixture("LaunchGrid") else {
+        panic!("unpopped::fixtures has no `LaunchGrid` module");
+    };
+    let stmt = module.fns[entry as usize]
+        .body
+        .0
+        .iter()
+        .find(|s| matches!(s, Stmt::LaunchGrid { .. }))
+        .expect("the fixture's entry holds its launch");
+    assert_eq!(coverage_in(false, stmt), Coverage::Patent);
+    let note = not_lowered_note(stmt).expect("a declined statement has a note");
+    assert!(note.contains("board 539"), "{note}");
+}

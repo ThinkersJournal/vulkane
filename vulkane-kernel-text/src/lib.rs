@@ -24,8 +24,8 @@
 //!
 //! ## Refused by name
 //!
-//! The twelve NVIDIA-only statements of board 434 C and its extension (`CopyAsync`, `Collective`,
-//! `MbarInit`, `WgmmaWait`, ...) are refused by name, at any nesting depth, before the walk starts.
+//! The thirteen NVIDIA-only statements of board 434 C and its extension (`CopyAsync`, `Collective`,
+//! `MbarInit`, `WgmmaWait`, ...) and `LaunchGrid` (board 539) are refused by name, at any nesting depth, before the walk starts.
 
 mod coverage;
 mod decline;
