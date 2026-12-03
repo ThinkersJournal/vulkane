@@ -15,6 +15,7 @@ fn ctype(dt: ElementKind) -> &'static str {
         ElementKind::F32 => "float",
         ElementKind::I32 => "int",
         ElementKind::U32 => "unsigned int",
+        ElementKind::F64 => "double",
         other => panic!("{other:?} is not run by this oracle"),
     }
 }
@@ -22,25 +23,51 @@ fn ctype(dt: ElementKind) -> &'static str {
 /// The `main` lines that feed one case's kernel and print `case <index>` then each output cell as
 /// eight hex digits of its bit pattern.
 fn case_main(ci: usize, case: &Case, kname: &str) -> String {
-    let n = case.inputs[0].len();
+    // An `f64` element is two words; its arrays are rebuilt as `double` with `memcpy` (the word arrays are only 4-aligned).
+    let wide = case.dt == ElementKind::F64;
+    let words = case.inputs[0].len();
+    let n = if wide { words / 2 } else { words };
     let ct = ctype(case.dt);
     let mut s = String::new();
     for (k, col) in case.inputs.iter().enumerate() {
         let lits: Vec<String> = col.iter().map(|w| format!("{w}u")).collect();
         let _ = writeln!(
             s,
-            "    static const unsigned in{ci}_{k}[{n}] = {{{}}};",
+            "    static const unsigned in{ci}_{k}[{words}] = {{{}}};",
             lits.join(", ")
         );
+        if wide {
+            let _ = writeln!(
+                s,
+                "    static double d{ci}_{k}[{n}]; memcpy(d{ci}_{k}, in{ci}_{k}, sizeof d{ci}_{k});"
+            );
+        }
     }
-    let _ = writeln!(s, "    static unsigned out{ci}[{n}];");
+    let _ = writeln!(s, "    static unsigned out{ci}[{words}];");
+    if wide {
+        let _ = writeln!(s, "    static double dout{ci}[{n}];");
+    }
     let args: Vec<String> = (0..case.inputs.len())
-        .map(|k| format!("(const {ct}*)in{ci}_{k}"))
+        .map(|k| {
+            if wide {
+                format!("(const {ct}*)d{ci}_{k}")
+            } else {
+                format!("(const {ct}*)in{ci}_{k}")
+            }
+        })
         .collect();
-    let _ = writeln!(s, "    {kname}({}, ({ct}*)out{ci}, {n});", args.join(", "));
+    let out = if wide {
+        format!("dout{ci}")
+    } else {
+        format!("out{ci}")
+    };
+    let _ = writeln!(s, "    {kname}({}, ({ct}*){out}, {n});", args.join(", "));
+    if wide {
+        let _ = writeln!(s, "    memcpy(out{ci}, dout{ci}, sizeof dout{ci});");
+    }
     let _ = writeln!(
         s,
-        "    printf(\"case {ci}\\n\"); for (int i = 0; i < {n}; ++i) printf(\"%08x\\n\", out{ci}[i]);"
+        "    printf(\"case {ci}\\n\"); for (int i = 0; i < {words}; ++i) printf(\"%08x\\n\", out{ci}[i]);"
     );
     s
 }

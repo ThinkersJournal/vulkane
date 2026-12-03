@@ -6,11 +6,12 @@
 //!
 //! Integer ops, comparisons, `min`/`max` and the rounding family must agree bit for bit.
 //! Transcendentals are not required to: Vulkan grants them a precision budget and a host libm
-//! another, so they are held to a tolerance that is small next to any wrong-function error.
+//! another, so they are held to a tolerance that is small next to the difference between two intrinsics.
 //! Both NaNs count as equal (payloads are not specified across the two).
 //!
-//! `f64` is not run: a device needs `shaderFloat64` enabled, which the shared test device does not
-//! request. The validity of the `f64` modules is covered by `spirv-val` in the unit tests.
+//! `f64` runs in its own test, `emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device` (ROADMAP row 3f), on a device created
+//! with `shaderFloat64`; a device without it is a `SKIP` that names the feature (a failure under `VULKANE_REQUIRE_DEVICE`), and the
+//! test prints the device and driver it ran on. The `f32`/`i32`/`u32` test keeps the shared device.
 //!
 //! Without a device, or without a host C compiler, the test follows `VULKANE_REQUIRE_DEVICE`
 //! (device) and `CI` (compiler, see `support/cc.rs`) rather than passing silently.
@@ -19,6 +20,7 @@
 //! the same cases through `fishstringer-slang-emit` (compiled by `slangc`) and this emitter, both on the
 //! device. The cases, tolerances and domains live in `support/cases.rs`.
 
+use vulkane::safe::DeviceFeatures;
 use vulkane_test_support::cases;
 use vulkane_test_support::cc;
 use vulkane_test_support::common;
@@ -30,9 +32,12 @@ use std::process::Command;
 use unpopped::try_generate;
 use unpopped_cpu_c::CpuC;
 use unpopped_vocab::ElementKind;
+
+/// A case name with a count of cells.
+type NameCount = (String, usize);
 use vulkane_spirv_emit::SpirV;
 
-use cases::{Case, Tol, agree, cases as all_cases};
+use cases::{Case, Tol, agree, cases as all_cases, compare_f64, f64_cases};
 
 /// A kernel ready to run on the device: its entry-point name and SPIR-V words.
 type Module = (String, Vec<u32>);
@@ -299,4 +304,64 @@ fn slang_and_spirv_emitters_agree_on_a_device() {
         "SPIR-V and host C",
         cases.len() - declined.len(),
     );
+}
+
+/// Row 3f: every `f64` case (`cases::f64_cases`) this emitter accepts, through a device with `shaderFloat64`, against
+/// `unpopped-cpu-c`'s `double` kernels, cell by cell (an `f64` cell is two words, low then high). An op the emitter declines is
+/// reported as declined (it is not run and not failed); the test prints the device and driver, the accepted ops that agree, and
+/// the declined ones, so the family the oracle covers is read off the emitter.
+#[test]
+fn emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device() {
+    common::require_serialization_lock();
+    let Some(cc) = cc::find_compiler() else {
+        eprintln!("SKIP: no host C compiler (tried cc, gcc, clang, cl and the vcvars fallback)");
+        return;
+    };
+    let features = DeviceFeatures::new().with_shader_float64();
+    let Some(gpu) = gpu::Gpu::open_with("cpu_c_oracle_f64", Some((&features, "shaderFloat64")))
+    else {
+        return; // the skip (naming `shaderFloat64`) is already declared
+    };
+    eprintln!("f64 oracle device: {}", gpu.identity());
+    let (cases, declined): (Vec<Case>, Vec<Case>) = f64_cases()
+        .into_iter()
+        .partition(|c| try_generate(&c.def, &c.key, &SpirV).is_ok());
+    let declined: Vec<&str> = declined.iter().map(|c| c.name.as_str()).collect();
+    let (spirv, c_sources) = generate(&cases);
+    let host = host_c::host_results(&cc, &cases, &c_sources);
+
+    let (mut compared, mut agree, mut bad) = (0usize, Vec::new(), Vec::new());
+    let mut diverge: Vec<NameCount> = Vec::new();
+    let mut reported: Vec<NameCount> = Vec::new();
+    for (i, c) in cases.iter().enumerate() {
+        let got = gpu.run(&spirv[i].0, &spirv[i].1, &columns(c));
+        let o = compare_f64(c, &got, &host[i]);
+        compared += o.compared;
+        if o.reported > 0 {
+            reported.push((o.name.clone(), o.reported));
+        }
+        if o.disagree.is_empty() {
+            agree.push(o.name);
+        } else {
+            diverge.push((o.name.clone(), o.disagree.len()));
+            bad.extend(o.disagree);
+        }
+    }
+    eprintln!(
+        "f64 oracle: {compared} in-domain cells over {} accepted cases",
+        cases.len()
+    );
+    eprintln!("f64 oracle agree: {agree:?}");
+    eprintln!("f64 oracle diverge disagreeing ops (cells): {diverge:?}");
+    eprintln!(
+        "f64 oracle unbounded Tol::Unbounded ops, differing cells (reported, not failed): {reported:?}"
+    );
+    eprintln!("f64 oracle declined by the emitter (not run): {declined:?}");
+    assert!(
+        bad.is_empty(),
+        "{} f64 cells disagree:\n{}",
+        bad.len(),
+        bad.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
+    );
+    assert!(compared > 300, "the f64 oracle compared {compared} cells");
 }

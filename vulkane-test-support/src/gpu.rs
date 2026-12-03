@@ -103,6 +103,16 @@ impl Gpu {
         self.physical.float_controls_properties()
     }
 
+    /// Which device this is, for a log line a reader can attribute a run to: the name and the driver's own report.
+    pub fn identity(&self) -> String {
+        let name = self.physical.properties().device_name();
+        let driver = self.physical.driver_properties().map_or_else(
+            || "driver properties unavailable".to_owned(),
+            |d| format!("{d:?}"),
+        );
+        format!("{name} ({driver})")
+    }
+
     /// The device's `shaderInt64` readout (`VkPhysicalDeviceFeatures`), for a skip line.
     pub fn shader_int64(&self) -> bool {
         self.physical.supported_features().shaderInt64 != 0

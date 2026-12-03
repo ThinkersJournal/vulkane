@@ -534,11 +534,26 @@ pub fn first_compute(
         ));
     }
     let compute = |q: &QueueFamilyProperties| q.queue_flags().contains(QueueFlags::COMPUTE);
+    // `VULKANE_DEVICE_NAME=<substring>` picks the first compute device whose name contains it (case-insensitive), so one machine
+    // with several adapters can run a test on each; unset, the first compute device is used as before. A filter that matches
+    // nothing is a skip that says so, never a quiet run on another device.
+    let wanted = std::env::var("VULKANE_DEVICE_NAME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_lowercase());
     let physical = devices
         .into_iter()
-        .find(|pd| pd.queue_family_properties().iter().any(compute))
-        .ok_or_else(|| {
-            Missing::device("no physical device exposes a compute-capable queue family")
+        .find(|pd| {
+            pd.queue_family_properties().iter().any(compute)
+                && wanted
+                    .as_ref()
+                    .is_none_or(|w| pd.properties().device_name().to_lowercase().contains(w))
+        })
+        .ok_or_else(|| match &wanted {
+            Some(w) => Missing::device(format!(
+                "no compute-capable physical device has a name containing `{w}` (VULKANE_DEVICE_NAME)"
+            )),
+            None => Missing::device("no physical device exposes a compute-capable queue family"),
         })?;
     let qf = physical
         .queue_family_properties()

@@ -192,7 +192,9 @@ impl Backend for Hlsl {
     }
 
     fn lower(&self, plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
-        Slang.lower(plan).map(|k| retarget(&k, plan.dtype))
+        // `lower_hlsl` is `lower` for text that `dxc` compiles as HLSL: it declines by name the f64 ops whose HLSL spelling
+        // `fishstringer-slang-emit` does not settle (ROADMAP row 3f), so this crate keeps no list of its own.
+        Slang.lower_hlsl(plan).map(|k| retarget(&k, plan.dtype))
     }
 }
 
@@ -258,6 +260,95 @@ mod tests {
                     .collect()
             };
             assert_eq!(strip(&h.source), strip(&s.source), "{dt:?}");
+        }
+    }
+
+    /// HLSL f64 intrinsic spelling (ROADMAP row 3f): the plan path refuses an `f64` op whose HLSL spelling `fishstringer-slang-emit`
+    /// 0.16.1 does not settle (`Slang::lower_hlsl`), by name, wherever the op sits in the body, and lowers the same op at `f32` and
+    /// every other `f64` op. RED FIRST: with `Hlsl::lower` calling the target-agnostic `Slang::lower` this test fails on the first op.
+    #[test]
+    fn hlsl_f64_intrinsic_spelling_is_refused_by_name_on_the_plan_path() {
+        use unpopped::ir::{BinaryOp, UnaryOp};
+        use unpopped::try_generate;
+        const UNARY: [UnaryOp; 28] = [
+            UnaryOp::Sqrt,
+            UnaryOp::Rsqrt,
+            UnaryOp::Exp,
+            UnaryOp::Log,
+            UnaryOp::Tanh,
+            UnaryOp::Sigmoid,
+            UnaryOp::Silu,
+            UnaryOp::Sin,
+            UnaryOp::Cos,
+            UnaryOp::Floor,
+            UnaryOp::Ceil,
+            UnaryOp::Round,
+            UnaryOp::Trunc,
+            UnaryOp::Exp2,
+            UnaryOp::Log2,
+            UnaryOp::Expm1,
+            UnaryOp::Log10,
+            UnaryOp::Log1p,
+            UnaryOp::Sinh,
+            UnaryOp::Cosh,
+            UnaryOp::Tan,
+            UnaryOp::Asin,
+            UnaryOp::Acos,
+            UnaryOp::Atan,
+            UnaryOp::Asinh,
+            UnaryOp::Acosh,
+            UnaryOp::Atanh,
+            UnaryOp::Cbrt,
+        ];
+        const BINARY: [BinaryOp; 4] = [
+            BinaryOp::Pow,
+            BinaryOp::Rem,
+            BinaryOp::RemTrunc,
+            BinaryOp::Atan2,
+        ];
+        let refused = |r: Result<GeneratedKernel, LowerError>, what: &str| match r {
+            Err(e) => {
+                assert!(
+                    matches!(e, LowerError::UnsupportedDtype { .. }),
+                    "{what}: {e:?}"
+                );
+                let text = format!("{e:?}");
+                assert!(text.contains("f64 intrinsic spelling"), "{what}: {text}");
+            }
+            Ok(_) => panic!("{what} at F64 must be refused by name"),
+        };
+        let unary = |op: UnaryOp, dt: ElementKind, nested: bool| {
+            let body = if nested {
+                (input(0) + input(0)).unary(op) * input(0)
+            } else {
+                input(0).unary(op)
+            };
+            let def = OpDef::elementwise("t", 1, &[dt], body);
+            let a = OperandDesc::new(1, &[1 << 20], &[1], dt, 4);
+            let k = structure_key(OpCategory::UnaryElementwise, &[a, a], ArchSku::Sm89);
+            try_generate(&def, &k, &Hlsl)
+        };
+        for op in UNARY {
+            refused(unary(op, ElementKind::F64, false), &format!("{op:?}"));
+            assert!(
+                unary(op, ElementKind::F32, false).is_ok(),
+                "{op:?} at F32 lowers"
+            );
+        }
+        refused(unary(UnaryOp::Sqrt, ElementKind::F64, true), "nested Sqrt");
+        for op in BINARY {
+            let def =
+                OpDef::elementwise("t", 2, &[ElementKind::F64], input(0).binary(op, input(1)));
+            let a = OperandDesc::new(1, &[1 << 20], &[1], ElementKind::F64, 4);
+            let k = structure_key(OpCategory::BinaryElementwise, &[a, a, a], ArchSku::Sm89);
+            refused(try_generate(&def, &k, &Hlsl), &format!("{op:?}"));
+        }
+        // controls: other f64 ops still lower (the refusal is not a blanket f64 decline)
+        for op in [UnaryOp::Neg, UnaryOp::Abs, UnaryOp::Sqr] {
+            assert!(
+                unary(op, ElementKind::F64, false).is_ok(),
+                "{op:?} at F64 lowers"
+            );
         }
     }
 
