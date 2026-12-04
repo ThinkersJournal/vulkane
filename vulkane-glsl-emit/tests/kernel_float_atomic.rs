@@ -101,3 +101,64 @@ fn the_extension_is_declared_and_the_rest_stays_declined() {
     }
     assert!(Glsl.lower_kernel(&atomic_float_kernel(F16)).is_err());
 }
+
+fn run_shared(ty: ElementKind, features: DeviceFeatures, tag: &str, label: &str) {
+    use vulkane_test_support::atomic_shared_float_kernel as shared;
+    common::require_serialization_lock();
+    let extensions = DeviceExtensions::new().ext_shader_atomic_float();
+    let Some(gpu) =
+        gpu::Gpu::open_with_extensions(tag, Some((&features, label)), Some(&extensions))
+    else {
+        return; // skip already declared
+    };
+    let g = Glsl
+        .lower_kernel(&shared::atomic_shared_float_kernel(ty))
+        .expect("lowers");
+    let Some(words) = glslang_words(&g) else {
+        return;
+    };
+    if let Some((ok, err)) = validates(&words) {
+        assert!(ok, "spirv-val rejected the module:\n{err}\n{}", g.source);
+    }
+    let wide = ty == F64;
+    let cells = shared::expected().len() * if wide { 2 } else { 1 };
+    let got = gpu.run_grid("main", &words, cells, [shared::BLOCKS, 1, 1]);
+    let values: Vec<f64> = if wide {
+        got.chunks(2)
+            .map(|w| f64::from_bits(u64::from(w[0]) | (u64::from(w[1]) << 32)))
+            .collect()
+    } else {
+        got.iter().map(|&w| f64::from(f32::from_bits(w))).collect()
+    };
+    assert_eq!(values, shared::expected(), "{}", gpu.identity());
+    eprintln!("{tag}: exact on {}", gpu.identity());
+}
+
+#[test]
+fn shared_f32_atomics_are_exact_on_a_device_through_glsl() {
+    let features = DeviceFeatures::new().with_shader_shared_float32_atomic_add();
+    let features = features
+        .with_shader_shared_float32_atomics()
+        .with_shader_buffer_float32_atomics();
+    run_shared(
+        F32,
+        features,
+        "glsl_shared_atomic_f32",
+        "shaderSharedFloat32AtomicAdd",
+    );
+}
+
+#[test]
+fn shared_f64_atomics_are_exact_on_a_device_through_glsl() {
+    let features = DeviceFeatures::new()
+        .with_shader_float64()
+        .with_shader_shared_float64_atomic_add()
+        .with_shader_shared_float64_atomics()
+        .with_shader_buffer_float64_atomics();
+    run_shared(
+        F64,
+        features,
+        "glsl_shared_atomic_f64",
+        "shaderSharedFloat64AtomicAdd",
+    );
+}

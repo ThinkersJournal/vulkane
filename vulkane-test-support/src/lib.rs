@@ -3,6 +3,7 @@
 
 pub mod atomic_float_kernel;
 pub mod atomic_kernel;
+pub mod atomic_shared_float_kernel;
 pub mod atomic_shared_wide_kernel;
 pub mod atomic_wide_kernel;
 pub mod bf16_kernel;
