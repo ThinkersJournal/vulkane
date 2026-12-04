@@ -288,6 +288,22 @@ pub trait Dialect {
     fn atomic_cas(&self, _elem: &str, _expected: &str, _desired: &str) -> Option<String> {
         None
     }
+    /// The lines applying atomic `op` to `elem` and writing the old value to `dest`, if any. The
+    /// default is one assignment of [`Self::atomic_rmw`]; a dialect whose atomics are statements with
+    /// an out parameter (HLSL's `Interlocked*`) overrides it.
+    fn atomic_rmw_lines(
+        &self,
+        op: AtomicOp,
+        elem: &str,
+        value: &str,
+        dest: Option<&str>,
+    ) -> Option<Vec<String>> {
+        let call = self.atomic_rmw(op, elem, value)?;
+        Some(vec![match dest {
+            Some(l) => format!("{l} = {call};"),
+            None => format!("{call};"),
+        }])
+    }
     /// Whether the dialect declares an atomically accessed buffer or array with a different type (WGSL
     /// `atomic<u32>`), so plain access to it goes through [`Self::atomic_load`] / [`Self::atomic_store`].
     fn typed_atomics(&self) -> bool {

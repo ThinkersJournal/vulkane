@@ -27,10 +27,11 @@ impl W<'_> {
                 self.scope_ok(*scope)?;
                 let elem = self.element(place)?;
                 let v = self.expr(value)?;
-                let Some(call) = self.d.atomic_rmw(*op, &elem, &v) else {
+                let dest = old.map(|l| format!("l{l}"));
+                let Some(lines) = self.d.atomic_rmw_lines(*op, &elem, &v, dest.as_deref()) else {
                     return Err(self.no(format!("atomic op {op:?} has no spelling here")));
                 };
-                self.atomic_result(*old, &call)
+                lines.iter().try_for_each(|l| self.emit(l))
             }
             Stmt::AtomicCas {
                 place,
@@ -51,14 +52,6 @@ impl W<'_> {
                 lines.iter().try_for_each(|l| self.emit(l))
             }
             _ => unreachable!("`stmt` routes only atomics here"),
-        }
-    }
-
-    /// The statement that keeps (or drops) the old value.
-    fn atomic_result(&mut self, old: Option<u32>, call: &str) -> Result<(), LowerError> {
-        match old {
-            Some(l) => self.emit(&format!("l{l} = {call};")),
-            None => self.emit(&format!("{call};")),
         }
     }
 
