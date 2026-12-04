@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.38.2] — llvmpipe `f64` and CPU feature sets
+
+Oracle results depend on the software driver's CPU feature set. On Mesa 25.2.8 `llvmpipe` on a CPU feature set without
+AVX-512, `f64` `round` of -3.5, -0.0 and 1.5 and `trunc` of -0.0 differ from the host C result (seen on an AMD EPYC 7763, which
+has AVX2; reproduced with `GALLIUM_OVERRIDE_CPU_CAPS=avx` or `sse4.1`; an AVX-512 host passes). The `vulkane-spirv-emit` `f64`
+device oracle reports exactly those four cells as unverified in that configuration and fails on anything else; CI now logs
+the runner's CPU flags. Affected users: check those cases on the target device. No library code changes.
+
 ## [0.38.1] — `vulkane-hlsl-emit` lowers integer subgroup reductions, shuffles and broadcasts (ROADMAP 8s)
 
 **`vulkane-hlsl-emit` lowers integer subgroup `Reduce`, `Shuffle` and `Broadcast` to HLSL wave intrinsics (board 506 A, narrowed).** Through `fishstringer-slang-emit`'s `lower_kernel_hlsl_plain`, with `#error` guards that make `dxc -spirv` and `slangc` refuse the text. `Vote`, scans, user combines, `CollectiveTuple`, block scope, float and 16-bit kernels stay declined. Compiler acceptance and the guards are tested with `dxc` and `slangc`; nothing is run on a device. The lift is CireSnave's risk call; "outside as read" is a reading of public documents, not a clearance; no attorney; findings, not advice.
