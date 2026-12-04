@@ -306,7 +306,7 @@ fn slang_and_spirv_emitters_agree_on_a_device() {
     );
 }
 
-/// Cells where Mesa 25.2.8 `llvmpipe` disagrees with the host C result when its CPU feature set stops short of AVX2: oracle
+/// Cells where Mesa 25.2.8 `llvmpipe` disagrees with the host C result when its CPU feature set has no AVX-512: oracle
 /// results depend on the software driver's CPU feature set. Whole report lines, so any other cell or value still fails.
 const LLVMPIPE_REDUCED_CPU_F64: [&str; 4] = [
     "u_round_f64 [-3.5]: device -3e0 (0xc008000000000000) vs cpu-c -4e0 (0xc010000000000000)",
@@ -315,11 +315,11 @@ const LLVMPIPE_REDUCED_CPU_F64: [&str; 4] = [
     "u_trunc_f64 [-0.0]: device 0e0 (0x0000000000000000) vs cpu-c -0e0 (0x8000000000000000)",
 ];
 
-/// Whether the CPU feature set `llvmpipe` sees stops short of AVX2: `GALLIUM_OVERRIDE_CPU_CAPS` caps it, or the host has no AVX2.
-fn reduced_cpu_features(gallium_override: Option<&str>, host_avx2: bool) -> bool {
+/// Whether the CPU feature set `llvmpipe` sees has no AVX-512: `GALLIUM_OVERRIDE_CPU_CAPS` caps it below that, or the host has no AVX-512F.
+fn reduced_cpu_features(gallium_override: Option<&str>, host_avx512: bool) -> bool {
     match gallium_override {
         Some("nosse" | "sse" | "sse2" | "sse3" | "ssse3" | "sse4.1" | "avx") => true,
-        _ => !host_avx2,
+        _ => !host_avx512,
     }
 }
 
@@ -359,14 +359,14 @@ fn emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device() {
     };
     let identity = gpu.identity();
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    let host_avx2 = std::arch::is_x86_feature_detected!("avx2");
+    let host_avx512 = std::arch::is_x86_feature_detected!("avx512f");
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-    let host_avx2 = true;
+    let host_avx512 = true;
     let gallium = std::env::var("GALLIUM_OVERRIDE_CPU_CAPS").ok();
-    let reduced = reduced_cpu_features(gallium.as_deref(), host_avx2);
+    let reduced = reduced_cpu_features(gallium.as_deref(), host_avx512);
     eprintln!("f64 oracle device: {identity}");
     eprintln!(
-        "f64 oracle CPU: host AVX2 {host_avx2}, GALLIUM_OVERRIDE_CPU_CAPS {gallium:?}, reduced {reduced}"
+        "f64 oracle CPU: host AVX-512F {host_avx512}, GALLIUM_OVERRIDE_CPU_CAPS {gallium:?}, reduced {reduced}"
     );
     let (cases, declined): (Vec<Case>, Vec<Case>) = f64_cases()
         .into_iter()
@@ -406,7 +406,7 @@ fn emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device() {
     let (bad, known) = split_known(bad, reduced_llvmpipe);
     if !known.is_empty() {
         eprintln!(
-            "f64 oracle KNOWN software-driver divergence, NOT verified on this device ({} cells; llvmpipe on a CPU feature set short of AVX2):\n{}",
+            "f64 oracle KNOWN software-driver divergence, NOT verified on this device ({} cells; llvmpipe on a CPU feature set without AVX-512):\n{}",
             known.len(),
             known.join("\n")
         );
