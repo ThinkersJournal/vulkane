@@ -12,7 +12,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! vulkane = { version = "0.36", features = ["fetch-spec"] }
+//! vulkane = { version = "0.38", features = ["fetch-spec"] }
 //! ```
 //!
 //! # What's new in 0.10

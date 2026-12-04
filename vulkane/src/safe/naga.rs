@@ -5,7 +5,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! vulkane = { version = "0.36", features = ["naga"] }
+//! vulkane = { version = "0.38", features = ["naga"] }
 //! ```
 //!
 //! It provides one convenience function, [`compile_glsl`], that takes a
