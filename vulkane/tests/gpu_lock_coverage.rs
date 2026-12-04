@@ -99,6 +99,7 @@ const GUARDED_HELPERS: &[&str] = &[
     "compute_device(",
     "first_compute(",
     "create_device_on(",
+    "create_device_with(",
 ];
 
 /// The shared helpers moved from `tests/vulkane-test-support/src/common.rs` to the `vulkane-test-support` crate (ROADMAP 8n).

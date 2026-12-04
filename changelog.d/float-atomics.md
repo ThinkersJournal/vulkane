@@ -1,4 +1,3 @@
----
 kind: **BREAKING**: `vulkane-spirv-emit` lowers F32/F64 atomic add and exchange
 ---
 **BREAKING**: `vulkane_spirv_emit::RequiredFeatures` gains the fields `atomic_float32_add` and
