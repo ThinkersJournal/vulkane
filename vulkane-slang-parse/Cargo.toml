@@ -2,7 +2,7 @@
 name         = "vulkane-slang-parse"
 version      = "0.38.2"
 edition      = "2024"
-rust-version = "1.90"
+rust-version = "1.91"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
 license      = "MIT OR Apache-2.0"
 description  = "DEPRECATED: moved to fishstringer-slang-parse; this crate re-exports it. FishStringer owns Slang."

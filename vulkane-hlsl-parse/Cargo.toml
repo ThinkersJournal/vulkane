@@ -2,9 +2,8 @@
 name         = "vulkane-hlsl-parse"
 version      = "0.38.2"
 edition      = "2024"
-# 1.90: the same `tree-sitter-language` shim as `fishstringer-slang-parse`, formerly this repository's `vulkane-slang-parse` (the highest `rust-version` in the
-# dependency tree; re-measure with the collision/minimal-rust-version gate before publishing).
-rust-version = "1.90"
+# 1.91: `unpopped-convert` 0.68.2 declares 1.85 but does not compile on 1.90 (E0382); 1.91 does. Re-measure on the next take.
+rust-version = "1.91"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
 license      = "MIT OR Apache-2.0"
 description  = "The HLSL front end for Unpopped: a tree-sitter HLSL parser, the HLSL residue list and the `HLSL` Frontend that lifts HLSL compute kernels into Unpopped's IR. Vulkane owns HLSL."
