@@ -229,3 +229,34 @@ fn every_atomic_form_compiles_and_the_untaken_shapes_still_decline() {
         assert!(format!("{err:?}").contains("slang"), "{err:?}");
     }
 }
+
+#[test]
+fn shared_64_bit_atomics_are_exact_on_a_device_through_hlsl() {
+    common::require_serialization_lock();
+    let features = DeviceFeatures::new()
+        .with_shader_int64()
+        .with_shader_shared_int64_atomics();
+    let Some(gpu) = gpu::Gpu::open_with(
+        "hlsl_kernel_shared_atomic64",
+        Some((&features, "shaderInt64 + shaderSharedInt64Atomics")),
+    ) else {
+        return; // skip already declared
+    };
+    use vulkane_test_support::atomic_shared_wide_kernel;
+    let k = atomic_shared_wide_kernel::atomic_shared_wide_kernel(I64);
+    let Some((name, words)) = compile(&k) else {
+        return;
+    };
+    let cells = atomic_shared_wide_kernel::expected().len() * 2;
+    let got = gpu.run_grid(
+        &name,
+        &words,
+        cells,
+        [atomic_shared_wide_kernel::BLOCKS, 1, 1],
+    );
+    let got: Vec<u64> = got
+        .chunks(2)
+        .map(|w| u64::from(w[0]) | (u64::from(w[1]) << 32))
+        .collect();
+    assert_eq!(got, atomic_shared_wide_kernel::expected());
+}

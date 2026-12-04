@@ -34,7 +34,7 @@
 //! So is an `I64`/`U64` kernel the Slang emitter declines (`U64`, 64-bit atomics): the same dialect spells
 //! `int64_t`/`uint64_t` and `Interlocked*` (relaxed; no extra `dxc` argument). The device needs
 //! `shaderInt64`, and for atomics `shaderBufferInt64Atomics` (buffers) or `shaderSharedInt64Atomics`
-//! (`groupshared`; not device-tested): the host's check. A scalar parameter keeps the Slang decline.
+//! (`groupshared`): the host's check. A scalar parameter keeps the Slang decline.
 //!
 //! The scope and the declined set are otherwise the Slang emitter's: scalar elementwise, no params, no
 //! f16/bf16, no polyfilled ops. A decline from `Slang` is returned unchanged except that its text

@@ -14,7 +14,7 @@ path already lowers is unchanged, and one neither takes keeps the Slang decline.
 
 The device must have `shaderInt64`, and `shaderBufferInt64Atomics` (buffers) or `shaderSharedInt64Atomics`
 (workgroup arrays): the host's check. Relaxed order only. Verified through `glslangValidator` / `dxc` and
-`spirv-val`, with contended updates of a buffer exact on a device; workgroup arrays are not device-tested.
+`spirv-val`, with contended updates of a buffer, and of a workgroup array (SPIR-V, GLSL, HLSL), exact on a device.
 
 The `winit` dev-dependency uses `wayland-csd-adwaita-notitle`, which removes `ttf-parser` (RUSTSEC-2026-0192)
 from the tree, so the `deny.toml` ignore is gone.

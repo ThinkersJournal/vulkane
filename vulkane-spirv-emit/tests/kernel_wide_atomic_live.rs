@@ -69,3 +69,34 @@ fn contended_64_bit_atomics_are_exact_on_a_device() {
         adds
     );
 }
+
+#[test]
+fn shared_64_bit_atomics_are_exact_on_a_device() {
+    common::require_serialization_lock();
+    let features = DeviceFeatures::new()
+        .with_shader_int64()
+        .with_shader_shared_int64_atomics();
+    let Some(gpu) = gpu::Gpu::open_with(
+        "spirv_kernel_shared_atomic64",
+        Some((&features, "shaderInt64 + shaderSharedInt64Atomics")),
+    ) else {
+        return; // skip already declared
+    };
+    use vulkane_test_support::atomic_shared_wide_kernel;
+    let g = SpirV
+        .lower_kernel(&atomic_shared_wide_kernel::atomic_shared_wide_kernel(I64))
+        .expect("lowers");
+    let words = g.words().expect("words").to_vec();
+    let cells = atomic_shared_wide_kernel::expected().len() * 2;
+    let got = gpu.run_grid(
+        &g.name,
+        &words,
+        cells,
+        [atomic_shared_wide_kernel::BLOCKS, 1, 1],
+    );
+    let got: Vec<u64> = got
+        .chunks(2)
+        .map(|w| u64::from(w[0]) | (u64::from(w[1]) << 32))
+        .collect();
+    assert_eq!(got, atomic_shared_wide_kernel::expected());
+}
