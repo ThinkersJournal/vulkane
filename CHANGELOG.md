@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.39.0] — **BREAKING**: take unpopped ~0.68 and fishstringer ~0.18
+
+`unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` requirements move from `~0.67.0` to
+`~0.68.0`; `fishstringer-slang-emit`, `fishstringer-slang-parse` and `fishstringer-kernels-source` from
+`~0.17.0` to `~0.18.0`. Breaking because these crates' types appear in vulkane crates' public APIs, so a
+consumer must move with them. No vulkane source change was needed.
+The minimum Rust version of `vulkane-hlsl-parse` and `vulkane-slang-parse` rises from 1.90 to 1.91:
+`unpopped-convert` 0.68.2 does not compile on 1.90.
+
 ## [0.38.2] — llvmpipe `f64` and CPU feature sets
 
 Oracle results depend on the software driver's CPU feature set. On Mesa 25.2.8 `llvmpipe` on a CPU feature set without
