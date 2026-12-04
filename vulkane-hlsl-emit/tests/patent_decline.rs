@@ -163,6 +163,20 @@ fn nested(f: &Fixture, shape: fn(Vec<Stmt>, u32) -> Vec<Stmt>) -> Fixture {
     with_entry(f, k)
 }
 
+/// The fixture with its one `Collective` statement's kind replaced.
+fn with_collective_kind(base: &Fixture, kind: CollectiveKind) -> Fixture {
+    let mut k = entry(base);
+    let mut replaced = 0;
+    for s in &mut k.body.0 {
+        if let Stmt::Collective { kind: slot, .. } = s {
+            *slot = kind.clone();
+            replaced += 1;
+        }
+    }
+    assert_eq!(replaced, 1, "the fixture holds exactly one Collective");
+    with_entry(base, k)
+}
+
 #[test]
 fn each_declined_statement_is_refused_by_name_at_every_depth() {
     assert_eq!(
@@ -171,7 +185,18 @@ fn each_declined_statement_is_refused_by_name_at_every_depth() {
         "the declined list is fourteen statements (`CopyUnpack` since unpopped 0.58, `LaunchGrid` since 0.67)"
     );
     for (name, marker) in DECLINED {
-        let base = fixture(name).unwrap_or_else(|| panic!("unpopped::fixtures has no `{name}`"));
+        let mut base =
+            fixture(name).unwrap_or_else(|| panic!("unpopped::fixtures has no `{name}`"));
+        // Board 506 lifts some collective kinds here; a scan is a `Collective` that stays declined.
+        if name == "Collective" {
+            base = with_collective_kind(
+                &base,
+                CollectiveKind::Scan {
+                    op: ReduceOp::Sum,
+                    exclusive: false,
+                },
+            );
+        }
         assert_valid(name, &base);
         assert!(
             contains(&entry(&base).body, name),
@@ -198,37 +223,29 @@ fn each_declined_statement_is_refused_by_name_at_every_depth() {
 }
 
 #[test]
-fn every_collective_kind_is_refused_by_name_the_new_exclusive_scans_included() {
-    // unpopped 0.58.4 added exclusive Max/Min/Prod scans and a Prod fold. A non-NVIDIA emitter declines the WHOLE
-    // `Collective` statement by name whatever its kind (board 434 C; board 506 holds subgroup scans for non-NVIDIA).
+fn every_scan_stays_refused_by_name_and_a_lifted_reduce_is_not() {
+    // Board 506 A (narrowed) lifts subgroup reductions, shuffles and broadcasts here (`tests/collective_guard.rs`); every
+    // scan stays declined by name (board 434 C), and a lifted kind must NOT be refused by name.
     let base = fixture("Collective").expect("a Collective fixture");
-    let mut kinds: Vec<(String, CollectiveKind)> = Vec::new();
     for op in [ReduceOp::Sum, ReduceOp::Max, ReduceOp::Min, ReduceOp::Prod] {
-        kinds.push((format!("Reduce({op:?})"), CollectiveKind::Reduce(op)));
         for exclusive in [false, true] {
-            kinds.push((
-                format!("Scan({op:?}, exclusive={exclusive})"),
-                CollectiveKind::Scan { op, exclusive },
-            ));
+            let kind = CollectiveKind::Scan { op, exclusive };
+            let label = format!("Scan({op:?}, exclusive={exclusive})");
+            let f = with_collective_kind(&base, kind);
+            assert_valid(&label, &f);
+            let detail = refusal_of(&entry(&f));
+            assert!(
+                detail.contains("Stmt::Collective") && detail.contains(MARKER_434C),
+                "{label}: must be refused by name, got: {detail}"
+            );
         }
-    }
-    for (label, kind) in kinds {
-        let mut k = entry(&base);
-        let mut replaced = 0;
-        for s in &mut k.body.0 {
-            if let Stmt::Collective { kind: slot, .. } = s {
-                *slot = kind.clone();
-                replaced += 1;
-            }
+        let f = with_collective_kind(&base, CollectiveKind::Reduce(op));
+        if let Err(LowerError::UnsupportedKernel { detail }) = Hlsl.lower_kernel(&entry(&f)) {
+            assert!(
+                !detail.contains(MARKER_434C),
+                "Reduce({op:?}) is lifted and must not be refused by name: {detail}"
+            );
         }
-        assert_eq!(replaced, 1, "the fixture holds exactly one Collective");
-        let f = with_entry(&base, k);
-        assert_valid(&label, &f);
-        let detail = refusal_of(&entry(&f));
-        assert!(
-            detail.contains("Stmt::Collective") && detail.contains(MARKER_434C),
-            "{label}: must be refused by name, got: {detail}"
-        );
     }
 }
 

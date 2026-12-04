@@ -126,6 +126,40 @@ fn retarget_kernel(mut k: GeneratedKernel) -> GeneratedKernel {
     k
 }
 
+/// Prepended to every kernel that holds a lowered subgroup collective: the same HLSL compiled to SPIR-V becomes
+/// `OpGroupNonUniform`, and compiled by `slangc` it reaches any target; board 506 keeps both declined. A text guard is a
+/// default, not enforcement: whoever has the text can delete it.
+const COLLECTIVE_GUARD: &str = "#ifdef __spirv__
+#error \"subgroup collectives are declined for SPIR-V (board 506)\"
+#endif
+#ifdef __SLANG__
+#error \"subgroup collectives are declined for non-HLSL targets (board 506)\"
+#endif
+";
+
+/// A kernel with a lifted subgroup collective: `fishstringer-slang-emit`'s guard-free HLSL, with [`COLLECTIVE_GUARD`] first.
+fn lower_collective_kernel(
+    kernel: &unpopped::kernel::KernelFn,
+) -> Result<GeneratedKernel, LowerError> {
+    let mut k = retarget_kernel(Slang.lower_kernel_hlsl_plain(kernel)?);
+    k.source.insert_str(0, COLLECTIVE_GUARD);
+    Ok(k)
+}
+
+/// Refuse a text that carries a wave collective but did not come through [`lower_collective_kernel`], so none leaves unguarded.
+fn refuse_unguarded(k: GeneratedKernel) -> Result<GeneratedKernel, LowerError> {
+    let wave = ["WaveActive", "WaveReadLane", "WavePrefix"];
+    if wave.iter().any(|w| k.source.contains(w)) && !k.source.starts_with(COLLECTIVE_GUARD) {
+        return Err(LowerError::UnsupportedKernel {
+            detail: format!(
+                "hlsl backend: the lowered text holds a wave collective without its board 506 guard (kernel `{}`)",
+                k.name
+            ),
+        });
+    }
+    Ok(k)
+}
+
 /// Why a kernel touching a float type is not lowered, or `None` for a kernel with none.
 ///
 /// `fishstringer-slang-emit` would write such a kernel as plain HLSL, but the text could not carry
@@ -181,7 +215,13 @@ impl Backend for Hlsl {
             // arm and declines the 8-bit one with the reason.
             return kernel_dialect::lower(self.name(), kernel, &narrow);
         }
-        Slang.lower_kernel(kernel).map(retarget_kernel)
+        if patent_decline::has_lifted_collective(kernel) {
+            return lower_collective_kernel(kernel);
+        }
+        Slang
+            .lower_kernel(kernel)
+            .map(retarget_kernel)
+            .and_then(refuse_unguarded)
     }
     fn provider(&self) -> &str {
         "vulkane"
@@ -469,5 +509,26 @@ mod tests {
             "{}",
             k.source
         );
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn a_wave_collective_without_its_guard_is_refused_and_a_guarded_one_passes() {
+        for call in [
+            "WaveActiveSum(x)",
+            "WaveReadLaneAt(x, 0u)",
+            "WavePrefixSum(x)",
+        ] {
+            let bare = GeneratedKernel::new("k".into(), call.into());
+            assert!(refuse_unguarded(bare).is_err(), "{call}");
+            let guarded = GeneratedKernel::new("k".into(), format!("{COLLECTIVE_GUARD}{call}"));
+            assert!(refuse_unguarded(guarded).is_ok(), "{call}");
+        }
+        let plain = GeneratedKernel::new("k".into(), "WaveGetLaneIndex()".into());
+        assert!(refuse_unguarded(plain).is_ok());
     }
 }

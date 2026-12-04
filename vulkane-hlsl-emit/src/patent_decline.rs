@@ -36,7 +36,8 @@
 //! side of this list it is on.
 
 use unpopped::backend::LowerError;
-use unpopped::kernel::{Block, KernelFn, Stmt};
+use unpopped::kernel::{Block, CollectiveKind, KernelFn, Stmt};
+use vulkane_kernel_text::collective_is_ruled;
 
 /// The reason text the four board 434 C refusals carry, so a caller and a test can recognise it.
 pub(crate) const DECLINED_434C: &str = "declined: possible exposure, board 434 C";
@@ -58,10 +59,36 @@ fn find(block: &Block) -> Option<Declined> {
 type Declined = (&'static str, &'static str);
 
 fn find_stmt(stmt: &Stmt) -> Option<Declined> {
+    if is_lifted(stmt) {
+        return None;
+    }
     declined_434c(stmt)
         .or_else(|| declined_extension(stmt))
         .or_else(|| declined_539(stmt))
         .or_else(|| nested(stmt))
+}
+
+/// A `Collective` this emitter lowers (board 506 A, narrowed): the ruled set of [`collective_is_ruled`] **without** `Vote`
+/// (the vote hold: nothing new for votes). Every other collective stays declined by name.
+fn is_lifted(stmt: &Stmt) -> bool {
+    matches!(stmt, Stmt::Collective { kind, scope, .. }
+        if collective_is_ruled(kind, *scope) && !matches!(kind, CollectiveKind::Vote(_)))
+}
+
+fn block_has_lifted(block: &Block) -> bool {
+    block.0.iter().any(|s| {
+        is_lifted(s)
+            || match s {
+                Stmt::If { then, els, .. } => block_has_lifted(then) || block_has_lifted(els),
+                Stmt::For { body, .. } | Stmt::While { body, .. } => block_has_lifted(body),
+                _ => false,
+            }
+    })
+}
+
+/// Whether the kernel holds a collective this emitter lowers, at any depth.
+pub(crate) fn has_lifted_collective(kernel: &KernelFn) -> bool {
+    block_has_lifted(&kernel.body)
 }
 
 /// The five of board 434 C. The wildcard is fine here: exhaustiveness is enforced by [`nested`].
