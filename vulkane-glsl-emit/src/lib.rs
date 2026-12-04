@@ -50,7 +50,12 @@
 //! buffers and workgroup arrays of `float`; indices are the `u32` execution ids. Declined by name: `Div`,
 //! `Sqrt`, `Recip`, `Rsqrt` and the transcendentals (their Vulkan bound is looser than the contract
 //! tier, the table of `vulkane-spirv-emit`), a `Cast` outside `I32`/`U32`/`F32`/`F64` (and `F32`<->`F64`, one float width per kernel), control flow (its test is an integer one), a
-//! scalar parameter, atomics, and `F16` kernels.
+//! scalar parameter, atomics other than those below, and `F16` kernels.
+//!
+//! Float atomics: an `F32` or `F64` kernel lowers `AtomicRmw` `Add` and
+//! `Exchange` (`GL_EXT_shader_atomic_float`, relaxed only). The device needs
+//! `VK_EXT_shader_atomic_float` and the matching add or exchange feature: the host's check. Float
+//! `Min`/`Max`, compare-exchange and `F16` atomics stay declined.
 //!
 //! The plan path (`Backend::lower`) is not implemented: this emitter lowers kernels only.
 
@@ -114,6 +119,8 @@ impl Backend for Glsl {
             double: kernel.compute == ElementKind::F64,
             half: kernel.compute == ElementKind::F16,
             atomics64: wide && has_atomic(&kernel.body),
+            float_atomics: matches!(kernel.compute, ElementKind::F32 | ElementKind::F64)
+                && has_atomic(&kernel.body),
         };
         vulkane_kernel_text::lower_kernel(&text, kernel)
     }

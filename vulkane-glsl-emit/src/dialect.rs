@@ -29,6 +29,8 @@ pub(crate) struct Text {
     pub(crate) half: bool,
     /// Whether a 64-bit integer kernel applies an atomic (`GL_EXT_shader_atomic_int64`).
     pub(crate) atomics64: bool,
+    /// Whether an `F32`/`F64` kernel applies an atomic (`GL_EXT_shader_atomic_float`).
+    pub(crate) float_atomics: bool,
 }
 
 impl Text {
@@ -410,6 +412,12 @@ impl Dialect for Text {
         if self.atomics64 {
             s.push_str("#extension GL_EXT_shader_atomic_int64 : require\n");
         }
+        if self.float_atomics {
+            s.push_str(
+                "#extension GL_EXT_shader_atomic_float : require
+",
+            );
+        }
         if self.float {
             s.push_str(&self.float_header(layout));
         }
@@ -554,7 +562,8 @@ impl Dialect for Text {
     }
 
     fn atomic_rmw(&self, op: AtomicOp, elem: &str, value: &str) -> Option<String> {
-        if self.float {
+        // A float kernel has `Add` and `Exchange` only, and `F16` has neither.
+        if self.float && (self.half || !matches!(op, AtomicOp::Add | AtomicOp::Exchange)) {
             return None;
         }
         let f = match op {
