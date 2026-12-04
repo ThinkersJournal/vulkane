@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.38.1] — `vulkane-hlsl-emit` lowers integer subgroup reductions, shuffles and broadcasts (ROADMAP 8s)
+
+**`vulkane-hlsl-emit` lowers integer subgroup `Reduce`, `Shuffle` and `Broadcast` to HLSL wave intrinsics (board 506 A, narrowed).** Through `fishstringer-slang-emit`'s `lower_kernel_hlsl_plain`, with `#error` guards that make `dxc -spirv` and `slangc` refuse the text. `Vote`, scans, user combines, `CollectiveTuple`, block scope, float and 16-bit kernels stay declined. Compiler acceptance and the guards are tested with `dxc` and `slangc`; nothing is run on a device. The lift is CireSnave's risk call; "outside as read" is a reading of public documents, not a clearance; no attorney; findings, not advice.
+
 ## [0.38.0] — **BREAKING**: take `unpopped` ~0.67 and FishStringer ~0.17
 
 - The emitters, parsers and test support take `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` `~0.67.0` and `fishstringer-slang-emit`, `fishstringer-slang-parse` and `fishstringer-kernels-source` `~0.17.0`.

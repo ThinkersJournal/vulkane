@@ -2,8 +2,8 @@
 
 **Status (2026-11-27): a plan and a record of verified facts; mostly landed.** The WGSL and MSL lowerings described below shipped in #186 and #195
 (main 0.31.2: reductions, shuffles and broadcasts; MSL `F32` Sum, Max and Min with a NaN indicator), with the uniformity guard taken as unpopped's
-`check_kernel` (0.59.1 and later; the workspace is on unpopped 0.61). **Still open from this plan: HLSL** (it waits on a published plain-HLSL entry in
-`fishstringer-slang-emit`) and every kind in the "stays declined" list. The text below was written on 2026-11-26 on the branch
+`check_kernel` (0.59.1 and later; the workspace is on unpopped 0.61). **HLSL landed later (ROADMAP 8s; reductions, shuffles and broadcasts, not run on a device).** On 2026-11-27 it was open, waiting on a plain-HLSL entry in
+`fishstringer-slang-emit`. **Still open:** every kind in the "stays declined" list. The text below was written on 2026-11-26 on the branch
 `day-2026-11-26-506-prep` and is kept as written except for this status and the withheld rows; where a later PR changed a statement, the PR's
 fragment and ROADMAP rows 8s, 8t, 8u are the record.
 
@@ -107,7 +107,7 @@ corrupted a first probe):
 | `__SLANG__`, `__SLANG_COMPILER__`, `__HLSL__` | not defined | not defined | **defined** |
 
 * The first guard: `dxc -spirv` (every target env tried: none, 1.1, 1.3) REJECTS with the `#error` text; plain `dxc -T cs_6_0` and `cs_6_6` ACCEPT; the **guard-removed mutant** is ACCEPTED under `-spirv`; a guard naming a macro dxc does not define (`__SPIRV_NOT_DEFINED__`) is ACCEPTED under `-spirv` (so the rejection is the `__spirv__` line and nothing else).
-* **The first guard alone does not close `slangc`:** `slangc -lang hlsl -target spirv` ACCEPTS the guarded text (control: also accepts the unguarded text). Hence the second guard on `__SLANG__`: the HLSL is for `dxc` DXIL only. (Not yet re-run with the second guard in place: do it when the code exists.)
+* **The first guard alone does not close `slangc`:** `slangc -lang hlsl -target spirv` ACCEPTS the guarded text (control: also accepts the unguarded text). Hence the second guard on `__SLANG__`: the HLSL is for `dxc` DXIL only. (Re-run with the second guard in place: `slangc` rejects it, and accepts the unguarded control; `tests/collective_guard.rs`.)
 * **Other HLSL front ends are UNMEASURED:** `glslang -D -V` on this machine rejects the unguarded control too (a parse error on the Slang-style declarations), so it says nothing either way. **A text prefix is default-safe, not enforcement:** anyone can delete it, as anyone can delete the `__target_switch` guard on fishstringer's Slang text; the README note is the legal half.
 * **Pipeline (proposed to fishstringer, cc pm-kernels):** `vulkane-hlsl-emit::lower_kernel` is pure Rust and runs no external tool, so it cannot run `slangc`. fishstringer returns the guard-free plain HLSL (a second text beside its `__target_switch` Slang text), and `vulkane-hlsl-emit`'s retarget step (a) **refuses by name** any output that contains a `Wave` intrinsic and does not start with the guard, and (b) prepends the guard itself when fishstringer's text lacks it, so the guarantee lives in the crate that is published as HLSL.
 * **Flags:** `required_dxc_args` for a collective kernel keeps **no `-spirv` and no `-fspv-target-env`** (it has no target env today; do not add one for collectives).
