@@ -75,11 +75,12 @@ ureq = "3"
 [dev-dependencies]
 # Shared test helpers (GPU lock witness, kernels, oracles): ROADMAP row 8n, in place of `#[path]` includes.
 vulkane-test-support = { path = "../vulkane-test-support" }
-winit = "0.30"
+# `-notitle`: the title-drawing adwaita variant pulls `ttf-parser` (RUSTSEC-2026-0192, unmaintained).
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
 tempfile = { workspace = true }
 raw-window-handle = "0.6"
 # `softmax_f64_live` compiles this crate's `kernels/softmax_f64.slang` (FishStringer owns Slang, CireSnave 2026-11-06).
-fishstringer-kernels-source = "~0.18.0"
+fishstringer-kernels-source = "~0.19.0"
 
 [package.metadata.docs.rs]
 # ⚠️ NOT `all-features = true`. It was, and docs.rs has not successfully built
