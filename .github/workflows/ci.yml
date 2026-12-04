@@ -129,6 +129,12 @@ jobs:
       # Lavapipe is Mesa's Vulkan software rasterizer — it implements the
       # Vulkan 1.3 API in software and is good enough to validate that our
       # generated bindings work end-to-end against a real driver.
+      - name: Log runner CPU features (software-driver results depend on them)
+        if: runner.os == 'Linux'
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo
+
       - name: Install Lavapipe (Linux only)
         if: runner.os == 'Linux'
         run: |
@@ -773,6 +779,11 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (branch HEAD)
+      - name: Log runner CPU features (software-driver results depend on them)
+        if: runner.os == 'Linux'
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo
       - name: Install Lavapipe (runner provisioning)
         run: |
           sudo apt-get update

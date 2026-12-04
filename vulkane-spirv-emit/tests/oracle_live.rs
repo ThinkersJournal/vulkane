@@ -306,6 +306,41 @@ fn slang_and_spirv_emitters_agree_on_a_device() {
     );
 }
 
+/// Cells where Mesa 25.2.8 `llvmpipe` disagrees with the host C result when its CPU feature set stops short of AVX2: oracle
+/// results depend on the software driver's CPU feature set. Whole report lines, so any other cell or value still fails.
+const LLVMPIPE_REDUCED_CPU_F64: [&str; 4] = [
+    "u_round_f64 [-3.5]: device -3e0 (0xc008000000000000) vs cpu-c -4e0 (0xc010000000000000)",
+    "u_round_f64 [-0.0]: device 0e0 (0x0000000000000000) vs cpu-c -0e0 (0x8000000000000000)",
+    "u_round_f64 [1.5]: device 1e0 (0x3ff0000000000000) vs cpu-c 2e0 (0x4000000000000000)",
+    "u_trunc_f64 [-0.0]: device 0e0 (0x0000000000000000) vs cpu-c -0e0 (0x8000000000000000)",
+];
+
+/// Whether the CPU feature set `llvmpipe` sees stops short of AVX2: `GALLIUM_OVERRIDE_CPU_CAPS` caps it, or the host has no AVX2.
+fn reduced_cpu_features(gallium_override: Option<&str>, host_avx2: bool) -> bool {
+    match gallium_override {
+        Some("nosse" | "sse" | "sse2" | "sse3" | "ssse3" | "sse4.1" | "avx") => true,
+        _ => !host_avx2,
+    }
+}
+
+/// Split disagreements into `(failing, known)`. Nothing is `known` unless `reduced_llvmpipe`.
+fn split_known(bad: Vec<String>, reduced_llvmpipe: bool) -> (Vec<String>, Vec<String>) {
+    bad.into_iter()
+        .partition(|l| !(reduced_llvmpipe && LLVMPIPE_REDUCED_CPU_F64.contains(&l.as_str())))
+}
+
+#[test]
+fn only_the_listed_cells_on_a_reduced_llvmpipe_are_known() {
+    assert!(reduced_cpu_features(Some("avx"), true));
+    assert!(reduced_cpu_features(None, false));
+    assert!(!reduced_cpu_features(None, true));
+    let listed = LLVMPIPE_REDUCED_CPU_F64[0].to_owned();
+    let other = listed.replace("[-3.5]", "[-2.5]");
+    let both = vec![listed.clone(), other.clone()];
+    assert_eq!(split_known(both.clone(), false), (both.clone(), vec![]));
+    assert_eq!(split_known(both, true), (vec![other], vec![listed]));
+}
+
 /// Row 3f: every `f64` case (`cases::f64_cases`) this emitter accepts, through a device with `shaderFloat64`, against
 /// `unpopped-cpu-c`'s `double` kernels, cell by cell (an `f64` cell is two words, low then high). An op the emitter declines is
 /// reported as declined (it is not run and not failed); the test prints the device and driver, the accepted ops that agree, and
@@ -322,7 +357,17 @@ fn emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device() {
     else {
         return; // the skip (naming `shaderFloat64`) is already declared
     };
-    eprintln!("f64 oracle device: {}", gpu.identity());
+    let identity = gpu.identity();
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    let host_avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    let host_avx2 = true;
+    let gallium = std::env::var("GALLIUM_OVERRIDE_CPU_CAPS").ok();
+    let reduced = reduced_cpu_features(gallium.as_deref(), host_avx2);
+    eprintln!("f64 oracle device: {identity}");
+    eprintln!(
+        "f64 oracle CPU: host AVX2 {host_avx2}, GALLIUM_OVERRIDE_CPU_CAPS {gallium:?}, reduced {reduced}"
+    );
     let (cases, declined): (Vec<Case>, Vec<Case>) = f64_cases()
         .into_iter()
         .partition(|c| try_generate(&c.def, &c.key, &SpirV).is_ok());
@@ -357,9 +402,18 @@ fn emitted_spirv_f64_matches_the_cpu_c_oracle_on_a_device() {
         "f64 oracle unbounded Tol::Unbounded ops, differing cells (reported, not failed): {reported:?}"
     );
     eprintln!("f64 oracle declined by the emitter (not run): {declined:?}");
+    let reduced_llvmpipe = reduced && identity.contains("DRIVER_ID_MESA_LLVMPIPE");
+    let (bad, known) = split_known(bad, reduced_llvmpipe);
+    if !known.is_empty() {
+        eprintln!(
+            "f64 oracle KNOWN software-driver divergence, NOT verified on this device ({} cells; llvmpipe on a CPU feature set short of AVX2):\n{}",
+            known.len(),
+            known.join("\n")
+        );
+    }
     assert!(
         bad.is_empty(),
-        "{} f64 cells disagree:\n{}",
+        "{} f64 cells disagree (oracle results depend on the software driver's CPU feature set; see the `f64 oracle CPU` line):\n{}",
         bad.len(),
         bad.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
     );

@@ -136,6 +136,8 @@ POLICIES = [
     ("coderipper check SUP-016", SKIP,
      "needs the pinned CodeRipper 0.48.1 installed by the step above; the old spdx_gate.py rows below RUN"
      + " the same per-file licence question locally until the hosted SUP-016 step has been read on a runner"),
+    ("/proc/cpuinfo", SKIP,
+     "logs the Linux runner's CPU features; a record about that runner, not a gate"),
     ("apt-get", SKIP,
      "provisions a Linux runner; this box is Windows with the SDK already installed"),
     ("$GITHUB_OUTPUT", SKIP,
