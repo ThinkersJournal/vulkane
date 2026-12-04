@@ -30,8 +30,13 @@
 //! require` (literals `5l`/`5ul`), shift counts masked at 63, and an execution id kept the `u32` the
 //! IR types it as and carried to the dtype by a wrapping `Cast` (`int64_t(x)`). A buffer index is
 //! narrowed to `int` (GLSL indexes with 32 bits). The device must have `shaderInt64`: the host's
-//! check, as for SPIR-V. 64-bit atomics, a specialization-constant extent and integer division are
-//! typed declines (the shared walker lowers no `Div`).
+//! check, as for SPIR-V. A specialization-constant extent and integer division are typed declines
+//! (the shared walker lowers no `Div`).
+//!
+//! A 64-bit kernel with an atomic also declares `GL_EXT_shader_atomic_int64`; `atomicAdd`/`Min`/`Max`/
+//! `And`/`Or`/`Xor`/`Exchange`/`CompSwap` are relaxed only, as at 32 bits. The device must have
+//! `shaderBufferInt64Atomics` for a buffer and `shaderSharedInt64Atomics` for a workgroup array: the
+//! host's check, not the module's.
 //!
 //! ## Floats
 //!
@@ -52,11 +57,21 @@
 mod dialect;
 
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
-use unpopped::kernel::KernelFn;
+use unpopped::kernel::{Block, KernelFn, Stmt};
 use unpopped::plan::KernelPlan;
 use unpopped_vocab::{ElementKind, TargetId};
 
 pub use dialect::Glsl;
+
+/// Whether any statement (at any depth) is an atomic.
+fn has_atomic(block: &Block) -> bool {
+    block.0.iter().any(|s| match s {
+        Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => true,
+        Stmt::If { then, els, .. } => has_atomic(then) || has_atomic(els),
+        Stmt::For { body, .. } | Stmt::While { body, .. } => has_atomic(body),
+        _ => false,
+    })
+}
 
 impl Backend for Glsl {
     fn name(&self) -> &str {
@@ -98,6 +113,7 @@ impl Backend for Glsl {
             float,
             double: kernel.compute == ElementKind::F64,
             half: kernel.compute == ElementKind::F16,
+            atomics64: wide && has_atomic(&kernel.body),
         };
         vulkane_kernel_text::lower_kernel(&text, kernel)
     }

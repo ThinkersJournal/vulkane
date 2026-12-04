@@ -4,7 +4,7 @@
 //! (the shared walker does not lower `Div`), lowered by `Glsl::lower_kernel`, compiled by
 //! `glslangValidator`, and run on a device that has `shaderInt64`; every result crosses the 32-bit
 //! boundary and is compared at 64 bits. A device without the feature prints a `SKIP (unsupported)`
-//! line naming it. Atomics at 64 bits are a typed decline.
+//! line naming it. 64-bit atomics are in `kernel_wide_atomic.rs`.
 
 use vulkane_test_support::common;
 use vulkane_test_support::glslang;
@@ -159,30 +159,19 @@ fn declined_naming(k: &KernelFn, needle: &str) {
     }
 }
 
-/// The CHANGELOG promises that a wide GLSL kernel declines integer division, atomics and a specialization-constant extent
-/// by name; the shared wide kernel is truncated above (its `Div` columns cut away), so these pin the declines so a later
+/// A wide GLSL kernel declines integer division and a specialization-constant extent by name; the shared wide kernel is truncated above (its `Div` columns cut away), so these pin the declines so a later
 /// rung cannot start lowering one silently (review of #170, Low).
 #[test]
-fn a_wide_kernel_declines_division_atomics_and_a_specialization_constant_extent() {
-    use unpopped::exec::{AllocDecl, Extent, MemorySpace, Scope};
+fn a_wide_kernel_declines_division_and_a_specialization_constant_extent() {
+    use unpopped::exec::{AllocDecl, Extent, MemorySpace};
     use unpopped::ir::ScalarExpr as E;
-    use unpopped::kernel::{AtomicOp, LocalDecl, MemoryOrder, Param, Place, Stmt};
+    use unpopped::kernel::{LocalDecl, Param, Place, Stmt};
     // Division: the untruncated shared kernel holds `Div` columns.
     declined_naming(&wide_kernel::wide_kernel(I64), "Div");
-    // An atomic: GLSL has no 64-bit atomic spelling here.
     let cell = Place::Logical {
         buffer: 0,
         coords: vec![E::ConstInt(0, I64)],
     };
-    let atomic = one_cell_kernel(vec![Stmt::AtomicRmw {
-        op: AtomicOp::Add,
-        place: cell.clone(),
-        value: E::ConstInt(1, I64),
-        old: None,
-        order: MemoryOrder::Relaxed,
-        scope: Scope::Device,
-    }]);
-    declined_naming(&atomic, "atomic");
     // A specialization-constant extent: the scalar parameter `n` of the compute dtype sizes a shared array.
     let mut spec = one_cell_kernel(vec![Stmt::Store {
         place: cell,
