@@ -71,7 +71,7 @@
 //! MSL 4.1 6.10.2 has a function for most `Stmt::Collective` kinds: `simd_shuffle`, `simd_shuffle_up`, `simd_shuffle_down`,
 //! `simd_shuffle_xor`, `simd_all`, `simd_any`, `simd_ballot`, `simd_sum`, `simd_product`, `simd_max`, `simd_min`,
 //! `simd_and`, `simd_or`, `simd_xor`, `simd_prefix_inclusive_sum`, `simd_prefix_exclusive_sum` and `simd_broadcast`.
-//! None is emitted. `Collective` and `CollectiveTuple` are two of the twelve statements of board 434 C: CireSnave
+//! None is emitted. `Collective` and `CollectiveTuple` are two of the statements of board 434 C: CireSnave
 //! 2026-11-13, verbatim, *"emitters may lower AsyncWait/CopyAsync/AsyncCommit/Collective for NVIDIA devices ... and decline
 //! by name for non-NVIDIA devices"*. Metal is not an NVIDIA device, so every kind is refused by name before lowering
 //! (`tests/patent_decline.rs` pins each kind, at six nesting depths). Only CireSnave can change that ruling. Were it
@@ -86,8 +86,8 @@
 //! `Bf16` with a non-bfloat constant, `Fp8*`, `F64` (Metal has no `double`), float `Div` (integer `Div` is lowered, total: a zero divisor gives the dividend), `Sqrt` and the transcendentals (looser bound than the contract tier),
 //! 64-bit atomics (only max/min on `atomic_ulong` are permitted by the specification and the hosted device cannot create a pipeline for them: ROADMAP 8r), float atomics, a subgroup-scope atomic, scalar parameters, the device ids
 //! (`DeviceRank`, `DeviceCount`), and a `Barrier` or `Fence` at a scope other than block or subgroup (a barrier) / block or device (a
-//! fence): each a typed `UnsupportedKernel` from the shared walker naming it. The twelve NVIDIA-only
-//! statements of board 434 C are refused by name first. The plan path (`Backend::lower`) is not
+//! fence): each a typed `UnsupportedKernel` from the shared walker naming it. The NVIDIA-only
+//! statements of board 434 C and its extension, and `LaunchGrid` (board 539), are refused by name first. The plan path (`Backend::lower`) is not
 //! implemented.
 
 mod dialect;

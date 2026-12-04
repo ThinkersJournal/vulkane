@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The statements declined for possible patent exposure (board 434 C and its extension, thirteen names; NVIDIA
+//! The statements declined for possible patent exposure (board 434 C and its extension, and board 539: fourteen names; NVIDIA
 //! US11294713B2, US12118382B2, US11803380B2, US12204897B2, US12710961B2) are refused **by name** with a typed error,
 //! at the top level and at any `If`/`For`/`While` depth.
 //!
@@ -8,7 +8,7 @@
 //! refusal seen here is the EMITTER's own text and never `check_kernel refused ...`.
 //!
 //! Controls: every statement that is NOT declined is run through the same emitter and its result carries no declined
-//! marker; and the walk visits all thirteen names, so a name dropped from the table fails here.
+//! marker; and the walk visits all fourteen names, so a name dropped from the table fails here.
 
 use unpopped::backend::{Backend, LowerError};
 use unpopped::fixtures::{Fixture, fixture, fixtures, variant_name};
@@ -21,6 +21,7 @@ use vulkane_spirv_emit::SpirV;
 
 const MARKER_434C: &str = "declined: possible exposure, board 434 C";
 const MARKER_EXT: &str = "declined: possible exposure, board 434 C extended";
+const MARKER_539: &str = "declined: possible exposure, board 539";
 
 /// A nesting shape: its label and how it wraps a body (the extra local is the loop variable of a `For`).
 type Shape = (&'static str, fn(Vec<Stmt>, u32) -> Vec<Stmt>);
@@ -28,8 +29,8 @@ type Shape = (&'static str, fn(Vec<Stmt>, u32) -> Vec<Stmt>);
 /// A declined statement: the name the refusal must carry and the ruling text it must carry.
 type Case = (&'static str, &'static str);
 
-/// The five of board 434 C, then the eight of its extension (`CopyUnpack` since unpopped 0.58).
-const DECLINED: [Case; 13] = [
+/// The five of board 434 C, then the eight of its extension (`CopyUnpack` since unpopped 0.58), then `LaunchGrid` (board 539).
+const DECLINED: [Case; 14] = [
     ("CopyAsync", MARKER_434C),
     ("AsyncCommit", MARKER_434C),
     ("AsyncWait", MARKER_434C),
@@ -43,6 +44,7 @@ const DECLINED: [Case; 13] = [
     ("Tcgen05Commit", MARKER_EXT),
     ("WgmmaWait", MARKER_EXT),
     ("CopyUnpack", MARKER_EXT),
+    ("LaunchGrid", MARKER_539),
 ];
 
 fn u32c(v: u64) -> ScalarExpr {
@@ -165,8 +167,8 @@ fn nested(f: &Fixture, shape: fn(Vec<Stmt>, u32) -> Vec<Stmt>) -> Fixture {
 fn each_declined_statement_is_refused_by_name_at_every_depth() {
     assert_eq!(
         DECLINED.len(),
-        13,
-        "the declined list is thirteen statements (twelve, and `CopyUnpack` since unpopped 0.58)"
+        14,
+        "the declined list is fourteen statements (`CopyUnpack` since unpopped 0.58, `LaunchGrid` since 0.67)"
     );
     for (name, marker) in DECLINED {
         let base = fixture(name).unwrap_or_else(|| panic!("unpopped::fixtures has no `{name}`"));

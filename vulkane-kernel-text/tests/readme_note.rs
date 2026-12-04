@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The README's infringement note (CireSnave 2026-11-16) must not disappear: it names all thirteen declined
+//! The README's infringement note (CireSnave 2026-11-16) must not disappear: it names all fourteen declined
 //! statements, the two basis rulings and the patents, and tells emitter builders not to lower them.
 
 const README: &str = include_str!("../README.md");
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "CopyAsync",
     "AsyncCommit",
     "AsyncWait",
@@ -18,6 +18,7 @@ const NAMES: [&str; 13] = [
     "Tcgen05Commit",
     "WgmmaWait",
     "CopyUnpack",
+    "LaunchGrid",
 ];
 
 #[test]
@@ -31,6 +32,11 @@ fn readme_carries_the_infringement_note() {
         "US11803380B2",
         "US12204897B2",
         "PATENT-SWEEP",
+        "`LaunchGrid`",
+        "board 539",
+        "US 12,650,881",
+        "US 12,801,436",
+        "`KernelFn::max_depth`",
     ] {
         assert!(README.contains(needle), "README.md lost `{needle}`");
     }

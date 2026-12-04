@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Statements this emitter refuses **by name** because lowering them to a hardware operation on non-NVIDIA
-//! hardware risks infringing NVIDIA's patents. Twelve names: the four of board 434 C plus `CollectiveTuple` (CireSnave 2026-11-13) and the
-//! seven of its extension (CireSnave 2026-11-16).
+//! hardware risks infringing NVIDIA's patents. Fourteen names: the four of board 434 C plus `CollectiveTuple` (CireSnave 2026-11-13) and the
+//! seven of its extension (CireSnave 2026-11-16), plus `CopyUnpack` (unpopped 0.58) and `LaunchGrid` (board 539).
 //!
 //! - Board 434 C, *"emitters may lower AsyncWait/CopyAsync/AsyncCommit/Collective for NVIDIA devices ... and decline by
 //!   name for non-NVIDIA devices"* (CireSnave 2026-11-13, "434: C."): `CopyAsync`, `AsyncCommit`, `AsyncWait` (NVIDIA
@@ -22,6 +22,15 @@
 //! - NVIDIA US12204897B2 and its continuation US12710961B2 (a wait on a count of pending matrix-multiply
 //!   operations): `WgmmaWait`.
 //!
+//!
+//! Board 539 (CireSnave 2026-12-02; `unpopped` `docs/PATENT-SWEEP.md`): `LaunchGrid` (a running kernel starts a new
+//! grid). `unpopped` 0.67 says emitters for targets other than NVIDIA CUDA must decline it by name, because
+//! implementing it there would likely violate US 12,650,881 or US 12,801,436 (findings, not a clearance, not legal
+//! advice). **Do not lower it in this crate.**
+//!
+//! [`KernelFn::max_depth`] (bounded recursion, `unpopped` 0.67) is refused by name too; that is not a patent refusal:
+//! only a CUDA target spells it.
+//!
 //! **Do not lower any of these to a hardware operation in this crate.** The walk below matches every [`Stmt`]
 //! variant explicitly and has no wildcard arm, so a new statement fails to compile here until someone decides which
 //! side of this list it is on.
@@ -35,6 +44,11 @@ use unpopped::kernel::{Block, CollectiveKind, KernelFn, Stmt};
 pub const DECLINED_434C: &str = "declined: possible exposure, board 434 C";
 /// The reason text the seven board 434 C extended refusals carry.
 pub const DECLINED_434C_EXT: &str = "declined: possible exposure, board 434 C extended";
+/// The reason text the board 539 refusal (`LaunchGrid`) carries.
+pub const DECLINED_539: &str = "declined: possible exposure, board 539";
+/// The refusal text of a kernel that declares [`KernelFn::max_depth`].
+pub const DECLINED_MAX_DEPTH: &str =
+    "bounded recursion (`KernelFn::max_depth`) is declined by name; only a CUDA target spells it";
 
 /// The name of the first declined statement in `block` and the ruling text it carries, looking inside `If`, `For`
 /// and `While` at any depth.
@@ -48,6 +62,7 @@ type Declined = (&'static str, &'static str);
 fn find_stmt(stmt: &Stmt, lift: bool) -> Option<Declined> {
     declined_434c(stmt, lift)
         .or_else(|| declined_extension(stmt))
+        .or_else(|| declined_539(stmt))
         .or_else(|| nested(stmt, lift))
 }
 
@@ -88,6 +103,11 @@ fn declined_extension(stmt: &Stmt) -> Option<Declined> {
     Some((name, DECLINED_434C_EXT))
 }
 
+/// `LaunchGrid`, board 539.
+fn declined_539(stmt: &Stmt) -> Option<Declined> {
+    matches!(stmt, Stmt::LaunchGrid { .. }).then_some(("LaunchGrid", DECLINED_539))
+}
+
 /// Look inside `If`, `For` and `While`. **This match has no wildcard arm on purpose**: it names every [`Stmt`] variant,
 /// so a new statement in `unpopped` fails to compile here until someone decides which side of the declined list it is
 /// on. The declined ones are listed (and answered `None`: they were already found by the two functions above).
@@ -109,6 +129,7 @@ fn nested(stmt: &Stmt, lift: bool) -> Option<Declined> {
         | Stmt::Tcgen05Commit { .. }
         | Stmt::WgmmaWait { .. }
         | Stmt::CopyUnpack { .. }
+        | Stmt::LaunchGrid { .. }
         // Every other statement is not declined by name here.
         | Stmt::Let { .. }
         | Stmt::Load { .. }
@@ -196,7 +217,14 @@ pub fn declined_by_name_with(
     backend: &str,
     kernel: &KernelFn,
 ) -> Option<LowerError> {
-    let (name, ruling) = find(&kernel.body, lift_subgroup)?;
+    let Some((name, ruling)) = find(&kernel.body, lift_subgroup) else {
+        return kernel.max_depth.map(|_| LowerError::UnsupportedKernel {
+            detail: format!(
+                "backend `{backend}`: {DECLINED_MAX_DEPTH} (kernel `{}`)",
+                kernel.name
+            ),
+        });
+    };
     Some(LowerError::UnsupportedKernel {
         detail: format!(
             "backend `{backend}` refuses `Stmt::{name}` by name ({ruling}); it is not lowered to a hardware operation on non-NVIDIA hardware (kernel `{}`)",

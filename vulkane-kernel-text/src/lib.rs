@@ -24,8 +24,8 @@
 //!
 //! ## Refused by name
 //!
-//! The twelve NVIDIA-only statements of board 434 C and its extension (`CopyAsync`, `Collective`,
-//! `MbarInit`, `WgmmaWait`, ...) are refused by name, at any nesting depth, before the walk starts.
+//! The thirteen NVIDIA-only statements of board 434 C and its extension (`CopyAsync`, `Collective`,
+//! `MbarInit`, `WgmmaWait`, ...) and `LaunchGrid` (board 539) are refused by name, at any nesting depth, before the walk starts.
 
 mod coverage;
 mod decline;
@@ -37,7 +37,8 @@ mod stmt;
 
 pub use coverage::{Coverage, coverage, coverage_in, not_lowered_note};
 pub use decline::{
-    DECLINED_434C, DECLINED_434C_EXT, collective_is_ruled, declined_by_name, declined_by_name_with,
+    DECLINED_434C, DECLINED_434C_EXT, DECLINED_539, DECLINED_MAX_DEPTH, collective_is_ruled,
+    declined_by_name, declined_by_name_with,
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
 pub use scalarize::scalarize;

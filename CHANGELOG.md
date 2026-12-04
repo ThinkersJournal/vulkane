@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.38.0] — **BREAKING**: take `unpopped` ~0.67 and FishStringer ~0.17
+
+- The emitters, parsers and test support take `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` `~0.67.0` and `fishstringer-slang-emit`, `fishstringer-slang-parse` and `fishstringer-kernels-source` `~0.17.0`.
+- `Stmt::LaunchGrid` is refused by name with a typed `UnsupportedKernel` by the GLSL, WGSL, HLSL, MSL and SPIR-V emitters, carrying `declined: possible exposure, board 539` (US 12,650,881, US 12,801,436; findings, not a clearance, not legal advice). `vulkane-kernel-text` gains `DECLINED_539` and reports it as `Coverage::Patent`.
+- A kernel with `KernelFn::max_depth` set (bounded recursion) is refused by name by the same emitters (`DECLINED_MAX_DEPTH`).
+- Verified by `tests/launch_decline.rs` in each emitter, on `unpopped`'s published `LaunchGrid` fixture.
+
 ## [0.37.0] — **BREAKING**: `vulkane-hlsl-emit` refuses 32 `f64` plan-path ops (HLSL f64 intrinsic spelling); `f64` cells in the SPIR-V and HLSL device oracles (ROADMAP row 3f)
 
 **Changed (behaviour).** On the plan path (`Backend::lower` through `unpopped::try_generate`), `vulkane-hlsl-emit` now calls `fishstringer-slang-emit`'s `Slang::lower_hlsl` (new in 0.16.1) instead of `Slang::lower`, and so refuses, with a typed `LowerError::UnsupportedDtype` whose text says "f64 intrinsic spelling", an `f64` kernel whose body applies any of 28 unary ops (`Sqrt Rsqrt Exp Log Tanh Sigmoid Silu Sin Cos Floor Ceil Round Trunc Exp2 Log2 Expm1 Log10 Log1p Sinh Cosh Tan Asin Acos Atan Asinh Acosh Atanh Cbrt`) or 4 binary ops (`Pow Rem RemTrunc Atan2`), anywhere in the body; these returned `Ok` before. The list is `fishstringer-slang-emit`'s (its `tests/f64_intrinsic_spelling.rs`), so this crate keeps none. Other `f64` ops, every op at `f32`, and the kernel path are unchanged; the text of every kernel this crate still emits is still byte-identical to the Slang emitter's `lower_hlsl`.
