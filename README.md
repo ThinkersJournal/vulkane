@@ -84,7 +84,7 @@ Vulkane exposes Vulkan through two complementary APIs:
 
 ```toml
 [dependencies]
-vulkane = { version = "0.36", features = ["fetch-spec"] }
+vulkane = { version = "0.38", features = ["fetch-spec"] }
 ```
 
 ```rust
@@ -175,7 +175,7 @@ cargo run -p vulkane --features fetch-spec,derive --example derive_vertex
 Enable the `derive` feature to auto-generate vertex input layouts:
 
 ```toml
-vulkane = { version = "0.36", features = ["fetch-spec", "derive"] }
+vulkane = { version = "0.38", features = ["fetch-spec", "derive"] }
 ```
 
 ```rust
@@ -258,7 +258,7 @@ Zero external build dependencies. Best choice when:
 - WGSL's combined image-samplers fit your rendering code.
 
 ```toml
-vulkane = { version = "0.36", features = ["naga"] }
+vulkane = { version = "0.38", features = ["naga"] }
 ```
 
 ```rust
@@ -286,7 +286,7 @@ Wraps the Khronos reference compiler. Best choice when:
   `Performance`) or explicit macro defines / include resolution.
 
 ```toml
-vulkane = { version = "0.36", features = ["shaderc"] }
+vulkane = { version = "0.38", features = ["shaderc"] }
 ```
 
 ```rust
@@ -358,6 +358,13 @@ want to build from source, use the `naga` feature instead.
 
 Both features can be enabled simultaneously — pick per shader at the
 call site.
+
+### Software drivers and `f64`
+
+Oracle results depend on the software driver's CPU feature set. With Mesa 25.2.8 `llvmpipe` on a CPU feature set without AVX-512
+(seen on an AMD EPYC 7763, which has AVX2; reproduced with `GALLIUM_OVERRIDE_CPU_CAPS=avx` or `sse4.1`), `f64` `round` of `-3.5`, `-0.0` and `1.5` and
+`trunc` of `-0.0` differ from the host C result in kernels from `vulkane-spirv-emit`. If your kernels rely on those cases,
+check them on the device you target.
 
 ## Why Vulkane over ash?
 
