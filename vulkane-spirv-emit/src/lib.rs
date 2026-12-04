@@ -109,6 +109,15 @@
 //! [`required_features`] reads a generated module's capabilities so the host can check first.
 //! A kernel's `Cast` is **wrapping only** (integer to the compute dtype); it is no saturating cast.
 //!
+//! ## Float atomics (kernels only): a host contract
+//!
+//! In an `F32`/`F64` kernel `AtomicRmw` `Add` lowers to `OpAtomicFAddEXT` and `Exchange` to
+//! `OpAtomicExchange`, on a buffer or a workgroup array. The host creates the device with
+//! `VK_EXT_shader_atomic_float` and the feature for the width and memory touched (for example
+//! `with_shader_buffer_float32_atomic_add()`; an exchange needs `..._float32_atomics()`).
+//! [`required_features`] reports an add's capability (`atomic_float32_add`/`atomic_float64_add`), not an
+//! exchange's feature. `F16` atomics are declined. Workgroup-array float atomics are not device-tested.
+//!
 //! ## v1 scope (honest boundary)
 //!
 //! - Dtypes: `F32`/`F32Strict`, `F64` (`Float64`), `I32`, `U32`. Everything else is declined through

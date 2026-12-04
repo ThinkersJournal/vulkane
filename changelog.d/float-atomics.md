@@ -1,0 +1,9 @@
+---
+kind: **BREAKING**: `vulkane-spirv-emit` lowers F32/F64 atomic add and exchange
+---
+**BREAKING**: `vulkane_spirv_emit::RequiredFeatures` gains the fields `atomic_float32_add` and
+`atomic_float64_add`.
+
+`SpirV::lower_kernel` lowers `AtomicRmw` `Add` (`OpAtomicFAddEXT`) and `Exchange` in an `F32` or `F64` kernel;
+they were a typed decline. The host enables `VK_EXT_shader_atomic_float` and the matching feature. `F16` atomics
+stay declined. Contended updates of a buffer are exact on a device; workgroup arrays are not device-tested.

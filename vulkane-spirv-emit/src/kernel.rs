@@ -143,6 +143,8 @@ struct Kc<'k> {
     loops: RefCell<Vec<(Word, Word)>>,
     /// Whether `Int64Atomics` has been declared (a 64-bit atomic was lowered).
     wide_atomics: std::cell::Cell<bool>,
+    /// Whether the float-atomic-add capability has been declared.
+    float_atomics: std::cell::Cell<bool>,
 }
 
 impl Kc<'_> {
@@ -512,6 +514,7 @@ fn begin_body<'k>(
         grid,
         loops: RefCell::new(Vec::new()),
         wide_atomics: std::cell::Cell::new(false),
+        float_atomics: std::cell::Cell::new(false),
     };
     Ok((kc, main))
 }

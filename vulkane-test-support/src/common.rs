@@ -579,6 +579,16 @@ pub fn create_device_on(
     qf: u32,
     features: Option<(&vulkane::safe::DeviceFeatures, &str)>,
 ) -> Result<vulkane::safe::Device, Missing> {
+    create_device_with(physical, qf, features, None)
+}
+
+/// [`create_device_on`] that also enables device `extensions`.
+pub fn create_device_with(
+    physical: &vulkane::safe::PhysicalDevice,
+    qf: u32,
+    features: Option<(&vulkane::safe::DeviceFeatures, &str)>,
+    extensions: Option<&vulkane::safe::DeviceExtensions>,
+) -> Result<vulkane::safe::Device, Missing> {
     // Creating a logical device touches the GPU, so this is an acquisition even
     // though it takes an already-obtained physical device. Every current caller
     // reaches it through a guarded helper, which is exactly why it needs its own
@@ -591,6 +601,7 @@ pub fn create_device_on(
         .create_device(DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo::single(qf)],
             enabled_features: features.map(|(f, _)| f),
+            enabled_extensions: extensions,
             ..Default::default()
         })
         .map_err(|_| match features {

@@ -67,6 +67,15 @@ impl Gpu {
 
     /// [`Gpu::open`] on a device created with `features` (and the label a refusal reports).
     pub fn open_with(tag: &str, features: Option<(&DeviceFeatures, &str)>) -> Option<Gpu> {
+        Self::open_with_extensions(tag, features, None)
+    }
+
+    /// [`Gpu::open_with`] that also enables device `extensions`; a refusal is the same declared skip.
+    pub fn open_with_extensions(
+        tag: &str,
+        features: Option<(&DeviceFeatures, &str)>,
+        extensions: Option<&vulkane::safe::DeviceExtensions>,
+    ) -> Option<Gpu> {
         let (inst, devices) = match common::instance_and_devices(tag, ApiVersion::V1_1) {
             Ok(x) => x,
             Err(cause) => {
@@ -81,7 +90,7 @@ impl Gpu {
                 return None;
             }
         };
-        let device = match common::create_device_on(&physical, qf, features) {
+        let device = match common::create_device_with(&physical, qf, features, extensions) {
             Ok(d) => d,
             Err(cause) => {
                 common::skip(cause);
