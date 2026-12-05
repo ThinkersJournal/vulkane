@@ -20,6 +20,22 @@ fn declined(why: impl Into<String>) -> Result<Spelling, LowerError> {
     }))
 }
 
+/// Marks the spelling of an FP8 local: only a `Cast`, or a plain store or assignment, may consume it. The IR admits an
+/// operator over two FP8 values and a text target would compile one over the stored codes, so every other seam declines.
+const FP8_MARK: char = '\u{1}';
+
+pub(crate) fn is_fp8(t: ElementKind) -> bool {
+    matches!(t, ElementKind::Fp8E4M3FN | ElementKind::Fp8E5M2)
+}
+
+fn coded(parts: &[&str]) -> bool {
+    parts.iter().any(|p| p.contains(FP8_MARK))
+}
+
+fn fp8_operand() -> Result<Spelling, LowerError> {
+    declined("an operator takes no FP8 operand: an FP8 value is reached through a Cast to F32")
+}
+
 /// The seams `lower_dag` calls, over one dialect and one kernel.
 struct Spell<'a> {
     d: &'a dyn Dialect,
@@ -192,6 +208,12 @@ impl Spell<'_> {
     ) -> Result<Spelling, LowerError> {
         use ElementKind::{F32, F64, I32, U32};
         let to = spec.to;
+        if is_fp8(from) || is_fp8(to) {
+            return self.fp8_cast(&x.replace(FP8_MARK, ""), from, spec);
+        }
+        if coded(&[x]) {
+            return fp8_operand();
+        }
         let known = |t| matches!(t, F32 | F64 | I32 | U32);
         if !known(from) || !known(to) {
             return declined(format!(
@@ -230,6 +252,38 @@ impl Spell<'_> {
                 .insert(if to == F64 { 64 } else { 32 });
         }
         match self.d.convert(x, from, to, spec.round) {
+            Some(s) => Ok(Spelling::Spelled(s)),
+            None => declined(format!(
+                "a Cast {from:?} -> {to:?} is not lowered in {}",
+                self.d.name()
+            )),
+        }
+    }
+
+    /// `F32` to and from the OCP FP8 formats, as `unpopped`'s `cast_ref.rs` converts them.
+    fn fp8_cast(&self, x: &str, from: ElementKind, spec: CastSpec) -> Result<Spelling, LowerError> {
+        let to = spec.to;
+        if from == to {
+            return Ok(Spelling::Spelled(format!("{FP8_MARK}{x}")));
+        }
+        let encodes = from == ElementKind::F32 && is_fp8(to);
+        if !encodes && !(is_fp8(from) && to == ElementKind::F32) {
+            return declined(format!(
+                "a Cast {from:?} -> {to:?} is not lowered: an FP8 value converts to and from F32 only"
+            ));
+        }
+        let clamp = spec.sat == Saturation::ClampFinite;
+        if encodes
+            && (spec.round != RoundMode::NearestEven
+                || !matches!(spec.sat, Saturation::Wrap | Saturation::ClampFinite))
+        {
+            return declined(format!(
+                "an F32 to {to:?} Cast rounding {:?} with {:?} is not lowered: only NearestEven with Wrap or ClampFinite is",
+                spec.round, spec.sat
+            ));
+        }
+        match self.d.fp8_convert(x, from, to, clamp) {
+            Some(s) if encodes => Ok(Spelling::Spelled(format!("{FP8_MARK}{s}"))),
             Some(s) => Ok(Spelling::Spelled(s)),
             None => declined(format!(
                 "a Cast {from:?} -> {to:?} is not lowered in {}",
@@ -302,12 +356,39 @@ pub(crate) fn lower(
             "an operand leaf Input({k}) is not a kernel expression"
         ))
     };
-    let local = |i: u32| Ok(Spelling::Spelled(format!("l{i}")));
-    let unary = |op, x: String| sp.unary(op, &x);
-    let binary = |op, a: String, b: String| sp.binary(op, &a, &b);
-    let arith = |op, a: String, b: String| sp.arith(op, &a, &b);
-    let select =
-        |c: String, a: String, b: String| Ok(Spelling::Spelled(d.select(&c, &a, &b, signed)));
+    let local = |i: u32| {
+        let slot = usize::try_from(i).expect("local id fits usize");
+        let fp8 = kernel.locals.get(slot).is_some_and(|l| is_fp8(l.elem));
+        let mark = fp8
+            .then_some(FP8_MARK)
+            .map(String::from)
+            .unwrap_or_default();
+        Ok(Spelling::Spelled(format!("{mark}l{i}")))
+    };
+    let unary = |op, x: String| {
+        if coded(&[&x]) {
+            return fp8_operand();
+        }
+        sp.unary(op, &x)
+    };
+    let binary = |op, a: String, b: String| {
+        if coded(&[&a, &b]) {
+            return fp8_operand();
+        }
+        sp.binary(op, &a, &b)
+    };
+    let arith = |op, a: String, b: String| {
+        if coded(&[&a, &b]) {
+            return fp8_operand();
+        }
+        sp.arith(op, &a, &b)
+    };
+    let select = |c: String, a: String, b: String| {
+        if coded(&[&c, &a, &b]) {
+            return fp8_operand();
+        }
+        Ok(Spelling::Spelled(d.select(&c, &a, &b, signed)))
+    };
     let constant = |v: f64| sp.constant(v);
     let const_int = |v: i64, t: ElementKind| sp.const_int(v, t);
     let exec = |id| sp.exec(id);
@@ -343,7 +424,9 @@ pub(crate) fn lower(
     } else {
         builder.build()
     };
-    lower_dag(&ExprDag::from_expr(e), d.name(), &lowering)
+    let (prelude, root) = lower_dag(&ExprDag::from_expr(e), d.name(), &lowering)?;
+    let unmarked = |s: String| s.replace(FP8_MARK, "");
+    Ok((prelude.into_iter().map(unmarked).collect(), unmarked(root)))
 }
 
 /// `BlockDim` and `GridDim` are constants of the launch.
