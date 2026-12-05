@@ -148,8 +148,10 @@ mod bf16;
 mod cast;
 mod family;
 mod features;
+mod fp8;
 mod half;
 mod kernel;
+mod operands;
 mod ops;
 mod patent_decline;
 mod skeleton;
@@ -321,21 +323,33 @@ pub(crate) fn lower_body(
     let unary = |op, x: String| {
         let mut e = em.borrow_mut();
         let x = e.resolve(&x);
+        if let Some(no) = e.refuse_operands(&[x]) {
+            return Ok(no);
+        }
         e.unary(op, x)
     };
     let binary = |op, a: String, b: String| {
         let mut e = em.borrow_mut();
         let (a, b) = (e.resolve(&a), e.resolve(&b));
+        if let Some(no) = e.refuse_binary_operands(op, a, b) {
+            return Ok(no);
+        }
         e.binary(op, a, b)
     };
     let arith = |op, a: String, b: String| {
         let mut e = em.borrow_mut();
         let (a, b) = (e.resolve(&a), e.resolve(&b));
+        if let Some(no) = e.refuse_operands(&[a, b]) {
+            return Ok(no);
+        }
         e.arith(op, a, b)
     };
     let select = |c: String, a: String, b: String| {
         let mut e = em.borrow_mut();
         let (c, a, b) = (e.resolve(&c), e.resolve(&a), e.resolve(&b));
+        if let Some(no) = e.refuse_operands(&[c, a, b]) {
+            return Ok(no);
+        }
         e.select(c, a, b)
     };
     let constant = |v: f64| Ok(em.borrow_mut().constant(v));
@@ -428,6 +442,8 @@ mod kernel_bf16_tests;
 mod kernel_cast_tests;
 #[cfg(test)]
 mod kernel_float_tests;
+#[cfg(test)]
+mod kernel_fp8_tests;
 #[cfg(test)]
 mod kernel_half_tests;
 #[cfg(test)]

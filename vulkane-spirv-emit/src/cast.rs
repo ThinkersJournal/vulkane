@@ -13,6 +13,7 @@
 //! - **float to float**: widening (`F32` to `F64`) is exact. Narrowing (`F64` to `F32`) is
 //!   `NearestEven` with `Wrap` (overflow to infinity, NaN stays NaN) under `RoundingModeRTE`;
 //!   `ClampFinite` and the other rounding modes are declined.
+//! - **`F32` to and from the OCP FP8 formats** (`fp8.rs`).
 //! - **float to int**: the oracle rounds per `RoundMode`, maps NaN to 0 and clamps to the
 //!   destination range (the IR demands `Saturation::Clamp`). `OpConvertFToS`/`OpConvertFToU` are
 //!   undefined out of range, so the cast is composed: round with an exact GLSL.std.450 op
@@ -28,14 +29,14 @@ use unpopped_vocab::ElementKind;
 use crate::family::Family;
 use crate::ops::{Em, lo};
 
-fn declined(why: String) -> Result<Spelling, LowerError> {
+pub(crate) fn declined(why: String) -> Result<Spelling, LowerError> {
     Ok(Spelling::Declined(Decline::UnsupportedOp {
         op: DeclinedOp::Cast,
         why,
     }))
 }
 
-fn spelled(w: Word) -> Result<Spelling, LowerError> {
+pub(crate) fn spelled(w: Word) -> Result<Spelling, LowerError> {
     Ok(Spelling::Spelled(w.to_string()))
 }
 
@@ -88,6 +89,9 @@ impl Em {
                 "a Cast {from:?} -> {:?} is not lowered: no Bf16 conversion is yet",
                 spec.to
             ));
+        }
+        if src.is_fp8() || dst.is_fp8() {
+            return self.fp8_cast(x, src, dst, spec);
         }
         match (src.is_float(), dst.is_float()) {
             (false, false) => self.int_to_int(x, src, dst, spec),

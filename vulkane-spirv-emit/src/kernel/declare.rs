@@ -5,7 +5,6 @@ use rspirv::dr::Operand;
 use rspirv::spirv::{BuiltIn, Capability, Decoration, StorageClass, Word};
 use unpopped::exec::{Extent, MemorySpace};
 use unpopped::kernel::{BufferRole, KernelFn, ParamKind};
-use unpopped_vocab::ElementKind;
 
 use crate::family::Family;
 use crate::skeleton::{element_type, header};
@@ -141,27 +140,25 @@ pub(super) fn declare_storage(
     u32_t: Word,
     t: Word,
 ) -> Storage {
-    // One run-time array, block and pointer type per element type (rspirv shares identical types,
-    // so each is decorated exactly once); a kernel whose buffers are all the compute dtype has one.
-    let mut by_elem: Vec<(ElementKind, Word, Word)> = Vec::new();
+    // One run-time array, block and pointer type per SPIR-V element type (rspirv shares identical types, so each is
+    // decorated exactly once); `U8` and the FP8 formats share one, and a kernel whose buffers are all the compute
+    // dtype has one.
+    let mut by_elem: Vec<(Word, Word)> = Vec::new();
     let (mut bufs, mut buf_elem, mut specs) = (Vec::new(), Vec::new(), Vec::new());
     for (i, p) in kernel.params.iter().enumerate() {
         let id = u32::try_from(i).expect("parameter index fits u32");
         match &p.kind {
             ParamKind::Buffer { role, elem, .. } => {
-                let known = by_elem
-                    .iter()
-                    .find(|(e, ..)| e == elem)
-                    .map(|&(_, p, e)| (p, e));
-                let (buf_ptr, el) = known.unwrap_or_else(|| {
-                    let f = Family::of(*elem).expect("check_scope admits integer elements");
-                    let el = if f == Family::Bf16 {
-                        b.type_int(16, 0)
-                    } else if f == fam {
-                        t
-                    } else {
-                        element_type(b, f, u32_t)
-                    };
+                let f = Family::of(*elem).expect("check_scope admits integer elements");
+                let el = if f == Family::Bf16 {
+                    b.type_int(16, 0)
+                } else if f == fam {
+                    t
+                } else {
+                    element_type(b, f, u32_t)
+                };
+                let known = by_elem.iter().find(|(e, _)| *e == el).map(|&(_, p)| p);
+                let buf_ptr = known.unwrap_or_else(|| {
                     let rt = b.type_runtime_array(el);
                     b.decorate(
                         rt,
@@ -172,8 +169,8 @@ pub(super) fn declare_storage(
                     b.decorate(blk, Decoration::Block, []);
                     b.member_decorate(blk, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
                     let ptr = b.type_pointer(None, StorageClass::StorageBuffer, blk);
-                    by_elem.push((*elem, ptr, el));
-                    (ptr, el)
+                    by_elem.push((el, ptr));
+                    ptr
                 });
                 bufs.push(buffer_var(b, buf_ptr, id, *role));
                 buf_elem.push(el);
