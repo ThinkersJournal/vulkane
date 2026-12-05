@@ -65,6 +65,7 @@
 //! controls. Casts and atomics at `Bf16` are declined.
 
 mod dialect;
+mod fp8;
 
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
 use unpopped::kernel::{Block, KernelFn, Stmt};

@@ -146,6 +146,11 @@ impl W<'_> {
             return Ok(self.d.truthy(&c, self.sc.signed));
         }
         let elem = self.elem_of(cond)?;
+        if expr::is_fp8(elem) {
+            return Err(self.no(format!(
+                "a {elem:?} condition is not lowered: an FP8 value is reached through a Cast to F32"
+            )));
+        }
         let c = if matches!(elem, ElementKind::F32 | ElementKind::F64) {
             self.pinned_elem(c, elem)?
         } else {

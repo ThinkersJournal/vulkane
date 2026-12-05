@@ -95,6 +95,7 @@ fn float_elem(elem: ElementKind) -> Option<(&'static str, &'static str)> {
         ElementKind::F64 => ("double", "0.0lf"),
         ElementKind::I32 => ("int", "0"),
         ElementKind::U32 => ("uint", "0u"),
+        ElementKind::Fp8E4M3FN | ElementKind::Fp8E5M2 => ("uint8_t", "uint8_t(0)"),
         _ => return None,
     })
 }
@@ -187,7 +188,8 @@ impl Text {
             .collect();
         let has = |a: ElementKind, b: ElementKind| elems.iter().any(|e| *e == a || *e == b);
         let mut s = String::new();
-        if has(ElementKind::I8, ElementKind::U8) {
+        let fp8 = has(ElementKind::Fp8E4M3FN, ElementKind::Fp8E5M2);
+        if has(ElementKind::I8, ElementKind::U8) || fp8 {
             s.push_str("#extension GL_EXT_shader_8bit_storage : require\n");
             s.push_str("#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require\n");
         }
@@ -276,6 +278,25 @@ impl Dialect for Text {
 
     fn bfloat(&self) -> bool {
         self.bf16
+    }
+
+    fn fp8(&self) -> bool {
+        true
+    }
+
+    fn fp8_convert(
+        &self,
+        x: &str,
+        from: ElementKind,
+        to: ElementKind,
+        clamp: bool,
+    ) -> Option<String> {
+        Some(match (from, to) {
+            (ElementKind::F32, _) => {
+                format!("{}_enc({x}, {clamp})", crate::fp8::prefix(to)?)
+            }
+            _ => format!("{}_dec({x})", crate::fp8::prefix(from)?),
+        })
     }
 
     fn buffer_read(&self, elem: ElementKind, element: String) -> String {
@@ -429,6 +450,7 @@ impl Dialect for Text {
             ElementKind::F64 => Some("double".to_string()),
             ElementKind::U32 => Some("uint".to_string()),
             ElementKind::I32 => Some("int".to_string()),
+            ElementKind::Fp8E4M3FN | ElementKind::Fp8E5M2 => Some("uint8_t".to_string()),
             other => narrow_ty(other).map(str::to_string),
         }
     }
@@ -484,6 +506,7 @@ impl Dialect for Text {
         if self.bf16 {
             s.push_str(BF16_ROUND);
         }
+        s.push_str(&crate::fp8::helpers(layout));
         s.push_str("void main()\n{\n");
         for i in 0..layout.locals {
             if self.float {

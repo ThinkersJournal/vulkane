@@ -128,6 +128,14 @@
 //! without `shaderDenormPreserveFloat32` cannot run these kernels. A literal must be exactly a bfloat16; casts to or
 //! from `Bf16`, atomics, and buffers or locals of another float width are declined.
 //!
+//! ## FP8 storage
+//!
+//! An `F32` kernel may hold `Fp8E4M3FN` and `Fp8E5M2` buffers and locals (their 8 bits) and `Cast` each to and from
+//! `F32`, with integer instructions and as `unpopped`'s oracle converts them; from `F32` is `NearestEven` with `Wrap`
+//! or `ClampFinite`. The host enables `shaderInt8` and `storageBuffer8BitAccess`. FP8 is never a compute dtype, and
+//! every operator over an FP8 value is declined. A float operator over `F16` or `F64` values in an `F32` kernel is
+//! declined too: reach `F32` through a `Cast`.
+//!
 //! ## v1 scope (honest boundary)
 //!
 //! - Dtypes: `F32`/`F32Strict`, `F64` (`Float64`), `I32`, `U32`. Everything else is declined through

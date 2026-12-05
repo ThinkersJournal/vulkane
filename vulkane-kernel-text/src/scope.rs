@@ -106,8 +106,10 @@ fn buffer_elem_ok(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bool
         );
     let other_float = matches!(kernel.compute, ElementKind::F32 | ElementKind::F64)
         && matches!(elem, ElementKind::F32 | ElementKind::F64);
+    let fp8 = d.fp8() && kernel.compute == ElementKind::F32 && crate::expr::is_fp8(elem);
     elem == kernel.compute
         || narrow_int
+        || fp8
         || (d.float()
             && matches!(
                 kernel.compute,
