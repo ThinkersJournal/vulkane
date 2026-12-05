@@ -190,7 +190,8 @@ impl Em {
     }
 
     fn sqr(&mut self, x: Word) -> Result<Word, LowerError> {
-        lo(self.b.f_mul(self.t, None, x, x))
+        let r = lo(self.b.f_mul(self.t, None, x, x))?;
+        self.round_if_bf16(r)
     }
 
     fn recip(&mut self, x: Word) -> Result<Word, LowerError> {
@@ -490,7 +491,8 @@ impl Em {
             ArithOp::Div => self.b.f_div(t, None, a, b),
             _ => return Ok(None),
         };
-        lo(r).map(Some)
+        let r = lo(r)?;
+        self.round_if_bf16(r).map(Some)
     }
 
     /// An integer constant of the compute dtype (`I32`/`U32`: the low 32 bits of `v`; `I64`/`U64`:
@@ -687,6 +689,15 @@ impl Em {
                 dtype: self.dtype,
                 why: format!(
                     "the literal {v} is not exactly an F16 value, and a kernel does not round a literal"
+                ),
+            });
+        }
+        if self.fam == Family::Bf16 && !crate::bf16::exact(v) {
+            return Spelling::Declined(Decline::UnsupportedDtypeForOp {
+                op: DeclinedOp::Kernel,
+                dtype: self.dtype,
+                why: format!(
+                    "the literal {v} is not exactly a Bf16 value, and a kernel does not round a literal"
                 ),
             });
         }

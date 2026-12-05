@@ -5,7 +5,7 @@
 
 use unpopped::backend::{Backend, DtypeSupport, LowerError};
 use unpopped::kernel::{Block, BufferRole, Param};
-use unpopped_vocab::ElementKind::{Bf16, I64, U64};
+use unpopped_vocab::ElementKind::{Fp8E5M2, I64, U64};
 use unpopped_vocab::{ArchSku, TargetId};
 
 use crate::SpirV;
@@ -57,7 +57,7 @@ fn the_plan_path_still_declines_64_bit_integers() {
 
 #[test]
 fn kernels_at_an_unlowered_dtype_stay_a_typed_decline() {
-    let ty = Bf16;
+    let ty = Fp8E5M2;
     let mut k = unpopped::kernel::KernelFn::new(
         "float",
         ty,

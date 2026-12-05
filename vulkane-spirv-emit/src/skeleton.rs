@@ -46,7 +46,8 @@ pub(crate) fn header(fam: Family) -> Builder {
 /// The element type for `fam`.
 pub(crate) fn element_type(b: &mut Builder, fam: Family, u32_t: Word) -> Word {
     match fam {
-        Family::F32 => b.type_float(32, None),
+        // `Bf16` values are computed on as `f32` (`bf16.rs`).
+        Family::F32 | Family::Bf16 => b.type_float(32, None),
         Family::F64 => b.type_float(64, None),
         Family::I32 => b.type_int(32, 1),
         Family::U32 => u32_t,

@@ -84,7 +84,9 @@ fn narrow_capabilities(b: &mut rspirv::dr::Builder, kernel: &KernelFn, fam: Fami
     if anywhere(8, false) {
         b.capability(Capability::Int8);
     }
-    if anywhere(16, false) {
+    // A `Bf16` buffer element is its 16 bits, widened to and from the `f32` value with integer ops.
+    let bf16 = buffers.clone().any(|f| f == Family::Bf16);
+    if anywhere(16, false) || bf16 {
         b.capability(Capability::Int16);
     }
     if anywhere(16, true) || fam.is_half() {
@@ -94,7 +96,7 @@ fn narrow_capabilities(b: &mut rspirv::dr::Builder, kernel: &KernelFn, fam: Fami
         b.capability(Capability::StorageBuffer8BitAccess);
         b.extension("SPV_KHR_8bit_storage");
     }
-    if in_buffer(16, false) || in_buffer(16, true) {
+    if in_buffer(16, false) || in_buffer(16, true) || bf16 {
         b.capability(Capability::StorageBuffer16BitAccess);
         b.extension("SPV_KHR_16bit_storage");
     }
@@ -153,7 +155,9 @@ pub(super) fn declare_storage(
                     .map(|&(_, p, e)| (p, e));
                 let (buf_ptr, el) = known.unwrap_or_else(|| {
                     let f = Family::of(*elem).expect("check_scope admits integer elements");
-                    let el = if f == fam {
+                    let el = if f == Family::Bf16 {
+                        b.type_int(16, 0)
+                    } else if f == fam {
                         t
                     } else {
                         element_type(b, f, u32_t)

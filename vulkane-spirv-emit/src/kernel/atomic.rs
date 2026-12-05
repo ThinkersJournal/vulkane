@@ -70,6 +70,9 @@ impl Kc<'_> {
 
     /// One atomic read-modify-write or compare-exchange statement.
     pub(super) fn atomic(&self, s: &Stmt) -> Result<(), LowerError> {
+        if self.em.borrow().fam == Family::Bf16 {
+            return Err(refuse(self.kernel, "a Bf16 atomic is not lowered"));
+        }
         if self.em.borrow().fam.is_half() {
             return Err(refuse(
                 self.kernel,
