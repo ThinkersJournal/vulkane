@@ -21,6 +21,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.40.0] — **BREAKING**: take unpopped ~0.69 and fishstringer ~0.19; 64-bit integer atomics in GLSL and HLSL
+
+**BREAKING**: `unpopped` / `unpopped-vocab` / `unpopped-convert` move to `~0.69.0` and `fishstringer-*` to
+`~0.19.0`; their types are in this project's public API.
+
+`vulkane-glsl-emit`: `Glsl::lower_kernel` lowers `AtomicRmw` and `AtomicCas` in an `I64`/`U64` kernel through
+`GL_EXT_shader_atomic_int64` (declared only when such a kernel has an atomic); they were a typed decline.
+
+`vulkane-hlsl-emit`: an `I64`/`U64` kernel that `fishstringer-slang-emit` declines (for example `U64`, or a 64-bit
+atomic) is now lowered by this crate's own dialect (`int64_t`/`uint64_t`, `Interlocked*`). A kernel the Slang
+path already lowers is unchanged, and one neither takes keeps the Slang decline.
+
+`vulkane-kernel-text`: `Dialect::atomic_rmw_lines` is a new provided method, for atomics spelled as statements.
+
+The device must have `shaderInt64`, and `shaderBufferInt64Atomics` (buffers) or `shaderSharedInt64Atomics`
+(workgroup arrays): the host's check. Relaxed order only. Verified through `glslangValidator` / `dxc` and
+`spirv-val`, with contended updates of a buffer, and of a workgroup array (SPIR-V, GLSL, HLSL), exact on a device.
+
+The `winit` dev-dependency uses `wayland-csd-adwaita-notitle`, which removes `ttf-parser` (RUSTSEC-2026-0192)
+from the tree, so the `deny.toml` ignore is gone.
+
 ## [0.39.0] — **BREAKING**: take unpopped ~0.68 and fishstringer ~0.18
 
 `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` requirements move from `~0.67.0` to
