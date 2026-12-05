@@ -58,6 +58,11 @@
 //! `Min`/`Max`, compare-exchange and `F16` atomics stay declined.
 //!
 //! The plan path (`Backend::lower`) is not implemented: this emitter lowers kernels only.
+//!
+//! A `Bf16` kernel holds buffer elements as `uint16_t`, computes in `float` and rounds back to bfloat16 (ties to even)
+//! in a shader function after each operation, as `vulkane-spirv-emit` does; the host needs `shaderInt16`,
+//! `storageBuffer16BitAccess` and the 32-bit `DenormPreserve`, `SignedZeroInfNanPreserve` and `RoundingModeRTE` float
+//! controls. Casts and atomics at `Bf16` are declined.
 
 mod dialect;
 
@@ -92,6 +97,7 @@ impl Backend for Glsl {
             | ElementKind::I64
             | ElementKind::U64
             | ElementKind::F16
+            | ElementKind::Bf16
             | ElementKind::F32
             | ElementKind::F64 => DtypeSupport::Supported,
             _ => DtypeSupport::Unsupported,
@@ -110,7 +116,7 @@ impl Backend for Glsl {
         let signed = matches!(kernel.compute, ElementKind::I64);
         let float = matches!(
             kernel.compute,
-            ElementKind::F16 | ElementKind::F32 | ElementKind::F64
+            ElementKind::F16 | ElementKind::Bf16 | ElementKind::F32 | ElementKind::F64
         );
         let text = dialect::Text {
             wide,
@@ -118,6 +124,7 @@ impl Backend for Glsl {
             float,
             double: kernel.compute == ElementKind::F64,
             half: kernel.compute == ElementKind::F16,
+            bf16: kernel.compute == ElementKind::Bf16,
             atomics64: wide && has_atomic(&kernel.body),
             float_atomics: matches!(kernel.compute, ElementKind::F32 | ElementKind::F64)
                 && has_atomic(&kernel.body),

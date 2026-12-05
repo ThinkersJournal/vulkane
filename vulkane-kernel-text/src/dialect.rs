@@ -173,6 +173,15 @@ pub trait Dialect {
     fn bfloat(&self) -> bool {
         false
     }
+    /// The value of the buffer element spelled `element`, whose declared type is `elem`: itself by default. A dialect that
+    /// holds a type in a buffer as other bits (GLSL `Bf16` as `uint16_t`) converts here.
+    fn buffer_read(&self, _elem: ElementKind, element: String) -> String {
+        element
+    }
+    /// What to store into a buffer element of type `elem` for `value`: itself by default ([`Self::buffer_read`]).
+    fn buffer_write(&self, _elem: ElementKind, value: String) -> String {
+        value
+    }
     /// Whether one kernel may use float types of two widths (`F32` and `F64` together). The default
     /// is yes; a dialect whose float-control declarations cannot name two widths says no, and such a
     /// kernel is a typed decline.

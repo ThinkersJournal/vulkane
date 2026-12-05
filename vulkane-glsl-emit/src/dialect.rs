@@ -4,7 +4,7 @@
 use std::fmt::Write;
 
 use unpopped::exec::{ExecId, Scope};
-use unpopped::ir::{BinaryOp, RoundMode, UnaryOp};
+use unpopped::ir::{ArithOp, BinaryOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder};
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, operator};
@@ -27,6 +27,9 @@ pub(crate) struct Text {
     pub(crate) double: bool,
     /// Whether that float is `F16` (`float16_t`, `GL_EXT_shader_explicit_arithmetic_types_float16`).
     pub(crate) half: bool,
+    /// Whether that float is `Bf16`: values are `float`, rounded to bfloat16 after each operation by `bf16r`; a buffer
+    /// element is its 16 bits (`uint16_t`).
+    pub(crate) bf16: bool,
     /// Whether a 64-bit integer kernel applies an atomic (`GL_EXT_shader_atomic_int64`).
     pub(crate) atomics64: bool,
     /// Whether an `F32`/`F64` kernel applies an atomic (`GL_EXT_shader_atomic_float`).
@@ -53,6 +56,10 @@ impl Text {
         }
     }
 }
+
+/// Rounds an `f32` to bfloat16, ties to even, with integer operations (as `vulkane-spirv-emit` does). NaN is made the
+/// canonical quiet one, so that cutting the low 16 bits in a store cannot turn it into an infinity.
+const BF16_ROUND: &str = "float bf16r(float x)\n{\n    uint u = floatBitsToUint(x);\n    u = (u + 0x7fffu + ((u >> 16) & 1u)) & 0xffff0000u;\n    return uintBitsToFloat(isnan(x) ? 0x7fc00000u : u);\n}\n";
 
 /// One `spirv_execution_mode` line declaring `capability` and setting `mode` at `width`.
 fn mode(capability: u32, mode: u32, width: u32) -> String {
@@ -84,7 +91,7 @@ fn narrow_ty(elem: ElementKind) -> Option<&'static str> {
 fn float_elem(elem: ElementKind) -> Option<(&'static str, &'static str)> {
     Some(match elem {
         ElementKind::F16 => ("float16_t", "0.0hf"),
-        ElementKind::F32 => ("float", "0.0"),
+        ElementKind::F32 | ElementKind::Bf16 => ("float", "0.0"),
         ElementKind::F64 => ("double", "0.0lf"),
         ElementKind::I32 => ("int", "0"),
         ElementKind::U32 => ("uint", "0u"),
@@ -145,7 +152,13 @@ impl Text {
             let n = &b.name;
             let bt = float_elem(b.elem)
                 .filter(|_| self.float)
-                .map(|(ty, _)| ty)
+                .map(|(ty, _)| {
+                    if b.elem == ElementKind::Bf16 {
+                        "uint16_t"
+                    } else {
+                        ty
+                    }
+                })
                 .or_else(|| narrow_ty(b.elem))
                 .unwrap_or(t);
             let _ = writeln!(
@@ -229,6 +242,13 @@ impl Text {
         for w in &layout.rte {
             s.push_str(&mode(4467, 4462, *w));
         }
+        if self.bf16 {
+            // The `f32` operation `bf16r` rounds again must round to nearest even itself. A `Bf16` kernel has no
+            // conversion, so `layout.rte` is empty.
+            s.push_str(&mode(4467, 4462, 32));
+            s.push_str("#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require\n");
+            s.push_str("#extension GL_EXT_shader_16bit_storage : require\n");
+        }
         s
     }
 }
@@ -252,6 +272,40 @@ impl Dialect for Text {
 
     fn half(&self) -> bool {
         self.half
+    }
+
+    fn bfloat(&self) -> bool {
+        self.bf16
+    }
+
+    fn buffer_read(&self, elem: ElementKind, element: String) -> String {
+        if elem == ElementKind::Bf16 {
+            format!("uintBitsToFloat(uint({element}) << 16)")
+        } else {
+            element
+        }
+    }
+
+    fn buffer_write(&self, elem: ElementKind, value: String) -> String {
+        if elem == ElementKind::Bf16 {
+            format!("uint16_t(floatBitsToUint({value}) >> 16)")
+        } else {
+            value
+        }
+    }
+
+    fn arith(&self, op: ArithOp, a: &str, b: &str) -> Option<String> {
+        let sym = match op {
+            ArithOp::Add => "+",
+            ArithOp::Sub => "-",
+            ArithOp::Mul => "*",
+            _ => return None,
+        };
+        Some(if self.bf16 {
+            format!("bf16r({a} {sym} {b})")
+        } else {
+            format!("({a} {sym} {b})")
+        })
     }
 
     fn narrow_ints(&self) -> bool {
@@ -287,6 +341,7 @@ impl Dialect for Text {
         Some(match op {
             UnaryOp::Neg => format!("(-{x})"),
             UnaryOp::Abs => format!("abs({x})"),
+            UnaryOp::Sqr if self.bf16 => format!("bf16r({x} * {x})"),
             UnaryOp::Sqr => format!("({x} * {x})"),
             UnaryOp::Floor => format!("floor({x})"),
             UnaryOp::Ceil => format!("ceil({x})"),
@@ -300,7 +355,7 @@ impl Dialect for Text {
         let zero = match t {
             ElementKind::F64 => "0.0lf",
             ElementKind::F16 => "0.0hf",
-            ElementKind::F32 => "0.0",
+            ElementKind::F32 | ElementKind::Bf16 => "0.0",
             ElementKind::I32 => "0",
             _ => "0u",
         };
@@ -370,7 +425,7 @@ impl Dialect for Text {
     fn type_name(&self, t: ElementKind) -> Option<String> {
         match t {
             ElementKind::F16 => Some("float16_t".to_string()),
-            ElementKind::F32 => Some("float".to_string()),
+            ElementKind::F32 | ElementKind::Bf16 => Some("float".to_string()),
             ElementKind::F64 => Some("double".to_string()),
             ElementKind::U32 => Some("uint".to_string()),
             ElementKind::I32 => Some("int".to_string()),
@@ -426,6 +481,9 @@ impl Dialect for Text {
             s.push_str("#extension GL_KHR_shader_subgroup_basic : enable\n");
         }
         s.push_str(&self.declarations(layout));
+        if self.bf16 {
+            s.push_str(BF16_ROUND);
+        }
         s.push_str("void main()\n{\n");
         for i in 0..layout.locals {
             if self.float {
@@ -563,7 +621,9 @@ impl Dialect for Text {
 
     fn atomic_rmw(&self, op: AtomicOp, elem: &str, value: &str) -> Option<String> {
         // A float kernel has `Add` and `Exchange` only, and `F16` has neither.
-        if self.float && (self.half || !matches!(op, AtomicOp::Add | AtomicOp::Exchange)) {
+        if self.float
+            && (self.half || self.bf16 || !matches!(op, AtomicOp::Add | AtomicOp::Exchange))
+        {
             return None;
         }
         let f = match op {
