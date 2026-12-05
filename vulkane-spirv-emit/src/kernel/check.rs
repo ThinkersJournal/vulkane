@@ -54,6 +54,10 @@ fn storage_ok(fam: Family, elem: unpopped_vocab::ElementKind) -> bool {
     if f == Family::Bf16 {
         return false;
     }
+    if f.is_fp8() {
+        // Only an `F32` kernel converts them (`fp8.rs`).
+        return fam == Family::F32;
+    }
     f == fam
         || f.is_narrow()
         || (fam.is_float() && (f.is_float() || matches!(f, Family::I32 | Family::U32)))

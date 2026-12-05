@@ -26,6 +26,10 @@ pub(crate) enum Family {
     /// bfloat16: a compute dtype of kernels only. Held and computed as the `f32` of the same value and rounded back
     /// after every operation; a buffer element is its 16 bits.
     Bf16,
+    /// The OCP FP8 formats: storage and local types of an `F32` kernel, held as their 8 bits and reached through a
+    /// `Cast` to or from `F32` (`fp8.rs`); never a compute dtype and never a plan dtype.
+    Fp8E4M3,
+    Fp8E5M2,
 }
 
 impl Family {
@@ -43,6 +47,8 @@ impl Family {
             ElementKind::U16 => Some(Family::U16),
             ElementKind::F16 => Some(Family::F16),
             ElementKind::Bf16 => Some(Family::Bf16),
+            ElementKind::Fp8E4M3FN => Some(Family::Fp8E4M3),
+            ElementKind::Fp8E5M2 => Some(Family::Fp8E5M2),
             _ => None,
         }
     }
@@ -68,14 +74,17 @@ impl Family {
     pub(crate) fn bits(self) -> u32 {
         match self {
             Family::F64 | Family::I64 | Family::U64 => 64,
-            Family::I8 | Family::U8 => 8,
+            Family::I8 | Family::U8 | Family::Fp8E4M3 | Family::Fp8E5M2 => 8,
             Family::I16 | Family::U16 | Family::F16 | Family::Bf16 => 16,
             _ => 32,
         }
     }
-    /// An 8- or 16-bit integer, which needs `Int8`/`Int16` (and a storage capability in a buffer).
+    pub(crate) fn is_fp8(self) -> bool {
+        matches!(self, Family::Fp8E4M3 | Family::Fp8E5M2)
+    }
+    /// An 8- or 16-bit integer (or the 8 bits of an FP8 value), which needs `Int8`/`Int16` (and a storage capability in a buffer).
     pub(crate) fn is_narrow(self) -> bool {
-        matches!(self, Family::I8 | Family::U8 | Family::I16 | Family::U16)
+        self.is_fp8() || matches!(self, Family::I8 | Family::U8 | Family::I16 | Family::U16)
     }
     /// Whether an `ExecId` (typed `U32` in the IR) stays a raw `u32` here: the 64-bit integer and the
     /// float kernels, which reach their dtype through a `Cast` or index with the id directly.

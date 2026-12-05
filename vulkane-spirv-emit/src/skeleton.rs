@@ -54,7 +54,7 @@ pub(crate) fn element_type(b: &mut Builder, fam: Family, u32_t: Word) -> Word {
         Family::I64 => b.type_int(64, 1),
         Family::U64 => b.type_int(64, 0),
         Family::I8 => b.type_int(8, 1),
-        Family::U8 => b.type_int(8, 0),
+        Family::U8 | Family::Fp8E4M3 | Family::Fp8E5M2 => b.type_int(8, 0),
         Family::I16 => b.type_int(16, 1),
         Family::U16 => b.type_int(16, 0),
         Family::F16 => b.type_float(16, None),

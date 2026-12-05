@@ -18,6 +18,7 @@ pub mod float_collective_kernel;
 pub mod float_flow_kernel;
 pub mod float_kernel;
 pub mod flow_kernel;
+pub mod fp8_kernel;
 pub mod glslang;
 pub mod gpu;
 pub mod grid_kernel;
