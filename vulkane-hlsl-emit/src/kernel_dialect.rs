@@ -1,32 +1,39 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The HLSL spellings the shared walker (`vulkane-kernel-text`) asks for, for the one family
+//! The HLSL spellings the shared walker (`vulkane-kernel-text`) asks for, for the two families
 //! `fishstringer-slang-emit` declines: a 32-bit integer kernel holding 16-bit integer buffers or
-//! locals (`I16`/`U16`, ROADMAP row 8e).
+//! locals (`I16`/`U16`, ROADMAP row 8e), and the `I64`/`U64` kernels it does not lower, atomics
+//! included (rows 8d, 8e).
 //!
 //! `dxc` compiles `int16_t`/`uint16_t` with `-enable-16bit-types` (SPIR-V `Int16` and
 //! `StorageBuffer16BitAccess`), and has no 8-bit integer type at all, so an `I8`/`U8` kernel stays a
 //! typed decline, named, with the reason. The compute dtype stays 32-bit: a 16-bit value is reached
 //! and left through a wrapping `Cast`, exactly as in the GLSL and SPIR-V arms.
 //!
-//! **Gaps stated, not hidden:** no atomics, no subgroup ids, no scalar parameters (a specialization
-//! constant would be declared here but is untested, so it is refused before any text is written),
-//! no float, no 64-bit; a `Fence` at block or device scope is spelled, others decline.
+//! **Gaps stated, not hidden:** atomics only in a 64-bit kernel (`Interlocked*`, relaxed), no subgroup
+//! ids, no scalar parameters (a specialization constant would be declared here but is untested, so it
+//! is refused before any text is written), no float; a `Fence` at block or device scope is spelled,
+//! others decline.
 
 use std::fmt::Write;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{BinaryOp, RoundMode};
-use unpopped::kernel::{BufferRole, KernelFn, MemoryOrder, ParamKind};
+use unpopped::kernel::{AtomicOp, BufferRole, KernelFn, MemoryOrder, ParamKind};
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, operator};
 
 /// The `dxc` flag a 16-bit integer kernel needs: without it `int16_t` is a 32-bit alias.
 const FLAG_16BIT: &str = "-enable-16bit-types";
 
-/// The HLSL dialect of [`vulkane_kernel_text::lower_kernel`] for 32-bit integer kernels with 16-bit storage.
+/// The HLSL dialect of [`vulkane_kernel_text::lower_kernel`]: 32-bit integer kernels with 16-bit
+/// storage, or (`wide`) `I64`/`U64` kernels.
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct HlslKernel;
+pub(crate) struct HlslKernel {
+    wide: bool,
+    /// Whether a wide kernel's compute dtype is signed (`I64`).
+    signed: bool,
+}
 
 /// The 8- and 16-bit integer element types the kernel's buffers and locals hold.
 pub(crate) fn narrow_elems(kernel: &KernelFn) -> Vec<ElementKind> {
@@ -87,11 +94,24 @@ pub(crate) fn lower(
             "a scalar parameter beside a 16-bit integer buffer is not lowered in HLSL".to_string(),
         ));
     }
-    vulkane_kernel_text::lower_kernel(&HlslKernel, kernel)
+    vulkane_kernel_text::lower_kernel(&HlslKernel::default(), kernel)
 }
 
-fn ty(signed: bool) -> &'static str {
-    if signed { "int" } else { "uint" }
+/// Lower an `I64`/`U64` kernel, or `None` for one this arm does not take (a scalar parameter, or
+/// whatever the walker declines): the caller then keeps `fishstringer-slang-emit`'s decline.
+pub(crate) fn lower_wide(kernel: &KernelFn) -> Option<GeneratedKernel> {
+    if kernel
+        .params
+        .iter()
+        .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
+    {
+        return None;
+    }
+    let dialect = HlslKernel {
+        wide: true,
+        signed: kernel.compute == ElementKind::I64,
+    };
+    vulkane_kernel_text::lower_kernel(&dialect, kernel).ok()
 }
 
 /// The HLSL type of a 16-bit integer element.
@@ -110,8 +130,18 @@ fn axis(a: u8) -> Option<char> {
 }
 
 impl HlslKernel {
-    fn declarations(layout: &Layout) -> String {
-        let t = ty(layout.signed);
+    /// The scalar type name.
+    fn ty(self, signed: bool) -> &'static str {
+        match (self.wide, signed) {
+            (false, true) => "int",
+            (false, false) => "uint",
+            (true, true) => "int64_t",
+            (true, false) => "uint64_t",
+        }
+    }
+
+    fn declarations(self, layout: &Layout) -> String {
+        let t = self.ty(layout.signed);
         let mut s = String::new();
         for b in &layout.buffers {
             let class = if b.role == BufferRole::Read {
@@ -140,7 +170,20 @@ impl Dialect for HlslKernel {
     }
 
     fn narrow_ints(&self) -> bool {
-        true
+        !self.wide
+    }
+
+    fn wide(&self) -> bool {
+        self.wide
+    }
+
+    fn cast_to_compute(&self, x: &str, from: ElementKind) -> Option<String> {
+        let integer = matches!(
+            from,
+            ElementKind::I32 | ElementKind::U32 | ElementKind::I64 | ElementKind::U64
+        );
+        // An integer conversion in HLSL is modulo 2^N, so this wraps.
+        (self.wide && integer).then(|| format!("(({})({x}))", self.ty(self.signed)))
     }
 
     fn convert(
@@ -161,12 +204,14 @@ impl Dialect for HlslKernel {
     }
 
     fn prologue(&self, layout: &Layout) -> String {
-        let t = ty(layout.signed);
+        let t = self.ty(layout.signed);
         let [x, y, z] = layout.block;
-        let mut s = String::from(
-            "// Generated by vulkane-hlsl-emit (lower_kernel): do not edit.\n// dxc: -enable-16bit-types\n",
-        );
-        s.push_str(&Self::declarations(layout));
+        let mut s =
+            String::from("// Generated by vulkane-hlsl-emit (lower_kernel): do not edit.\n");
+        if !self.wide {
+            s.push_str("// dxc: -enable-16bit-types\n");
+        }
+        s.push_str(&self.declarations(layout));
         let _ = writeln!(s, "[numthreads({x}, {y}, {z})]");
         let _ = writeln!(
             s,
@@ -188,6 +233,14 @@ impl Dialect for HlslKernel {
     }
 
     fn lit(&self, v: i64, signed: bool) -> String {
+        if self.wide {
+            return match (signed, v) {
+                (true, i64::MIN) => "(-9223372036854775807ll - 1ll)".to_string(),
+                (true, ..=-1) => format!("({v}ll)"),
+                (true, _) => format!("{v}ll"),
+                (false, _) => format!("{v}ull"),
+            };
+        }
         match (signed, v) {
             (true, i64::MIN..=-2_147_483_648) => "(-2147483647 - 1)".to_string(),
             (true, ..=-1) => format!("({v})"),
@@ -197,7 +250,12 @@ impl Dialect for HlslKernel {
     }
 
     fn index(&self, name: &str, idx: &str, _is_buffer: bool) -> String {
-        format!("{name}[{idx}]")
+        // A 64-bit index is narrowed: every in-range index fits in 32 bits.
+        if self.wide {
+            format!("{name}[(int)({idx})]")
+        } else {
+            format!("{name}[{idx}]")
+        }
     }
 
     fn exec(&self, id: ExecId, signed: bool) -> Option<String> {
@@ -207,7 +265,12 @@ impl Dialect for HlslKernel {
             _ => return None,
         };
         let v = format!("{var}.{}", axis(a)?);
-        Some(if signed { format!("((int){v})") } else { v })
+        // A wide kernel keeps an execution id the `uint` the IR types it as.
+        Some(if signed && !self.wide {
+            format!("((int){v})")
+        } else {
+            v
+        })
     }
 
     fn binary(&self, op: BinaryOp, a: &str, b: &str, signed: bool) -> Option<String> {
@@ -223,7 +286,8 @@ impl Dialect for HlslKernel {
             BinaryOp::Shr => ">>",
             _ => return None,
         };
-        Some(format!("({a} {sym} ({b} & {}))", self.lit(31, signed)))
+        let mask = if self.wide { 63 } else { 31 };
+        Some(format!("({a} {sym} ({b} & {}))", self.lit(mask, signed)))
     }
 
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String {
@@ -231,7 +295,7 @@ impl Dialect for HlslKernel {
     }
 
     fn temp(&self, name: &str, rhs: &str, signed: bool) -> String {
-        format!("const {} {name} = {rhs};", ty(signed))
+        format!("const {} {name} = {rhs};", self.ty(signed))
     }
 
     fn bound(&self, name: &str, rhs: &str, signed: bool) -> String {
@@ -240,6 +304,53 @@ impl Dialect for HlslKernel {
 
     fn barrier(&self, scope: Scope) -> Option<String> {
         (scope == Scope::Block).then(|| "AllMemoryBarrierWithGroupSync();".to_string())
+    }
+
+    fn atomic_rmw_lines(
+        &self,
+        op: AtomicOp,
+        elem: &str,
+        value: &str,
+        dest: Option<&str>,
+    ) -> Option<Vec<String>> {
+        if !self.wide {
+            return None;
+        }
+        let f = match op {
+            AtomicOp::Add => "InterlockedAdd",
+            AtomicOp::Min => "InterlockedMin",
+            AtomicOp::Max => "InterlockedMax",
+            AtomicOp::And => "InterlockedAnd",
+            AtomicOp::Or => "InterlockedOr",
+            AtomicOp::Xor => "InterlockedXor",
+            AtomicOp::Exchange => "InterlockedExchange",
+            _ => return None,
+        };
+        Some(vec![match dest {
+            Some(l) => format!("{f}({elem}, {value}, {l});"),
+            // `InterlockedExchange` has no form without the old value.
+            None if op == AtomicOp::Exchange => {
+                format!("{{ {} o; {f}({elem}, {value}, o); }}", self.ty(self.signed))
+            }
+            None => format!("{f}({elem}, {value});"),
+        }])
+    }
+
+    fn atomic_cas_lines(
+        &self,
+        elem: &str,
+        expected: &str,
+        desired: &str,
+        dest: Option<&str>,
+    ) -> Option<Vec<String>> {
+        self.wide.then(|| {
+            vec![match dest {
+                Some(l) => {
+                    format!("InterlockedCompareExchange({elem}, {expected}, {desired}, {l});")
+                }
+                None => format!("InterlockedCompareStore({elem}, {expected}, {desired});"),
+            }]
+        })
     }
 
     fn fence(&self, scope: Scope, _order: MemoryOrder) -> Option<String> {

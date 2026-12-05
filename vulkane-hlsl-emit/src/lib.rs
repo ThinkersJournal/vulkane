@@ -31,7 +31,12 @@
 //! needing `dxc -enable-16bit-types` ([`kernel_dxc_args`]); 8-bit integers stay a typed decline (`dxc` has
 //! no 8-bit type).
 //!
-//! The scope and the declined set are the Slang emitter's: scalar elementwise, no params, no
+//! So is an `I64`/`U64` kernel the Slang emitter declines (`U64`, 64-bit atomics): the same dialect spells
+//! `int64_t`/`uint64_t` and `Interlocked*` (relaxed; no extra `dxc` argument). The device needs
+//! `shaderInt64`, and for atomics `shaderBufferInt64Atomics` (buffers) or `shaderSharedInt64Atomics`
+//! (`groupshared`): the host's check. A scalar parameter keeps the Slang decline.
+//!
+//! The scope and the declined set are otherwise the Slang emitter's: scalar elementwise, no params, no
 //! f16/bf16, no polyfilled ops. A decline from `Slang` is returned unchanged except that its text
 //! still says `slang backend`; the variant is what callers match on.
 
@@ -218,10 +223,15 @@ impl Backend for Hlsl {
         if patent_decline::has_lifted_collective(kernel) {
             return lower_collective_kernel(kernel);
         }
-        Slang
+        let slang = Slang
             .lower_kernel(kernel)
             .map(retarget_kernel)
-            .and_then(refuse_unguarded)
+            .and_then(refuse_unguarded);
+        if matches!(kernel.compute, ElementKind::I64 | ElementKind::U64) {
+            // What Slang declines at 64 bits (`U64`, 64-bit atomics, ...) this crate's dialect may spell.
+            return slang.or_else(|e| kernel_dialect::lower_wide(kernel).ok_or(e));
+        }
+        slang
     }
     fn provider(&self) -> &str {
         "vulkane"

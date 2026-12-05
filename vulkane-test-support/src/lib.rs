@@ -2,6 +2,7 @@
 //! Shared test support for the Vulkane workspace (ROADMAP row 8n).
 
 pub mod atomic_kernel;
+pub mod atomic_shared_wide_kernel;
 pub mod atomic_wide_kernel;
 pub mod bf16_kernel;
 pub mod bitop_kernel;
