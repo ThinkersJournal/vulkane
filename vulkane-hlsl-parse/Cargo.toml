@@ -1,6 +1,6 @@
 [package]
 name         = "vulkane-hlsl-parse"
-version      = "0.40.0"
+version      = "0.41.0"
 edition      = "2024"
 # 1.91: `unpopped-convert` 0.69.1 does not compile on 1.90 (E0382); 1.91 does. Re-measure on the next take.
 rust-version = "1.91"
