@@ -34,7 +34,7 @@ pub fn expected() -> Vec<u64> {
 
 /// The kernel over `ty` (`I64` or `U64`).
 pub fn atomic_shared_wide_kernel(ty: ElementKind) -> KernelFn {
-    let c = |v: i64| E::ConstInt(v, ty);
+    let c = |v: i64| E::ConstInt(i128::from(v), ty);
     let add = |a: E, b: E| E::Add(Box::new(a), Box::new(b));
     let mul = |a: E, b: E| E::Mul(Box::new(a), Box::new(b));
     let cast = |e: E| {

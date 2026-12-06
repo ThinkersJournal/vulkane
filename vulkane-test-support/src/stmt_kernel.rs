@@ -86,7 +86,7 @@ pub fn assume_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
             buffer: 0,
             coords: vec![ScalarExpr::ConstInt(0, U32)],
         },
-        value: ScalarExpr::ConstInt(v, U32),
+        value: ScalarExpr::ConstInt(i128::from(v), U32),
     };
     // a thread index below the launch's 32 (the unpopped fixture's fact): true on every thread
     let fact = || Stmt::Assume {
@@ -205,7 +205,7 @@ pub fn schedule_hint_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
             buffer: 0,
             coords: vec![ScalarExpr::ConstInt(0, U32)],
         },
-        value: ScalarExpr::ConstInt(v, U32),
+        value: ScalarExpr::ConstInt(i128::from(v), U32),
     };
     let barrier = || Stmt::ScheduleHint {
         hint: ScheduleHint::Barrier { mask: 0 },

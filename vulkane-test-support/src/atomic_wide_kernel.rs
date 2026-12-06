@@ -38,7 +38,7 @@ fn add(a: E, b: E) -> E {
 
 /// The 64-bit atomic-add kernel over `ty`; `racy` swaps the atomic for plain memory traffic (the control).
 pub fn atomic_wide_kernel(ty: ElementKind, racy: bool) -> KernelFn {
-    let c = |v: i64| E::ConstInt(v, ty);
+    let c = |v: i64| E::ConstInt(i128::from(v), ty);
     let cell = |i: i64| Place::Logical {
         buffer: 0,
         coords: vec![c(i)],

@@ -30,7 +30,7 @@ pub const THREADS: u32 = BLOCK * BLOCKS;
 pub const SENTINEL: u32 = 0xAAAA_AAAA;
 
 fn c(v: i64) -> E {
-    E::ConstInt(v, U32)
+    E::ConstInt(i128::from(v), U32)
 }
 
 fn cell(i: i64) -> Place {

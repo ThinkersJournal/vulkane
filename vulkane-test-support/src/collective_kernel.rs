@@ -28,7 +28,7 @@ pub const BLOCK: u32 = 128;
 pub const SUBGROUP: u32 = 32;
 
 fn c(v: i64) -> E {
-    E::ConstInt(v, U32)
+    E::ConstInt(i128::from(v), U32)
 }
 
 fn tid() -> E {

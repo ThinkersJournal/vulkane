@@ -16,7 +16,7 @@ include      = ["src/**", "README.md", "LICENSE-*", "THIRD-PARTY-NOTICES.md"]
 
 [dependencies]
 # `Frontend`, the `lift_*` walkers and `LiftError` live in unpopped's `convert` module.
-unpopped-convert = "~0.69.0"
+unpopped-convert = "~0.75.5"
 # MUST be the same tree-sitter minor that `unpopped` uses: `Frontend::parse` returns a
 # `tree_sitter::Tree`, and cargo allows one `links = "tree-sitter"` package per build.
 # REVISIT TRIGGER: every `unpopped` release that moves tree-sitter; bump this the same day (D5).
@@ -24,8 +24,8 @@ tree-sitter      = "0.27"
 tree-sitter-hlsl = "0.2"
 
 [dev-dependencies]
-unpopped       = "~0.69.0"
-unpopped-vocab = "~0.69.0"
+unpopped       = "~0.75.5"
+unpopped-vocab = "~0.75.5"
 
 [lints.rust]
 missing_docs                  = "deny"

@@ -137,6 +137,7 @@ fn nested(stmt: &Stmt, lift: bool) -> Option<Declined> {
         | Stmt::Store { .. }
         | Stmt::MaskedLoad { .. }
         | Stmt::MaskedStore { .. }
+        | Stmt::SetPtr { .. }
         | Stmt::Break
         | Stmt::Continue
         | Stmt::Return

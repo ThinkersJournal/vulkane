@@ -65,6 +65,9 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Assume { .. }
         // Lowered BY OMISSION (unpopped 0.66, U55): a scheduling hint means nothing and ignoring it is always correct.
         | Stmt::ScheduleHint { .. } => Coverage::Lowered,
+        Stmt::SetPtr { .. } => Coverage::Row(
+            "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
+        ),
         Stmt::Call { .. } | Stmt::CallTuple { .. } | Stmt::ExternCall { .. } => {
             Coverage::Row("ROADMAP row 8g: device function calls are not lowered yet")
         }

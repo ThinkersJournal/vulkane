@@ -35,7 +35,7 @@ fn produce() -> Vec<Stmt> {
 
 /// `out[t] = tile[n-1-t]`.
 fn consume(n: u32) -> Vec<Stmt> {
-    let last = E::ConstInt(i64::from(n) - 1, U32);
+    let last = E::ConstInt(i128::from(n) - 1, U32);
     vec![
         Stmt::Let {
             local: 2,

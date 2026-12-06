@@ -52,7 +52,7 @@ fn rem(a: E, b: E, ty: ElementKind) -> E {
 
 /// The kernel at `ty` (`I64` or `U64`).
 pub fn wide_kernel(ty: ElementKind) -> KernelFn {
-    let c = |v: i64| E::ConstInt(v, ty);
+    let c = |v: i64| E::ConstInt(i128::from(v), ty);
     let (x, zero, a2) = (E::Local(0), E::Local(1), E::Local(2));
     let signed = ty == ElementKind::I64;
     let x1 = add(x.clone(), c(1));
