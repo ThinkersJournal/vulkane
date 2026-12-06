@@ -173,6 +173,24 @@ pub trait Dialect {
     fn bfloat(&self) -> bool {
         false
     }
+
+    /// Whether an `F32` kernel may hold `Fp8E4M3FN` and `Fp8E5M2` buffers and locals, converted by
+    /// [`Dialect::fp8_convert`].
+    fn fp8(&self) -> bool {
+        false
+    }
+
+    /// `x` converted between `F32` and an FP8 format (one of `from`, `to` is `F32`): to `F32` exact; from `F32` rounded
+    /// to nearest even, an overflow giving the format's NaN or infinity, or with `clamp` its largest finite value.
+    fn fp8_convert(
+        &self,
+        _x: &str,
+        _from: ElementKind,
+        _to: ElementKind,
+        _clamp: bool,
+    ) -> Option<String> {
+        None
+    }
     /// The value of the buffer element spelled `element`, whose declared type is `elem`: itself by default. A dialect that
     /// holds a type in a buffer as other bits (GLSL `Bf16` as `uint16_t`) converts here.
     fn buffer_read(&self, _elem: ElementKind, element: String) -> String {
