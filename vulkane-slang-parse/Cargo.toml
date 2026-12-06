@@ -2,7 +2,8 @@
 name         = "vulkane-slang-parse"
 version      = "0.41.1"
 edition      = "2024"
-rust-version = "1.91"
+# 1.90: `fishstringer-slang-parse` 0.21 declares it (measured 2026-12-06: this crate also checks on 1.89 with --ignore-rust-version).
+rust-version = "1.90"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
 license      = "MIT OR Apache-2.0"
 description  = "DEPRECATED: moved to fishstringer-slang-parse; this crate re-exports it. FishStringer owns Slang."

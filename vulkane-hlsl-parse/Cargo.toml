@@ -2,8 +2,9 @@
 name         = "vulkane-hlsl-parse"
 version      = "0.41.1"
 edition      = "2024"
-# 1.91: `unpopped-convert` 0.69.1 does not compile on 1.90 (E0382); 1.91 does. Re-measure on the next take.
-rust-version = "1.91"
+# 1.90: `unpopped-convert` 0.75.6 declares it (measured 2026-12-06: it and this crate also check on 1.89 with --ignore-rust-version,
+# so the dependency's declared floor is the reason). 0.69.1 did not compile on 1.90 (E0382), which is why this was 1.91.
+rust-version = "1.90"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
 license      = "MIT OR Apache-2.0"
 description  = "The HLSL front end for Unpopped: a tree-sitter HLSL parser, the HLSL residue list and the `HLSL` Frontend that lifts HLSL compute kernels into Unpopped's IR. Vulkane owns HLSL."
