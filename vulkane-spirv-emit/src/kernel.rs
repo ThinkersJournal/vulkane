@@ -54,8 +54,9 @@ use rspirv::spirv::{
 use unpopped::backend::{Decline, DeclinedOp, GeneratedKernel, LowerError, Spelling};
 use unpopped::exec::{ExecId, MemorySpace, Scope};
 use unpopped::ir::ScalarExpr;
-use unpopped::kernel::{BarrierKind, Block, KernelFn, MemoryOrder, Place, Stmt};
+use unpopped::kernel::{BarrierKind, Block, KernelFn, MemoryOrder, ParamKind, Place, Stmt};
 use unpopped::types::Ty;
+use unpopped_vocab::ElementKind;
 
 use crate::family::Family;
 use crate::ops::{Em, lo};
@@ -143,6 +144,8 @@ struct Kc<'k> {
     loops: RefCell<Vec<(Word, Word)>>,
     /// Whether `Int64Atomics` has been declared (a 64-bit atomic was lowered).
     wide_atomics: std::cell::Cell<bool>,
+    /// Whether the float-atomic-add capability has been declared.
+    float_atomics: std::cell::Cell<bool>,
 }
 
 impl Kc<'_> {
@@ -241,6 +244,21 @@ impl Kc<'_> {
             }
             _ => self.t(),
         }
+    }
+
+    /// Whether `place` is an element of a `Bf16` buffer, held as its 16 bits.
+    fn bf16_element(&self, place: &Place) -> bool {
+        let Place::Logical { buffer, .. } = place else {
+            return false;
+        };
+        let slot = usize::try_from(*buffer).expect("buffer id fits usize");
+        matches!(
+            self.kernel.params[slot].kind,
+            ParamKind::Buffer {
+                elem: ElementKind::Bf16,
+                ..
+            }
+        )
     }
 
     /// A pointer to the element `place` names.
@@ -404,13 +422,19 @@ impl Kc<'_> {
     fn load_stmt(&self, local: u32, place: &Place) -> Result<(), LowerError> {
         let ptr = self.pointer(place)?;
         let t = self.place_ty(place);
-        let v = lo(self.em.borrow_mut().b.load(t, None, ptr, None, []))?;
+        let mut v = lo(self.em.borrow_mut().b.load(t, None, ptr, None, []))?;
+        if self.bf16_element(place) {
+            v = self.em.borrow_mut().widen_bf16(v)?;
+        }
         self.store_local(local, v)
     }
 
     fn store_stmt(&self, place: &Place, value: &ScalarExpr) -> Result<(), LowerError> {
         let ptr = self.pointer(place)?;
-        let v = self.expr(value)?;
+        let mut v = self.expr(value)?;
+        if self.bf16_element(place) {
+            v = self.em.borrow_mut().narrow_bf16(v)?;
+        }
         lo(self.em.borrow_mut().b.store(ptr, v, None, []))
     }
 
@@ -512,6 +536,7 @@ fn begin_body<'k>(
         grid,
         loops: RefCell::new(Vec::new()),
         wide_atomics: std::cell::Cell::new(false),
+        float_atomics: std::cell::Cell::new(false),
     };
     Ok((kc, main))
 }

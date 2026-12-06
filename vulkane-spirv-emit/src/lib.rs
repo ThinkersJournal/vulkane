@@ -109,6 +109,25 @@
 //! [`required_features`] reads a generated module's capabilities so the host can check first.
 //! A kernel's `Cast` is **wrapping only** (integer to the compute dtype); it is no saturating cast.
 //!
+//! ## Float atomics (kernels only): a host contract
+//!
+//! In an `F32`/`F64` kernel `AtomicRmw` `Add` lowers to `OpAtomicFAddEXT` and `Exchange` to
+//! `OpAtomicExchange`, on a buffer or a workgroup array. The host creates the device with
+//! `VK_EXT_shader_atomic_float` and the feature for the width and memory touched (for example
+//! `with_shader_buffer_float32_atomic_add()`; an exchange needs `..._float32_atomics()`).
+//! [`required_features`] reports an add's capability (`atomic_float32_add`/`atomic_float64_add`), not an
+//! exchange's feature. `F16` atomics are declined. Workgroup-array float atomics are not device-tested.
+//!
+//! ## `Bf16` kernels
+//!
+//! `Bf16` is a kernel compute dtype, never a plan dtype. A buffer element is its 16 bits and the arithmetic is `f32`,
+//! rounded back to bfloat16 (ties to even) with integer instructions after every `+`, `-`, `*` and square;
+//! `VK_KHR_shader_bfloat16` is not used. The host enables `shaderInt16` and `storageBuffer16BitAccess`, and the device
+//! must report `DenormPreserve`, `SignedZeroInfNanPreserve` and `RoundingModeRTE` for 32-bit floats (the last only for
+//! a kernel that rounds): [`required_features`] names them. A bfloat16 subnormal is an `f32` subnormal, so a device
+//! without `shaderDenormPreserveFloat32` cannot run these kernels. A literal must be exactly a bfloat16; casts to or
+//! from `Bf16`, atomics, and buffers or locals of another float width are declined.
+//!
 //! ## v1 scope (honest boundary)
 //!
 //! - Dtypes: `F32`/`F32Strict`, `F64` (`Float64`), `I32`, `U32`. Everything else is declined through
@@ -125,6 +144,7 @@
 //!   checked against each other on the same ops.
 
 mod accuracy;
+mod bf16;
 mod cast;
 mod family;
 mod features;
@@ -169,7 +189,9 @@ pub const WORKGROUP_SIZE: u32 = 256;
 /// enables (named in the module docs), so there is no target field to read.
 fn dtype_ok(dt: ElementKind, _target: TargetId) -> DtypeSupport {
     // 8/16/64-bit integers are kernel-only (`lower_kernel`): a plan still declines them.
-    if Family::of(dt).is_some_and(|f| !f.is_wide() && !f.is_narrow() && !f.is_half()) {
+    if Family::of(dt)
+        .is_some_and(|f| !f.is_wide() && !f.is_narrow() && !f.is_half() && f != Family::Bf16)
+    {
         DtypeSupport::Supported
     } else {
         DtypeSupport::Unsupported
@@ -400,6 +422,8 @@ fn declare_entry(b: &mut Builder, fam: Family, main: Word, gid: Word, name: &str
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod kernel_bf16_tests;
 #[cfg(test)]
 mod kernel_cast_tests;
 #[cfg(test)]

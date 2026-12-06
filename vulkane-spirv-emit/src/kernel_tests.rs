@@ -149,7 +149,7 @@ fn declined(k: &KernelFn, needle: &str) {
 #[test]
 fn what_this_slice_does_not_lower_is_a_typed_decline_naming_it() {
     let mut f = reverse(true);
-    f.compute = unpopped_vocab::ElementKind::Bf16;
+    f.compute = unpopped_vocab::ElementKind::Fp8E5M2;
     declined(&f, "kernels only");
 
     let mut d = reverse(true);

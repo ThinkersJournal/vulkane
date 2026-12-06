@@ -19,7 +19,7 @@ pub(super) fn check_scope(kernel: &KernelFn) -> Result<(Family, [u32; 3], [u32; 
             return Err(refuse(
                 kernel,
                 format!(
-                    "v1 lowers F16, F32, F64, I32, U32, I64 and U64 kernels only; compute dtype is {:?}",
+                    "v1 lowers F16, Bf16, F32, F64, I32, U32, I64 and U64 kernels only; compute dtype is {:?}",
                     kernel.compute
                 ),
             ));
@@ -47,6 +47,13 @@ fn storage_ok(fam: Family, elem: unpopped_vocab::ElementKind) -> bool {
     let Some(f) = Family::of(elem) else {
         return false;
     };
+    if fam == Family::Bf16 {
+        // Only its own values and the 32-bit integers of loop counters: no `Bf16` conversion is lowered.
+        return matches!(f, Family::Bf16 | Family::I32 | Family::U32);
+    }
+    if f == Family::Bf16 {
+        return false;
+    }
     f == fam
         || f.is_narrow()
         || (fam.is_float() && (f.is_float() || matches!(f, Family::I32 | Family::U32)))
@@ -55,7 +62,7 @@ fn storage_ok(fam: Family, elem: unpopped_vocab::ElementKind) -> bool {
 /// The float widths a float kernel uses (compute dtype, and any `F32`/`F64` buffer or local), each
 /// needing its float controls and, at 64, `Float64`.
 pub(super) fn float_widths(kernel: &KernelFn, fam: Family) -> Vec<u32> {
-    let mut widths = vec![fam.bits()];
+    let mut widths = vec![fam.compute_bits()];
     let elems = kernel
         .params
         .iter()
@@ -65,8 +72,8 @@ pub(super) fn float_widths(kernel: &KernelFn, fam: Family) -> Vec<u32> {
         })
         .chain(kernel.locals.iter().map(|l| l.elem));
     for f in elems.filter_map(Family::of).filter(|f| f.is_float()) {
-        if !widths.contains(&f.bits()) {
-            widths.push(f.bits());
+        if !widths.contains(&f.compute_bits()) {
+            widths.push(f.compute_bits());
         }
     }
     widths.sort_unstable();
@@ -98,7 +105,7 @@ fn check_subgroup_range(
 
 /// The index of the scalar parameter that declares `local`, when its type is the compute dtype.
 pub(super) fn extent_param(kernel: &KernelFn, local: u32, fam: Family) -> Option<usize> {
-    if fam.is_half() {
+    if fam.is_half() || fam == Family::Bf16 {
         // An extent is a `u32` specialization constant reached by a bitcast, which a half cannot be.
         return None;
     }

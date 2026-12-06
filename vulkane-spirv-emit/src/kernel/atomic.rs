@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Atomics for `Backend::lower_kernel` (ROADMAP row 8d, 32-bit integer slice): `AtomicRmw` and
+//! Atomics for `Backend::lower_kernel` (ROADMAP row 8d): `AtomicRmw` and
 //! `AtomicCas` on a storage-buffer element or a workgroup-array element.
 //!
 //! `AtomicOp` maps to `OpAtomic{IAdd,SMin,UMin,SMax,UMax,And,Or,Xor,Exchange}` (the signed or
 //! unsigned form follows the compute dtype) and `AtomicCas` to `OpAtomicCompareExchange`, whose
-//! result is the value found either way, as in the IR. The compute dtype is 32-bit by construction
-//! here, so no `Int64Atomics` capability is involved. Scope maps `Subgroup`, `Block` and `Device`
+//! result is the value found either way, as in the IR. A 64-bit integer kernel with an atomic declares
+//! `Int64Atomics`. In an `F32`/`F64` kernel an `Add` is `OpAtomicFAddEXT` (capability
+//! `AtomicFloat32AddEXT`/`AtomicFloat64AddEXT`) and an `Exchange` the core `OpAtomicExchange`; the host
+//! enables `VK_EXT_shader_atomic_float` and the matching feature. `F16` is declined. Scope maps `Subgroup`, `Block` and `Device`
 //! to the SPIR-V scopes of the same name; anything wider is a decline. `Relaxed` carries no
 //! ordering bits; `Acquire`, `Release` and `AcqRel`/`SeqCst` (collapsed to `AcquireRelease`, as the
 //! fence does) add the memory class of the pointer. A `Private` array is no atomic target in SPIR-V
@@ -17,6 +19,7 @@ use unpopped::exec::{MemorySpace, Scope};
 use unpopped::kernel::{AtomicOp, MemoryOrder, Place, Stmt};
 
 use super::{Kc, refuse};
+use crate::family::Family;
 use crate::ops::lo;
 
 impl Kc<'_> {
@@ -67,11 +70,32 @@ impl Kc<'_> {
 
     /// One atomic read-modify-write or compare-exchange statement.
     pub(super) fn atomic(&self, s: &Stmt) -> Result<(), LowerError> {
-        if self.em.borrow().fam.is_float() {
+        if self.em.borrow().fam == Family::Bf16 {
+            return Err(refuse(self.kernel, "a Bf16 atomic is not lowered"));
+        }
+        if self.em.borrow().fam.is_half() {
             return Err(refuse(
                 self.kernel,
-                "a float atomic needs the AtomicFloat capabilities (device af32/af64), not lowered: it has no device to verify on",
+                "an F16 atomic needs shaderBufferFloat16AtomicAdd, not lowered: it has no device to verify on",
             ));
+        }
+        let float_add = matches!(
+            s,
+            Stmt::AtomicRmw {
+                op: AtomicOp::Add,
+                ..
+            }
+        ) && self.em.borrow().fam.is_float();
+        if float_add && !self.float_atomics.replace(true) {
+            // Declared once, and only for a kernel that has a float atomic add (an exchange needs neither).
+            let mut e = self.em.borrow_mut();
+            let cap = if e.fam == Family::F64 {
+                Capability::AtomicFloat64AddEXT
+            } else {
+                Capability::AtomicFloat32AddEXT
+            };
+            e.b.capability(cap);
+            e.b.extension("SPV_EXT_shader_atomic_float_add");
         }
         if self.em.borrow().fam.is_wide() && !self.wide_atomics.replace(true) {
             // Declared once, and only for a kernel that has a 64-bit atomic.
@@ -117,10 +141,12 @@ impl Kc<'_> {
         let ptr = self.pointer(place)?;
         let v = self.expr(value)?;
         let signed = self.em.borrow().fam.is_signed();
+        let float = self.em.borrow().fam.is_float();
         let (t, sc, sm) = (self.t(), self.u32_const(spv as u32), self.u32_const(sem));
         let mut e = self.em.borrow_mut();
         let b = &mut e.b;
         lo(match (op, signed) {
+            (AtomicOp::Add, _) if float => b.atomic_f_add_ext(t, None, ptr, sc, sm, v),
             (AtomicOp::Add, _) => b.atomic_i_add(t, None, ptr, sc, sm, v),
             (AtomicOp::Max, true) => b.atomic_s_max(t, None, ptr, sc, sm, v),
             (AtomicOp::Max, false) => b.atomic_u_max(t, None, ptr, sc, sm, v),

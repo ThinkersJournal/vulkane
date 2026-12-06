@@ -6,6 +6,7 @@
 //! can spell it, the pin test fails and the arm can be written. Without `dxc` the pin test follows
 //! `VULKANE_REQUIRE_DXC`.
 
+use vulkane_test_support::atomic_float_kernel::atomic_float_kernel;
 use vulkane_test_support::reverse_kernel;
 
 use std::process::Command;
@@ -83,6 +84,16 @@ fn a_float_kernel_is_a_typed_decline_naming_the_missing_float_control() {
                 "{ty:?} {case:?}: {text}"
             );
         }
+    }
+    // Float atomics are float kernels: the exchange HLSL could spell is declined with the add.
+    for ty in [F32, F64] {
+        let err = Hlsl
+            .lower_kernel(&atomic_float_kernel(ty))
+            .expect_err("declined");
+        assert!(
+            format!("{err:?}").contains("SignedZeroInfNanPreserve"),
+            "{ty:?}: {err:?}"
+        );
     }
     // Control: an integer kernel still lowers, so the decline is the float type.
     Hlsl.lower_kernel(&reverse_kernel::reverse(

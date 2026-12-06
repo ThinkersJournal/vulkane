@@ -83,6 +83,12 @@ impl Em {
         if src == dst {
             return spelled(x);
         }
+        if src == Family::Bf16 || dst == Family::Bf16 {
+            return declined(format!(
+                "a Cast {from:?} -> {:?} is not lowered: no Bf16 conversion is yet",
+                spec.to
+            ));
+        }
         match (src.is_float(), dst.is_float()) {
             (false, false) => self.int_to_int(x, src, dst, spec),
             (false, true) => self.int_to_float(x, src, dst, spec),

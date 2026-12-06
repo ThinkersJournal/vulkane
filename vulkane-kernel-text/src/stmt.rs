@@ -215,6 +215,19 @@ impl W<'_> {
         Ok(self.d.index(&name, &idx, is_buffer))
     }
 
+    /// The declared element type of the buffer `place` addresses (`None` for a shared or private array).
+    fn buffer_elem(&self, place: &Place) -> Option<ElementKind> {
+        let Place::Logical { buffer, .. } = place else {
+            return None;
+        };
+        let name = format!("b{buffer}");
+        self.sc
+            .buffers
+            .iter()
+            .find(|b| b.name == name)
+            .map(|b| b.elem)
+    }
+
     /// Whether `place` addresses an atomically typed buffer or array.
     fn is_atomic(&self, place: &Place) -> bool {
         place_name(place).is_some_and(|n| self.sc.atomic.contains(&n))
@@ -248,13 +261,19 @@ impl W<'_> {
             }
             Stmt::Load { local, place } => {
                 let e = self.element(place)?;
-                let e = self.read_of(place, e)?;
+                let mut e = self.read_of(place, e)?;
+                if let Some(elem) = self.buffer_elem(place) {
+                    e = self.d.buffer_read(elem, e);
+                }
                 self.emit(&format!("l{local} = {e};"))
             }
             Stmt::Store { place, value } => {
                 let e = self.element(place)?;
                 let v = self.expr(value)?;
-                let v = self.pinned(v, place)?;
+                let mut v = self.pinned(v, place)?;
+                if let Some(elem) = self.buffer_elem(place) {
+                    v = self.d.buffer_write(elem, v);
+                }
                 let text = self.write_of(place, &e, &v)?;
                 self.emit(&text)
             }

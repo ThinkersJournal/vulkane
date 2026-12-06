@@ -22,6 +22,11 @@ pub struct RequiredFeatures {
     /// `Int64Atomics`: `shaderBufferInt64Atomics` (storage buffers) and/or
     /// `shaderSharedInt64Atomics` (workgroup arrays), per the memory the atomics touch.
     pub int64_atomics: bool,
+    /// `AtomicFloat32AddEXT`: `VK_EXT_shader_atomic_float` with `shaderBufferFloat32AtomicAdd` and/or
+    /// `shaderSharedFloat32AtomicAdd`, per the memory the atomics touch.
+    pub atomic_float32_add: bool,
+    /// `AtomicFloat64AddEXT`: the same with the `Float64` bits.
+    pub atomic_float64_add: bool,
     /// `Int8`: `shaderInt8` (Vulkan 1.2 `VkPhysicalDeviceVulkan12Features`).
     pub shader_int8: bool,
     /// `StorageBuffer8BitAccess`: `storageBuffer8BitAccess` (Vulkan 1.2).
@@ -66,6 +71,8 @@ pub fn required_features(words: &[u32]) -> Result<RequiredFeatures, String> {
             match c {
                 Capability::Int64 => need.shader_int64 = true,
                 Capability::Int64Atomics => need.int64_atomics = true,
+                Capability::AtomicFloat32AddEXT => need.atomic_float32_add = true,
+                Capability::AtomicFloat64AddEXT => need.atomic_float64_add = true,
                 Capability::Float64 => need.shader_float64 = true,
                 Capability::Float16 => need.shader_float16 = true,
                 Capability::Int8 => need.shader_int8 = true,

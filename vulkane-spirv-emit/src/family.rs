@@ -23,6 +23,9 @@ pub(crate) enum Family {
     /// IEEE half: a storage and local type of a float kernel (reached through a float `Cast`); never
     /// a compute dtype and never a plan dtype.
     F16,
+    /// bfloat16: a compute dtype of kernels only. Held and computed as the `f32` of the same value and rounded back
+    /// after every operation; a buffer element is its 16 bits.
+    Bf16,
 }
 
 impl Family {
@@ -39,15 +42,24 @@ impl Family {
             ElementKind::I16 => Some(Family::I16),
             ElementKind::U16 => Some(Family::U16),
             ElementKind::F16 => Some(Family::F16),
+            ElementKind::Bf16 => Some(Family::Bf16),
             _ => None,
         }
     }
     pub(crate) fn is_float(self) -> bool {
-        matches!(self, Family::F32 | Family::F64 | Family::F16)
+        matches!(self, Family::F32 | Family::F64 | Family::F16 | Family::Bf16)
     }
     /// The 16-bit float, which needs `Float16` and is never a compute dtype.
     pub(crate) fn is_half(self) -> bool {
         self == Family::F16
+    }
+    /// The width the float arithmetic runs at: `Bf16` computes in `f32`.
+    pub(crate) fn compute_bits(self) -> u32 {
+        if self == Family::Bf16 {
+            32
+        } else {
+            self.bits()
+        }
     }
     pub(crate) fn bytes(self) -> u32 {
         self.bits() / 8
@@ -57,7 +69,7 @@ impl Family {
         match self {
             Family::F64 | Family::I64 | Family::U64 => 64,
             Family::I8 | Family::U8 => 8,
-            Family::I16 | Family::U16 | Family::F16 => 16,
+            Family::I16 | Family::U16 | Family::F16 | Family::Bf16 => 16,
             _ => 32,
         }
     }

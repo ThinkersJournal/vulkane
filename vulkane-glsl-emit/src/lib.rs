@@ -50,9 +50,19 @@
 //! buffers and workgroup arrays of `float`; indices are the `u32` execution ids. Declined by name: `Div`,
 //! `Sqrt`, `Recip`, `Rsqrt` and the transcendentals (their Vulkan bound is looser than the contract
 //! tier, the table of `vulkane-spirv-emit`), a `Cast` outside `I32`/`U32`/`F32`/`F64` (and `F32`<->`F64`, one float width per kernel), control flow (its test is an integer one), a
-//! scalar parameter, atomics, and `F16` kernels.
+//! scalar parameter, atomics other than those below, and `F16` kernels.
+//!
+//! Float atomics: an `F32` or `F64` kernel lowers `AtomicRmw` `Add` and
+//! `Exchange` (`GL_EXT_shader_atomic_float`, relaxed only). The device needs
+//! `VK_EXT_shader_atomic_float` and the matching add or exchange feature: the host's check. Float
+//! `Min`/`Max`, compare-exchange and `F16` atomics stay declined.
 //!
 //! The plan path (`Backend::lower`) is not implemented: this emitter lowers kernels only.
+//!
+//! A `Bf16` kernel holds buffer elements as `uint16_t`, computes in `float` and rounds back to bfloat16 (ties to even)
+//! in a shader function after each operation, as `vulkane-spirv-emit` does; the host needs `shaderInt16`,
+//! `storageBuffer16BitAccess` and the 32-bit `DenormPreserve`, `SignedZeroInfNanPreserve` and `RoundingModeRTE` float
+//! controls. Casts and atomics at `Bf16` are declined.
 
 mod dialect;
 
@@ -87,6 +97,7 @@ impl Backend for Glsl {
             | ElementKind::I64
             | ElementKind::U64
             | ElementKind::F16
+            | ElementKind::Bf16
             | ElementKind::F32
             | ElementKind::F64 => DtypeSupport::Supported,
             _ => DtypeSupport::Unsupported,
@@ -105,7 +116,7 @@ impl Backend for Glsl {
         let signed = matches!(kernel.compute, ElementKind::I64);
         let float = matches!(
             kernel.compute,
-            ElementKind::F16 | ElementKind::F32 | ElementKind::F64
+            ElementKind::F16 | ElementKind::Bf16 | ElementKind::F32 | ElementKind::F64
         );
         let text = dialect::Text {
             wide,
@@ -113,7 +124,10 @@ impl Backend for Glsl {
             float,
             double: kernel.compute == ElementKind::F64,
             half: kernel.compute == ElementKind::F16,
+            bf16: kernel.compute == ElementKind::Bf16,
             atomics64: wide && has_atomic(&kernel.body),
+            float_atomics: matches!(kernel.compute, ElementKind::F32 | ElementKind::F64)
+                && has_atomic(&kernel.body),
         };
         vulkane_kernel_text::lower_kernel(&text, kernel)
     }

@@ -314,7 +314,7 @@ fn what_the_walker_does_not_lower_is_a_typed_decline_naming_it() {
     use unpopped::exec::{Extent, Scope};
     use unpopped::kernel::{BarrierKind, Stmt};
     let mut f = reverse_kernel::reverse(WORKGROUP_SIZE, true, reverse_kernel::SharedLen::Static);
-    f.compute = unpopped_vocab::ElementKind::Bf16;
+    f.compute = unpopped_vocab::ElementKind::Fp8E5M2;
     declined(&f, "integer kernels only");
 
     // A dynamic extent from a local that no scalar parameter declares: `check_kernel` refuses it.
