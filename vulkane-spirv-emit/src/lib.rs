@@ -363,11 +363,13 @@ pub(crate) fn lower_body(
     let constant = |v: f64| Ok(em.borrow_mut().constant(v));
     let const_int = |v: i128, t: ElementKind| match i64::try_from(v) {
         Ok(v) => Ok(em.borrow_mut().constant_int(v, t)),
-        Err(_) => Ok(Spelling::Declined(unpopped::backend::Decline::UnsupportedDtypeForOp {
-            op: unpopped::backend::DeclinedOp::Integer,
-            dtype: t,
-            why: format!("ConstInt({v}, {t:?}) is outside the i64 range this emitter spells"),
-        })),
+        Err(_) => Ok(Spelling::Declined(
+            unpopped::backend::Decline::UnsupportedDtypeForOp {
+                op: unpopped::backend::DeclinedOp::Integer,
+                dtype: t,
+                why: format!("ConstInt({v}, {t:?}) is outside the i64 range this emitter spells"),
+            },
+        )),
     };
     // The declaration half of hoisting: record the name, emit no text (the value is an SSA id).
     let temp = |_ctype: &str, name: &str, rhs: &str| {

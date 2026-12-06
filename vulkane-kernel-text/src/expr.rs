@@ -392,7 +392,9 @@ pub(crate) fn lower(
     let constant = |v: f64| sp.constant(v);
     let const_int = |v: i128, t: ElementKind| match i64::try_from(v) {
         Ok(v) => sp.const_int(v, t),
-        Err(_) => declined(format!("ConstInt({v}, {t:?}) is outside the i64 range this emitter spells")),
+        Err(_) => declined(format!(
+            "ConstInt({v}, {t:?}) is outside the i64 range this emitter spells"
+        )),
     };
     let exec = |id| sp.exec(id);
     let temp = |ty: &str, name: &str, rhs: &str| {
