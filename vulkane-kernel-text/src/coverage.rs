@@ -183,6 +183,27 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_local_statement_is_declined_by_name_with_its_reason() {
+        use unpopped::kernel::{PtrBase, PtrExpr};
+        let set = Stmt::SetPtr {
+            local: 0,
+            value: PtrExpr::Base {
+                base: PtrBase::Buffer(0),
+                index: unpopped::ir::ScalarExpr::ConstInt(0, unpopped_vocab::ElementKind::U32),
+            },
+        };
+        assert!(
+            matches!(coverage(&set), Coverage::Row(why) if why.contains("SetPtr")),
+            "{set:?}"
+        );
+        let n = not_lowered_note(&set).expect("a note");
+        assert!(
+            n.contains("pointer locals") && n.contains("not lowered"),
+            "{n}"
+        );
+    }
+
+    #[test]
     fn a_lowered_statement_has_no_note_and_the_others_say_why() {
         assert_eq!(not_lowered_note(&Stmt::Return), None);
         let n = not_lowered_note(&Stmt::GridDepWait).expect("a note");

@@ -170,3 +170,74 @@ fn every_multimem_form_is_refused_with_a_typed_error() {
         }
     }
 }
+
+/// Pointer locals (unpopped 0.75, ROADMAP U9c): `SetPtr` and `Place::Ptr` are refused BY NAME by the emitter's own gate, never
+/// lowered to an address. The kernel is upstream's own `SetPtr` fixture, checker-valid, so the refusal is not the checker's.
+#[test]
+fn a_pointer_local_is_refused_by_name_not_lowered() {
+    let fixtures = unpopped::fixtures::fixtures();
+    let (_, unpopped::fixtures::Fixture::Kernel(k)) = fixtures
+        .iter()
+        .find(|(n, _)| *n == "SetPtr")
+        .expect("upstream ships a SetPtr fixture")
+    else {
+        panic!("the SetPtr fixture is a kernel");
+    };
+    // The fixture has no launch shape, and without one the emitter refuses for that reason first.
+    let mut k = k.clone();
+    k.launch = Some(unpopped::exec::LaunchShape::new([1, 1, 1], [1, 1, 1]));
+    unpopped::kernel::check_kernel(&k).expect("the SetPtr fixture is checker-valid");
+    match SpirV.lower_kernel(&k) {
+        Err(
+            LowerError::UnsupportedKernel { detail }
+            | LowerError::UnsupportedOp { detail }
+            | LowerError::UnsupportedDtype { detail, .. },
+        ) => {
+            assert!(
+                detail.contains("SetPtr") || detail.contains("pointer"),
+                "the refusal must name the pointer statement: {detail}"
+            );
+            assert!(!detail.contains("check_kernel refused"), "{detail}");
+        }
+        other => panic!("wanted a typed refusal, got {other:?}"),
+    }
+}
+
+/// `ConstInt` carries an `i128` since unpopped 0.75. A `U64` constant that does not fit an `i64` is a typed refusal that names the
+/// constant, never a truncated literal; the same kernel with a constant that fits lowers.
+#[test]
+fn a_constant_outside_the_i64_range_is_refused_not_truncated() {
+    use unpopped::exec::LaunchShape;
+    use unpopped::ir::ScalarExpr;
+    use unpopped::kernel::{Block, BufferRole, KernelFn, Param, Place, Stmt};
+    use unpopped_vocab::ElementKind::U64;
+    let kernel = |v: i128| {
+        let mut k = KernelFn::new(
+            "wide_const",
+            U64,
+            vec![Param::buffer("out", U64, BufferRole::ReadWrite, Some(1))],
+            vec![],
+            Block(vec![Stmt::Store {
+                place: Place::Logical {
+                    buffer: 0,
+                    coords: vec![ScalarExpr::ConstInt(0, U64)],
+                },
+                value: ScalarExpr::ConstInt(v, U64),
+            }]),
+        );
+        k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+        unpopped::kernel::check_kernel(&k).expect("a checker-valid probe");
+        k
+    };
+    let too_big = i128::from(i64::MAX) + 1;
+    match SpirV.lower_kernel(&kernel(too_big)) {
+        Err(e) => assert!(
+            format!("{e:?}").contains(&too_big.to_string()),
+            "the refusal must name the constant: {e:?}"
+        ),
+        Ok(_) => panic!("{too_big} was lowered, so it was truncated"),
+    }
+    SpirV
+        .lower_kernel(&kernel(i128::from(i64::MAX)))
+        .expect("the control: a constant that fits lowers");
+}

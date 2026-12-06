@@ -28,7 +28,7 @@ pub fn expected() -> Vec<f64> {
 pub fn atomic_shared_float_kernel(ty: ElementKind) -> KernelFn {
     let shared = |i: i64| Place::Alloc {
         alloc: 0,
-        index: E::ConstInt(i, U32),
+        index: E::ConstInt(i128::from(i), U32),
     };
     let rmw = |op, place, value, scope| Stmt::AtomicRmw {
         op,
