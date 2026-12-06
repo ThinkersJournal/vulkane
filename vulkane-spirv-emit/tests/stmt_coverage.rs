@@ -232,7 +232,7 @@ fn a_constant_outside_the_i64_range_is_refused_not_truncated() {
     let too_big = i128::from(i64::MAX) + 1;
     match SpirV.lower_kernel(&kernel(too_big)) {
         Err(e) => assert!(
-            format!("{e:?}").contains(&too_big.to_string()),
+            format!("{e:?}").contains(&format!("ConstInt({too_big},")),
             "the refusal must name the constant: {e:?}"
         ),
         Ok(_) => panic!("{too_big} was lowered, so it was truncated"),
