@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.42.1] — device test of the 17 `n_sg` subgroup-combine kernels at the CI device's subgroup size
+
+`vulkane/tests/n_sg_kernels_live.rs` compiles the 17 `fishstringer-kernels-source` kernels that combine subgroup partials through `n_sg` (softmax, reduce_last_dim, softmax_last_dim_backward and layer_norm_last_dim_backward in f32, f64, bf16 and f16, plus rms_norm_last_dim_backward) with slangc and runs each on the device against a CPU f64 reference (ThinkersJournal/fishstringer#14, ROADMAP row 7). Two controls: a kernel combining only two partials must fail the comparison on any device, and a kernel with the pre-fix single `partial[tid]` read must fail it where the subgroup size is below 16 (the Lavapipe job; printed as `subgroup size`). The Linux CI job runs it with `VULKANE_REQUIRE_DEVICE` and `VULKANE_REQUIRE_SLANGC` set. Measured locally at subgroup size 32 (NVIDIA) and 64 (AMD): all 17 pass; no device with a subgroup size below 16 was available locally, so the size-8 result is the CI job's.
+
 ## [0.42.0] — **BREAKING**: take unpopped ~0.75.5 and fishstringer ~0.21
 
 **BREAKING**: `unpopped` / `unpopped-vocab` / `unpopped-convert` move to `~0.75.5` and `fishstringer-*` to
