@@ -30,6 +30,11 @@
 //! ## Bindings
 //!
 //! Operands are bound `@group(0) @binding(0..N)` in declaration order: inputs, then the output.
+//!
+//! In `lower_kernel`, an `I32`/`U32` kernel with a scalar parameter that sizes no array reads its buffers through strides
+//! and a base offset from a uniform block `params` after the buffers (layout in `GeneratedKernel::interface`). WGSL has no
+//! `i64`, so only the low word of each stride and base is read: exact for every in-range element. No bounds check is
+//! emitted. A float kernel of this kind stays declined, as every float `lower_kernel` is.
 
 mod kernel_dialect;
 mod spell;
@@ -89,7 +94,10 @@ impl Backend for Wgsl {
         &self,
         kernel: &unpopped::kernel::KernelFn,
     ) -> Result<GeneratedKernel, LowerError> {
-        vulkane_kernel_text::lower_kernel(&kernel_dialect::WgslKernel, kernel)
+        let dialect = kernel_dialect::WgslKernel {
+            params: vulkane_kernel_text::view_interface(kernel).and_then(|i| i.params_block),
+        };
+        vulkane_kernel_text::lower_kernel(&dialect, kernel)
     }
     fn provider(&self) -> &str {
         "vulkane"

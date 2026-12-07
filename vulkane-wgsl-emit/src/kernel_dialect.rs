@@ -25,13 +25,18 @@
 use std::fmt::Write;
 
 use unpopped::exec::{ExecId, Scope};
-use unpopped::ir::{BinaryOp, ReduceOp};
+use unpopped::ir::{ArithOp, BinaryOp, ReduceOp, RoundMode};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
+use unpopped::kernel_interface::ParamsBlock;
+use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, SubgroupCollective, operator};
 
 /// The WGSL dialect of [`vulkane_kernel_text::lower_kernel`].
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct WgslKernel;
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WgslKernel {
+    /// The params block of a viewed kernel.
+    pub(crate) params: Option<ParamsBlock>,
+}
 
 fn ty(signed: bool) -> &'static str {
     if signed { "i32" } else { "u32" }
@@ -53,7 +58,7 @@ fn element(t: &str, atomic: bool) -> String {
 }
 
 impl WgslKernel {
-    fn declarations(layout: &Layout) -> String {
+    fn declarations(&self, layout: &Layout) -> String {
         let t = ty(layout.signed);
         let mut s = String::new();
         for b in &layout.buffers {
@@ -75,6 +80,24 @@ impl WgslKernel {
                 element(t, b.atomic)
             );
         }
+        if let Some(p) = &self.params {
+            // WGSL has no `i64`: a stride or base is a `vec2<u32>` (low word first), which WGSL places where the
+            // stated layout places the `i64` (size 8, alignment 8).
+            s.push_str("struct Params {\n");
+            for f in &p.fields {
+                let ty = match f.ty {
+                    ElementKind::I64 => "vec2<u32>",
+                    ElementKind::I32 => "i32",
+                    _ => "u32",
+                };
+                let _ = writeln!(s, "    {}: {ty},", f.name);
+            }
+            let _ = writeln!(
+                s,
+                "}}\n@group(0) @binding({}) var<uniform> params: Params;",
+                layout.buffers.len()
+            );
+        }
         for a in &layout.shared {
             let class = if a.private { "private" } else { "workgroup" };
             let len = a.len_spec.clone().unwrap_or_else(|| a.len.to_string());
@@ -92,6 +115,58 @@ impl WgslKernel {
 impl Dialect for WgslKernel {
     fn name(&self) -> &'static str {
         "wgsl"
+    }
+
+    fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
+        self.params.as_ref()?;
+        // The low word of each `i64`, in wrapping `i32` arithmetic: the low 32 bits of the exact offset, which is the
+        // offset itself for every in-range element.
+        let mut at = format!("bitcast<i32>(params.b{buffer}_base.x)");
+        for (d, c) in coords.iter().enumerate() {
+            let _ = write!(
+                at,
+                " + i32({c}) * bitcast<i32>(params.b{buffer}_stride{d}.x)"
+            );
+        }
+        Some(at)
+    }
+
+    fn scalar_param(&self, param: usize) -> Option<String> {
+        self.params.as_ref().map(|_| format!("params.p{param}"))
+    }
+
+    fn arith(&self, op: ArithOp, a: &str, b: &str) -> Option<String> {
+        self.params.as_ref()?;
+        let sym = match op {
+            ArithOp::Add => "+",
+            ArithOp::Sub => "-",
+            ArithOp::Mul => "*",
+            _ => return None,
+        };
+        Some(format!("({a} {sym} {b})"))
+    }
+
+    fn type_name(&self, t: ElementKind) -> Option<String> {
+        self.params.as_ref()?;
+        matches!(t, ElementKind::I32 | ElementKind::U32)
+            .then(|| ty(t == ElementKind::I32).to_string())
+    }
+
+    fn temp_typed(&self, t: &str, name: &str, rhs: &str) -> String {
+        format!("let {name}: {t} = {rhs};")
+    }
+
+    fn convert(
+        &self,
+        x: &str,
+        from: ElementKind,
+        to: ElementKind,
+        _round: RoundMode,
+    ) -> Option<String> {
+        self.params.as_ref()?;
+        // `i32(u32)` and `u32(i32)` reinterpret the bits, so this wraps.
+        let word = |t| matches!(t, ElementKind::I32 | ElementKind::U32);
+        (word(from) && word(to)).then(|| format!("{}({x})", ty(to == ElementKind::I32)))
     }
 
     fn narrow_refusal(&self) -> Option<&'static str> {
@@ -127,7 +202,7 @@ impl Dialect for WgslKernel {
             // The enable directive precedes every declaration (WGSL spec, 4.1.1 Enable Extensions: the extension `subgroups`).
             s.push_str("enable subgroups;\n");
         }
-        s.push_str(&Self::declarations(layout));
+        s.push_str(&self.declarations(layout));
         let _ = writeln!(s, "@compute @workgroup_size({x}, {y}, {z})");
         let extra = if collectives {
             ", @builtin(subgroup_invocation_id) sg_id: u32, @builtin(subgroup_size) sg_size: u32"
@@ -143,6 +218,16 @@ impl Dialect for WgslKernel {
             let init = layout
                 .spec_init(i)
                 .map_or_else(|| self.lit(0, layout.signed), str::to_string);
+            // A viewed kernel's counters and extents keep their own signedness.
+            let own = layout
+                .local_elems
+                .get(i)
+                .filter(|_| self.params.is_some())
+                .map(|e| *e == ElementKind::I32);
+            let (t, init) = match own {
+                Some(signed) => (ty(signed), self.lit(0, signed)),
+                None => (t, init),
+            };
             let _ = writeln!(s, "    var l{i}: {t} = {init};");
         }
         s
