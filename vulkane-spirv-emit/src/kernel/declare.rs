@@ -6,6 +6,7 @@ use rspirv::spirv::{BuiltIn, Capability, Decoration, StorageClass, Word};
 use unpopped::exec::{Extent, MemorySpace};
 use unpopped::kernel::{BufferRole, KernelFn, ParamKind};
 
+use super::views;
 use crate::family::Family;
 use crate::skeleton::{element_type, header};
 
@@ -122,6 +123,8 @@ pub(super) struct Module {
     pub(super) allocs: Vec<Word>,
     /// `(local, spec constant id)` of each scalar parameter lowered as a specialization constant.
     pub(super) specs: Vec<(u32, Word)>,
+    /// The params block of a viewed kernel.
+    pub(super) params: Option<views::Params>,
 }
 
 /// What `declare_storage` made.
@@ -172,8 +175,17 @@ pub(super) fn declare_storage(
                     by_elem.push((el, ptr));
                     ptr
                 });
-                bufs.push(buffer_var(b, buf_ptr, id, *role));
+                let binding = if super::check::viewed(kernel) {
+                    views::slot(kernel, i)
+                } else {
+                    id
+                };
+                bufs.push(buffer_var(b, buf_ptr, binding, *role));
                 buf_elem.push(el);
+            }
+            ParamKind::Scalar { .. } if super::check::viewed(kernel) => {
+                bufs.push(0); // a member of the params block, not a buffer
+                buf_elem.push(0);
             }
             ParamKind::Scalar { local, .. } => {
                 // A specialization constant: its SpecId is the parameter's index, its default 1.
@@ -220,6 +232,10 @@ pub(super) fn declare(kernel: &KernelFn, fam: Family) -> Module {
             b.capability(Capability::Float64);
         }
     }
+    let viewed = super::check::viewed(kernel);
+    if viewed {
+        b.capability(Capability::Int64);
+    }
     let glsl = b.ext_inst_import("GLSL.std.450");
     let void = b.type_void();
     let fn_ty = b.type_function(void, []);
@@ -236,7 +252,9 @@ pub(super) fn declare(kernel: &KernelFn, fam: Family) -> Module {
         allocs,
         specs,
     } = declare_storage(&mut b, kernel, fam, u32_t, t);
+    let params = viewed.then(|| views::declare(&mut b, kernel));
     Module {
+        params,
         b,
         fam,
         glsl,
