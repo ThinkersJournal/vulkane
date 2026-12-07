@@ -692,7 +692,7 @@ impl Em {
                 ),
             });
         }
-        if self.fam == Family::Bf16 && !crate::bf16::exact(v) {
+        if self.fam == Family::Bf16 && !crate::half::bf16_exact(v) {
             return Spelling::Declined(Decline::UnsupportedDtypeForOp {
                 op: DeclinedOp::Kernel,
                 dtype: self.dtype,

@@ -16,12 +16,6 @@ use crate::ops::{Em, lo};
 /// The canonical quiet NaN: a NaN payload held only in the low 16 bits would be cut to an infinity by a store.
 const NAN: u32 = 0x7fc0_0000;
 
-/// Whether `v` is exactly a bfloat16 value (NaN is not: its payload cannot be carried through an `f64` literal).
-pub(crate) fn exact(v: f64) -> bool {
-    let single = v as f32;
-    f64::from(single) == v && single.to_bits() & 0xffff == 0
-}
-
 impl Em {
     /// `x` rounded to bfloat16 in a `Bf16` kernel; unchanged at every other dtype.
     pub(crate) fn round_if_bf16(&mut self, x: Word) -> Result<Word, LowerError> {
@@ -64,16 +58,5 @@ impl Em {
         let bits = lo(self.b.bitcast(u, None, x))?;
         let high = lo(self.b.shift_right_logical(u, None, bits, sixteen))?;
         lo(self.b.u_convert(half, None, high))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::exact;
-
-    #[test]
-    fn only_values_with_eight_significant_bits_are_exact() {
-        assert!(exact(1.0) && exact(1.007_812_5) && exact(-0.0) && exact(f64::INFINITY));
-        assert!(!exact(1.003_906_25) && !exact(0.1) && !exact(f64::NAN) && !exact(1e300));
     }
 }

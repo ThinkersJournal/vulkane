@@ -8,7 +8,7 @@ use unpopped::exec::{Extent, MemorySpace};
 use unpopped::kernel::{BufferRole, KernelFn, ParamKind, Place, Stmt, check_kernel};
 use unpopped_vocab::ElementKind;
 
-use crate::dialect::{Decl, Dialect, Layout};
+use crate::dialect::{Decl, Dialect, Layout, is_fp8};
 
 /// What the checks learned about a kernel.
 #[derive(Debug)]
@@ -106,7 +106,7 @@ fn buffer_elem_ok(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bool
         );
     let other_float = matches!(kernel.compute, ElementKind::F32 | ElementKind::F64)
         && matches!(elem, ElementKind::F32 | ElementKind::F64);
-    let fp8 = d.fp8() && kernel.compute == ElementKind::F32 && crate::expr::is_fp8(elem);
+    let fp8 = d.fp8() && kernel.compute == ElementKind::F32 && is_fp8(elem);
     elem == kernel.compute
         || narrow_int
         || fp8
