@@ -367,3 +367,7 @@ pub trait Dialect {
     /// A memory fence at `scope`, or `None` when the dialect has none without a barrier.
     fn fence(&self, scope: Scope, order: MemoryOrder) -> Option<String>;
 }
+
+pub(crate) fn is_fp8(t: ElementKind) -> bool {
+    matches!(t, ElementKind::Fp8E4M3FN | ElementKind::Fp8E5M2)
+}

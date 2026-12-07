@@ -10,7 +10,7 @@ use unpopped::kernel::KernelFn;
 use unpopped::types::Ty;
 use unpopped_vocab::ElementKind;
 
-use crate::dialect::{COMPARISONS, Dialect, operator};
+use crate::dialect::{COMPARISONS, Dialect, is_fp8, operator};
 use crate::scope::Scope;
 
 fn declined(why: impl Into<String>) -> Result<Spelling, LowerError> {
@@ -23,10 +23,6 @@ fn declined(why: impl Into<String>) -> Result<Spelling, LowerError> {
 /// Marks the spelling of an FP8 local: only a `Cast`, or a plain store or assignment, may consume it. The IR admits an
 /// operator over two FP8 values and a text target would compile one over the stored codes, so every other seam declines.
 const FP8_MARK: char = '\u{1}';
-
-pub(crate) fn is_fp8(t: ElementKind) -> bool {
-    matches!(t, ElementKind::Fp8E4M3FN | ElementKind::Fp8E5M2)
-}
 
 fn coded(parts: &[&str]) -> bool {
     parts.iter().any(|p| p.contains(FP8_MARK))

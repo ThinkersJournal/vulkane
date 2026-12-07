@@ -39,6 +39,12 @@ pub(crate) fn exact_bits(v: f64) -> Option<u16> {
     None
 }
 
+/// Whether `v` is exactly a bfloat16 value (NaN is not: its payload cannot be carried through an `f64` literal).
+pub(crate) fn bf16_exact(v: f64) -> bool {
+    let single = v as f32;
+    f64::from(single) == v && single.to_bits() & 0xffff == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::exact_bits;
@@ -61,5 +67,16 @@ mod tests {
         assert_eq!(exact_bits(f64::NAN), None);
         // The ten-bit fraction boundary is exact.
         assert_eq!(exact_bits(1.0 + 2f64.powi(-10)), Some(0x3c01));
+    }
+}
+
+#[cfg(test)]
+mod bf16_tests {
+    use super::bf16_exact as exact;
+
+    #[test]
+    fn only_values_with_eight_significant_bits_are_exact() {
+        assert!(exact(1.0) && exact(1.007_812_5) && exact(-0.0) && exact(f64::INFINITY));
+        assert!(!exact(1.003_906_25) && !exact(0.1) && !exact(f64::NAN) && !exact(1e300));
     }
 }
