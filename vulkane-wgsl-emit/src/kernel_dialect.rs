@@ -25,7 +25,7 @@
 use std::fmt::Write;
 
 use unpopped::exec::{ExecId, Scope};
-use unpopped::ir::{ArithOp, BinaryOp, ReduceOp, RoundMode};
+use unpopped::ir::{BinaryOp, ReduceOp, RoundMode};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
 use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
@@ -133,17 +133,6 @@ impl Dialect for WgslKernel {
 
     fn scalar_param(&self, param: usize) -> Option<String> {
         self.params.as_ref().map(|_| format!("params.p{param}"))
-    }
-
-    fn arith(&self, op: ArithOp, a: &str, b: &str) -> Option<String> {
-        self.params.as_ref()?;
-        let sym = match op {
-            ArithOp::Add => "+",
-            ArithOp::Sub => "-",
-            ArithOp::Mul => "*",
-            _ => return None,
-        };
-        Some(format!("({a} {sym} {b})"))
     }
 
     fn type_name(&self, t: ElementKind) -> Option<String> {
