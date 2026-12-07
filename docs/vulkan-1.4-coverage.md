@@ -11,12 +11,13 @@ All 19 are in the raw bindings and in the thin extension traits (`DeviceExt`, `C
 | Command | Typed wrapper (`*SafeExt`) | Hand-written method | Named in a test |
 |---|---|---|---|
 | `vkCmdPushDescriptorSet` | yes | `push_descriptor_set` | yes (`tier2_extensions_test.rs`) |
+| `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkMapMemory2` | **no** | no | no |
-| the other 17 | yes | no | no |
+| the other 15 | yes | no | no |
 
-The other 17: `vkUnmapMemory2`, `vkGetDeviceImageSubresourceLayout`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
+The other 15: `vkUnmapMemory2`, `vkGetDeviceImageSubresourceLayout`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
 `vkCopyImageToMemory`, `vkCopyImageToImage`, `vkTransitionImageLayout`, `vkCmdPushDescriptorSetWithTemplate`,
-`vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkCmdPushDescriptorSetWithTemplate2`,
+`vkCmdPushDescriptorSet2`, `vkCmdPushDescriptorSetWithTemplate2`,
 `vkCmdSetLineStipple`, `vkCmdBindIndexBuffer2`, `vkGetRenderingAreaGranularity`, `vkCmdSetRenderingAttachmentLocations`,
 `vkCmdSetRenderingInputAttachmentIndices`.
 
@@ -24,17 +25,18 @@ A typed wrapper takes the raw `Vk*Info` structure by reference, and panics if th
 
 ## Feature bits (21)
 
-All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. None of those methods is
+All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Apart from `with_maintenance6` (in `vulkan14_compute_live.rs`), none of those methods is
 named in `vulkane/src`, `vulkane/tests` or `vulkane/examples`.
 
 ## Not measured
 
-Whether any of these calls works on a device; this is a reading of source and generated code.
+The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2` and `vkCmdPushConstants2` were run
+for this document: `vulkan14_compute_live.rs` passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU (2026-12-07).
 
 ## What is left, in order for a compute consumer
 
-1. Device tests for what exists: enable `maintenance5`, `maintenance6` and `push_descriptor` through `DeviceFeatures`, then
-   call `vkCmdPushConstants2`, `vkCmdBindDescriptorSets2` and `vkCmdPushDescriptorSet2` in a compute dispatch.
+1. A device test for `vkCmdPushDescriptorSet2` (its set layout needs the push-descriptor flag, which
+   `DescriptorSetLayout::new` does not take), and one that enables `maintenance5`.
 2. A typed wrapper for `vkMapMemory2`.
 3. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
 4. The graphics commands (line stipple, index buffer, rendering areas and attachments).

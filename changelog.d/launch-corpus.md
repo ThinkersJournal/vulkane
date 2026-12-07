@@ -11,3 +11,5 @@ kind: SPIR-V, GLSL, WGSL and MSL lower Unpopped's launch corpus; it runs on a de
 `vulkane-wgsl-emit`: the viewed `I32`/`U32` kernels are now lowered. WGSL has no `i64`, so each stride and base is a `vec2<u32>` in the same place and only its low word is read (exact for every in-range element). Through `naga`, the 8 integer cases match on both devices; the 3 `F32` cases stay declined.
 
 `vulkane-msl-emit`: the viewed `I32`/`U32`/`F32` kernels are now lowered, with the params block at `[[buffer(n)]]` after the `n` buffers; 10 cases lower and `div_f32` is declined. The Metal CI job compiles them; they have not been run on a Metal device.
+
+`vulkane`: new device test of `vkCmdBindDescriptorSets2` and `vkCmdPushConstants2` (Vulkan 1.4), and a coverage table in `docs/vulkan-1.4-coverage.md`. No API change.
