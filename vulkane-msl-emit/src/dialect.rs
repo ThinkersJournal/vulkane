@@ -7,6 +7,7 @@ use std::fmt::Write;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{ArithOp, BinaryOp, ReduceOp, RoundMode};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
+use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, SubgroupCollective, operator};
 
@@ -69,6 +70,8 @@ pub(crate) struct IntKernel {
     pub(crate) wide: bool,
     /// Whether the compute dtype is signed (what `cast_to_compute` converts to).
     pub(crate) signed: bool,
+    /// The params block of a viewed kernel.
+    pub(crate) params: Option<ParamsBlock>,
 }
 
 fn ty(signed: bool) -> &'static str {
@@ -82,6 +85,30 @@ fn cty(wide: bool, signed: bool) -> &'static str {
         (true, true) => "long",
         (true, false) => "ulong",
     }
+}
+
+/// The params struct of a viewed kernel. C layout puts each `long` at the next multiple of 8, as the interface states.
+pub(crate) fn params_struct(p: &ParamsBlock) -> String {
+    let mut s = String::from("struct Params {\n");
+    for f in &p.fields {
+        let t = match f.ty {
+            ElementKind::I64 => "long",
+            ElementKind::I32 => "int",
+            _ => "uint",
+        };
+        let _ = writeln!(s, "    {t} {};", f.name);
+    }
+    s.push_str("};\n");
+    s
+}
+
+/// `base + sum(coord_d * stride_d)` of viewed buffer `buffer`, in `long`.
+pub(crate) fn view_offset(buffer: u32, coords: &[String]) -> String {
+    let mut at = format!("params.b{buffer}_base");
+    for (d, c) in coords.iter().enumerate() {
+        let _ = write!(at, " + (long)({c}) * params.b{buffer}_stride{d}");
+    }
+    at
 }
 
 /// The Metal type of an 8- or 16-bit integer element (Metal has all four natively).
@@ -255,6 +282,24 @@ impl Dialect for IntKernel {
         self.wide
     }
 
+    fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
+        self.params.as_ref().map(|_| view_offset(buffer, coords))
+    }
+
+    fn scalar_param(&self, param: usize) -> Option<String> {
+        self.params.as_ref().map(|_| format!("params.p{param}"))
+    }
+
+    /// The names a 32-bit kernel's typed temporaries take; a 64-bit kernel's are spelled by [`Self::temp`].
+    fn type_name(&self, t: ElementKind) -> Option<String> {
+        let name = match t {
+            ElementKind::I32 => "int",
+            ElementKind::U32 => "uint",
+            other => narrow_ty(other)?,
+        };
+        (!self.wide).then(|| name.to_string())
+    }
+
     /// An integer converted (wrapping) to the 64-bit compute type: a C-style cast.
     fn cast_to_compute(&self, x: &str, from: ElementKind) -> Option<String> {
         let integer = matches!(
@@ -289,6 +334,9 @@ impl Dialect for IntKernel {
         );
         let [x, y, z] = layout.block;
         let _ = writeln!(s, "// threadsPerThreadgroup: {x} x {y} x {z}");
+        if let Some(p) = &self.params {
+            s.push_str(&params_struct(p));
+        }
         let _ = writeln!(s, "kernel void {}(", layout.name);
         for b in &layout.buffers {
             let access = if b.role == BufferRole::Read {
@@ -302,6 +350,13 @@ impl Dialect for IntKernel {
                 narrow_ty(b.elem).unwrap_or_else(|| elem_ty(self.wide, layout.signed, b.atomic)),
                 b.name,
                 b.binding
+            );
+        }
+        if self.params.is_some() {
+            let _ = writeln!(
+                s,
+                "    constant Params& params [[buffer({})]],",
+                layout.buffers.len()
             );
         }
         s.push_str("    uint3 tid [[thread_position_in_threadgroup]],\n");
@@ -321,6 +376,10 @@ impl Dialect for IntKernel {
         for i in 0..layout.locals {
             if let Some(nt) = layout.local_elems.get(i).copied().and_then(narrow_ty) {
                 let _ = writeln!(s, "    {nt} l{i} = ({nt})0;");
+            } else if let Some(e) = layout.local_elems.get(i).filter(|_| self.params.is_some()) {
+                // A viewed kernel's counters and extents keep their own signedness.
+                let signed = *e == ElementKind::I32;
+                let _ = writeln!(s, "    {} l{i} = {};", ty(signed), self.lit(0, signed));
             } else {
                 let _ = writeln!(s, "    {t} l{i} = {};", self.lit(0, layout.signed));
             }
