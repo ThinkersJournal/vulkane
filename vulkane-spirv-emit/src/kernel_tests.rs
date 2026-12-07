@@ -158,9 +158,17 @@ fn what_this_slice_does_not_lower_is_a_typed_decline_naming_it() {
     declined(&d, "check_kernel refused");
 
     let mut s = reverse(true);
-    s.params.push(Param::scalar("n", U32, 4));
-    s.locals.push(LocalDecl::scalar(U32));
-    declined(&s, "is not lowered");
+    s.params
+        .push(Param::scalar("n", unpopped_vocab::ElementKind::I64, 4));
+    s.locals
+        .push(LocalDecl::scalar(unpopped_vocab::ElementKind::I64));
+    declined(&s, "is not lowered beside a scalar parameter");
+
+    // An `I32`/`U32` scalar that sizes no array makes the kernel viewed, which lowers.
+    let mut v = reverse(true);
+    v.params.push(Param::scalar("n", U32, 4));
+    v.locals.push(LocalDecl::scalar(U32));
+    assert_valid(&lower(&v).expect("a viewed kernel lowers"));
 
     let mut dev = reverse(true);
     dev.body.0.insert(
