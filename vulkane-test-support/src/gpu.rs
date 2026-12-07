@@ -335,4 +335,57 @@ impl Gpu {
             .map(|i| u32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap()))
             .collect()
     }
+
+    /// A dispatch over several 32-bit buffers (bindings `0..n`) of any lengths, with the params block after them.
+    /// Every buffer is allocated at the longest length, the tail filled with [`SENTINEL`]; the whole
+    /// allocations are returned, so a write past a buffer's own data is visible to the caller.
+    pub fn run_buffers(
+        &self,
+        name: &str,
+        words: &[u32],
+        buffers: &[Vec<u32>],
+        groups: [u32; 3],
+        params: &[u8],
+    ) -> Vec<Vec<u32>> {
+        let device = &self.device;
+        // One spare cell at least, so even the longest buffer has a guard word.
+        let cells = buffers.iter().map(Vec::len).max().expect("a buffer") + 1;
+        let bytes = (cells * 4) as u64;
+        let mut held: Vec<_> = buffers
+            .iter()
+            .map(|data| {
+                let (buf, mut mem) =
+                    host_buffer(device, &self.physical, bytes, BufferUsage::STORAGE_BUFFER);
+                let mut all = data.clone();
+                all.resize(cells, SENTINEL);
+                write_words(&mut mem, &all);
+                (buf, mem)
+            })
+            .collect();
+        let (pbuf, mut pmem) = host_buffer(
+            device,
+            &self.physical,
+            params.len() as u64,
+            BufferUsage::UNIFORM_BUFFER,
+        );
+        write_bytes(&mut pmem, params);
+        {
+            let bufs: Vec<&Buffer> = held.iter().map(|(b, _)| b).collect();
+            let (set_layout, _pool, dset) =
+                self.bind(&bufs, bytes, Some((&pbuf, params.len() as u64)));
+            let layout = PipelineLayout::new(device, &[&set_layout]).unwrap();
+            let shader = ShaderModule::from_spirv(device, words).unwrap();
+            let pipeline = ComputePipeline::new(device, &layout, &shader, name).unwrap();
+            self.dispatch(&pipeline, &layout, &dset, groups);
+        }
+        held.iter_mut()
+            .map(|(_, mem)| {
+                let m = mem.map().unwrap();
+                m.as_slice()[..cells * 4]
+                    .chunks_exact(4)
+                    .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                    .collect()
+            })
+            .collect()
+    }
 }
