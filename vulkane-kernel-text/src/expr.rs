@@ -390,7 +390,12 @@ pub(crate) fn lower(
         Ok(Spelling::Spelled(d.select(&c, &a, &b, signed)))
     };
     let constant = |v: f64| sp.constant(v);
-    let const_int = |v: i64, t: ElementKind| sp.const_int(v, t);
+    let const_int = |v: i128, t: ElementKind| match i64::try_from(v) {
+        Ok(v) => sp.const_int(v, t),
+        Err(_) => declined(format!(
+            "ConstInt({v}, {t:?}) is outside the i64 range this emitter spells"
+        )),
+    };
     let exec = |id| sp.exec(id);
     let temp = |ty: &str, name: &str, rhs: &str| {
         if sc.float || sc.narrow {

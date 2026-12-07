@@ -15,7 +15,7 @@ pub const BLOCK: [u32; 3] = [4, 3, 2];
 pub const GRID: [u32; 3] = [3, 2, 5];
 
 fn c(v: i64) -> E {
-    E::ConstInt(v, U32)
+    E::ConstInt(i128::from(v), U32)
 }
 
 fn mul(a: E, b: E) -> E {

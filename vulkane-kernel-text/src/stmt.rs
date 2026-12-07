@@ -380,7 +380,7 @@ impl W<'_> {
             Some(e) => {
                 let text = self.expr(e)?;
                 let constant = match e {
-                    ScalarExpr::ConstInt(v, _) => Some(*v),
+                    ScalarExpr::ConstInt(v, _) => i64::try_from(*v).ok(),
                     _ => None,
                 };
                 (Some(text), constant)

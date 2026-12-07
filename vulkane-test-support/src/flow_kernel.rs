@@ -13,7 +13,7 @@ fn tid() -> E {
 }
 
 fn c(v: i64) -> E {
-    E::ConstInt(v, U32)
+    E::ConstInt(i128::from(v), U32)
 }
 
 fn sub(a: E, b: E) -> E {

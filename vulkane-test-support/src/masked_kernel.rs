@@ -29,7 +29,7 @@ pub const FILL: u32 = 7;
 pub const ADD: u32 = 5;
 
 fn c(v: i64) -> E {
-    E::ConstInt(v, U32)
+    E::ConstInt(i128::from(v), U32)
 }
 
 fn at(buffer: u32, index: u32) -> Place {

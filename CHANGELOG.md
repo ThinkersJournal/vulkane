@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.42.0] — **BREAKING**: take unpopped ~0.75.5 and fishstringer ~0.21
+
+**BREAKING**: `unpopped` / `unpopped-vocab` / `unpopped-convert` move to `~0.75.5` and `fishstringer-*` to
+`~0.21.0`; their types are in this project's public API.
+
+The kernel emitters decline the new `Stmt::SetPtr` (pointer locals are not lowered). `ScalarExpr::ConstInt` now
+carries an `i128`; a value outside the `i64` range is a typed decline, never truncated.
+
+`vulkane-hlsl-parse` and `vulkane-slang-parse` lower their minimum Rust version from 1.91 to 1.90, the floor their new dependencies declare; both check on 1.90 and 1.89 (with `--ignore-rust-version`).
+
 ## [0.41.1] — `vulkane-spirv-emit` and `vulkane-glsl-emit` lower FP8 storage
 
 An `F32` kernel may now hold `Fp8E4M3FN` and `Fp8E5M2` buffers and locals and `Cast` each to and from `F32`, in

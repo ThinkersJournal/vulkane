@@ -68,7 +68,7 @@ fn cmp_gt(l: E, r: E) -> E {
 /// The kernel: `counter` is `U32` (up from 0) or `I32` (down from 3, step -1).
 pub fn float_flow_kernel(counter: ElementKind) -> KernelFn {
     let (y, acc, w, i) = (E::Local(0), E::Local(1), E::Local(2), E::Local(3));
-    let ci = |v: i64| E::ConstInt(v, counter);
+    let ci = |v: i64| E::ConstInt(i128::from(v), counter);
     let (start, end, step) = if counter == I32 {
         (ci(3), ci(-1), ci(-1))
     } else {

@@ -10,7 +10,7 @@ use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stm
 use unpopped_vocab::ElementKind::U32;
 
 fn c(v: i64) -> E {
-    E::ConstInt(v, U32)
+    E::ConstInt(i128::from(v), U32)
 }
 
 /// `priv[k] = t + 10 * k`.
