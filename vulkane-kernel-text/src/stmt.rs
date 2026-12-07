@@ -56,6 +56,7 @@ pub(crate) fn emit_body(
         loops: 0,
         pins: 0,
     };
+    w.scalar_params()?;
     w.block(&kernel.body).map(drop)
 }
 
@@ -142,7 +143,7 @@ impl W<'_> {
     /// multiplies and adds are not fused) or an integer leaf (a loop counter, an execution id).
     fn condition(&mut self, cond: &ScalarExpr) -> Result<String, LowerError> {
         let c = self.expr(cond)?;
-        if !self.sc.float {
+        if !self.sc.float && !self.sc.viewed {
             return Ok(self.d.truthy(&c, self.sc.signed));
         }
         let elem = self.elem_of(cond)?;
@@ -204,8 +205,41 @@ impl W<'_> {
         }
     }
 
+    /// In a viewed kernel, each scalar parameter's local starts at its value in the params block.
+    fn scalar_params(&mut self) -> Result<(), LowerError> {
+        if !self.sc.viewed {
+            return Ok(());
+        }
+        for (i, p) in self.kernel.params.iter().enumerate() {
+            if let ParamKind::Scalar { local, .. } = p.kind {
+                let Some(v) = self.d.scalar_param(i) else {
+                    return Err(self.no("a scalar parameter has no spelling here"));
+                };
+                self.line(&format!("l{local} = {v};"));
+            }
+        }
+        Ok(())
+    }
+
+    /// A viewed buffer element: every coordinate through the view.
+    fn viewed_element(&mut self, buffer: u32, coords: &[ScalarExpr]) -> Result<String, LowerError> {
+        let coords = coords
+            .iter()
+            .map(|c| self.expr(c))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(at) = self.d.view_offset(buffer, &coords) else {
+            return Err(self.no("a strided view has no spelling here"));
+        };
+        Ok(self.d.index(&format!("b{buffer}"), &at, true))
+    }
+
     /// The element `place` names, as an lvalue or rvalue.
     fn element(&mut self, place: &Place) -> Result<String, LowerError> {
+        if let Place::Logical { buffer, coords } = place
+            && self.sc.viewed
+        {
+            return self.viewed_element(*buffer, coords);
+        }
         if !place_ok(place) {
             return Err(self.no(format!(
                 "place {place:?} is not lowered (v1: one-coordinate buffer or shared element)"
@@ -451,7 +485,7 @@ impl W<'_> {
     /// The loop test: `i < end` for a positive step, `i > end` for a negative one (`I32` only); a
     /// zero step is false.
     fn counted_test(&self, i: &str, e: &str, s: &str, signed: bool) -> String {
-        let zero = if self.sc.float {
+        let zero = if self.sc.float || self.sc.viewed {
             // A float kernel's counter is an integer local, not the compute dtype.
             if signed { "0" } else { "0u" }.to_string()
         } else {
@@ -483,7 +517,7 @@ impl W<'_> {
     /// The counter local's element type and whether it is signed: the compute dtype's own, except in
     /// a float kernel, whose counters are `I32`/`U32` locals.
     fn counter(&self, local: u32) -> (ElementKind, bool) {
-        if !self.sc.float {
+        if !self.sc.float && !self.sc.viewed {
             return (self.kernel.compute, self.sc.signed);
         }
         let kind = self.kernel.locals[usize::try_from(local).expect("local id fits usize")].elem;
@@ -500,7 +534,7 @@ impl W<'_> {
         let (kind, signed) = self.counter(local);
         let (start, end, step) = (self.expr(start)?, self.expr(end)?, self.expr(step)?);
         let (eb, sb) = (format!("e{n}"), format!("s{n}"));
-        let (end_decl, step_decl) = if self.sc.float {
+        let (end_decl, step_decl) = if self.sc.float || self.sc.viewed {
             let ty = self.d.type_name(kind).unwrap_or_default();
             (
                 self.d.temp_typed(&ty, &eb, &end),

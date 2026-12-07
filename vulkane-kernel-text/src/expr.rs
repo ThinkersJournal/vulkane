@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Expressions: lowered through the language-neutral `lower_dag` with the dialect's spellers.
 
-use unpopped::backend::{Decline, DeclinedOp, LowerError, Lowering, Spelling, lower_dag};
+use unpopped::backend::{Decline, DeclinedOp, IntOp, LowerError, Lowering, Spelling, lower_dag};
 use unpopped::exec::ExecId;
 use unpopped::ir::{
     ArithOp, BinaryOp, CastSpec, ExprDag, RoundMode, Saturation, ScalarExpr, UnaryOp,
@@ -41,10 +41,12 @@ struct Spell<'a> {
 
 impl Spell<'_> {
     fn exec(&self, id: ExecId) -> Result<Spelling, LowerError> {
-        let signed = self.sc.signed;
+        // In a viewed kernel too an execution id is the `u32` the IR types it as.
+        let unsigned_ids = self.d.wide() || self.sc.float || self.sc.viewed;
+        let signed = self.sc.signed && !self.sc.viewed;
         match launch_const(self.sc, id) {
             // A wide or float kernel keeps an execution id the `u32` the IR types it as.
-            Some(v) if self.d.wide() || self.sc.float => Ok(Spelling::Spelled(format!("{v}u"))),
+            Some(v) if unsigned_ids => Ok(Spelling::Spelled(format!("{v}u"))),
             Some(v) => Ok(Spelling::Spelled(self.d.lit(i64::from(v), signed))),
             None => match self.d.exec(id, signed) {
                 Some(s) => Ok(Spelling::Spelled(s)),
@@ -395,7 +397,11 @@ pub(crate) fn lower(
     let exec = |id| sp.exec(id);
     let temp = |ty: &str, name: &str, rhs: &str| {
         if sc.float || sc.narrow {
-            d.temp_typed(ty, name, rhs)
+            // `lower_dag` types a shared compute-dtype value with the backend name it was given.
+            let own = (ty == d.name())
+                .then(|| d.type_name(kernel.compute))
+                .flatten();
+            d.temp_typed(own.as_deref().unwrap_or(ty), name, rhs)
         } else {
             d.temp(name, rhs, signed)
         }
@@ -418,10 +424,34 @@ pub(crate) fn lower(
         .exec(&exec)
         .local_types(&tys)
         .compute_dtype(kernel.compute);
+    // A viewed kernel indexes in `I32`/`U32` whatever its compute dtype; the shader's own operators wrap there.
+    let int_op = |op: IntOp, t: ElementKind, args: Vec<String>| {
+        let arith = match op {
+            IntOp::Add => Some(ArithOp::Add),
+            IntOp::Sub => Some(ArithOp::Sub),
+            IntOp::Mul => Some(ArithOp::Mul),
+            _ => None,
+        };
+        let word = matches!(t, ElementKind::I32 | ElementKind::U32);
+        match (arith.filter(|_| word), args.as_slice()) {
+            (Some(op), [a, b]) => sp.d.arith(op, a, b).map_or_else(
+                || declined("no integer arithmetic"),
+                |s| Ok(Spelling::Spelled(s)),
+            ),
+            _ => declined(format!(
+                "an integer {op:?} at {t:?} is not lowered in a viewed kernel"
+            )),
+        }
+    };
     // Only a 64-bit kernel has a `Cast` seam: its execution ids and narrower operands are reached
     // through one. A 32-bit kernel keeps the walker's typed decline.
     let lowering = if d.wide() || sc.float || sc.narrow {
-        builder.cast(&cast).type_name(&type_name).build()
+        let builder = builder.cast(&cast).type_name(&type_name);
+        if sc.viewed {
+            builder.int_op(&int_op).build()
+        } else {
+            builder.build()
+        }
     } else {
         builder.build()
     };
