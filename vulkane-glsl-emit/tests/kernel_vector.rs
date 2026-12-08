@@ -108,3 +108,29 @@ fn a_non_lane_wise_operator_on_a_packed_value_is_a_typed_decline() {
         "{text}"
     );
 }
+
+/// A whole-vector load or store passes the checker and is a typed decline here.
+#[test]
+fn a_whole_vector_load_or_store_is_a_typed_decline() {
+    let base = vector_kernel(2, 0);
+    let (mut load, mut store) = (base.clone(), base.clone());
+    for s in &mut load.body.0 {
+        if let Stmt::Let { local: 2, .. } = s {
+            let Stmt::Load { place, .. } = base.body.0[0].clone() else {
+                panic!("the kernel starts with a load");
+            };
+            *s = Stmt::Load { local: 2, place };
+        }
+    }
+    for s in &mut store.body.0 {
+        if let Stmt::Store { value, .. } = s {
+            *value = E::Local(2);
+        }
+    }
+    for (what, k) in [("load", load), ("store", store)] {
+        unpopped::kernel::check_kernel(&k).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let err = Glsl.lower_kernel(&k).expect_err(what);
+        let text = format!("{err:?}");
+        assert!(text.contains("used whole"), "{what}: {text}");
+    }
+}

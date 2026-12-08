@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.43.0] — **BREAKING**: take unpopped ~0.80.0 and fishstringer ~0.23.0
+
+**BREAKING**: `unpopped` / `unpopped-vocab` / `unpopped-convert` move to `~0.80.0` and `fishstringer-*` to
+`~0.23.0`; their types are in this project's public API.
+
+- `Stmt::WgmmaFence` is declined by name as NVIDIA-specific, with `Wgmma` and `WgmmaCommit`.
+- Packed values: a whole-vector load or store is now refused by name.
+
 ## [0.42.5] — typed wrappers pass initialised output structures; push-descriptor set layouts
 
 - Fixed: the generated typed wrappers (`*SafeExt`) passed output structures to the driver with `sType` zero, and enumerated

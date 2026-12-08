@@ -33,6 +33,7 @@ pub fn nvidia_unit_statements() -> Vec<(&'static str, Stmt, &'static str)> {
             "dependent launch",
         ),
         ("WgmmaCommit", Stmt::WgmmaCommit, "wgmma"),
+        ("WgmmaFence", Stmt::WgmmaFence, "wgmma"),
     ]
 }
 

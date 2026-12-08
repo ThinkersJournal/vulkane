@@ -152,6 +152,7 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::MatrixStore { .. }
         | Stmt::Wgmma { .. }
         | Stmt::WgmmaCommit
+        | Stmt::WgmmaFence
         | Stmt::Tcgen05Mma { .. }
         | Stmt::Tcgen05Ld { .. }
         | Stmt::Tcgen05Alloc { .. }
