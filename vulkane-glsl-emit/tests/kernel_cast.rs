@@ -206,13 +206,23 @@ fn a_rounding_the_oracle_defines_but_glsl_leaves_to_the_implementation_is_a_type
 #[test]
 fn integer_half_casts_match_the_oracle_on_a_device_through_glsl_and_their_mutants_would_not() {
     let all = half_int();
-    assert_eq!(all.len(), 5, "i32/u32 to half, and half to i32 (two) and u32");
+    assert_eq!(
+        all.len(),
+        5,
+        "i32/u32 to half, and half to i32 (two) and u32"
+    );
     for c in all {
         let g = Glsl.lower_kernel(&kernel(&c)).expect("lowers");
         if let Some(spv) = glslang_words(&g) {
             let need = required_features(&spv).expect("a module");
             // Only a conversion to half rounds.
-            assert_eq!(need.rounding_mode_rte_f16, c.dst == F16, "{}: {}", c.name, g.source);
+            assert_eq!(
+                need.rounding_mode_rte_f16,
+                c.dst == F16,
+                "{}: {}",
+                c.name,
+                g.source
+            );
             assert!(!need.rounding_mode_rte_f32, "{}: {}", c.name, g.source);
         }
         let (w, m) = (words(c.dst, &c.want, 0), words(c.dst, &c.mutant, 0));
