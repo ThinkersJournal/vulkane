@@ -3,6 +3,7 @@
 
 use std::fmt::Write;
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{ArithOp, BinaryOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder};
@@ -39,6 +40,8 @@ pub(crate) struct Text {
     pub(crate) params: Option<ParamsBlock>,
     /// Whether a 32-bit integer kernel has a 64-bit local (an element index).
     pub(crate) index64: bool,
+    /// The lane count of each kernel local (`1` for a scalar).
+    pub(crate) lanes: Vec<u8>,
 }
 
 impl Text {
@@ -653,6 +656,11 @@ impl Dialect for Text {
                 let _ = writeln!(s, "    {ty} l{i} = {zero};");
                 continue;
             }
+            if let Some(n) = self.lanes.get(i).filter(|n| **n > 1) {
+                let v = if layout.signed { "ivec" } else { "uvec" };
+                let _ = writeln!(s, "    {v}{n} l{i} = {v}{n}(0);");
+                continue;
+            }
             let init = layout
                 .spec_init(i)
                 .map_or_else(|| self.lit(0, layout.signed), str::to_string);
@@ -744,6 +752,22 @@ impl Dialect for Text {
         };
         let mask = if self.wide { 63 } else { 31 };
         Some(format!("({a} {sym} ({b} & {}))", self.lit(mask, signed)))
+    }
+
+    fn native_vectors(&self) -> bool {
+        !(self.float || self.wide || self.index64 || self.params.is_some())
+    }
+
+    fn vector(&self, op: VectorOp, lanes: u8, args: &[String], signed: bool) -> Option<String> {
+        let ty = if signed { "ivec" } else { "uvec" };
+        Some(match (op, args) {
+            (VectorOp::Pack, _) => format!("{ty}{lanes}({})", args.join(", ")),
+            (VectorOp::Extract(i), [v]) => format!("{v}[{i}]"),
+            (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
+            (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
+            (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            _ => return None,
+        })
     }
 
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String {

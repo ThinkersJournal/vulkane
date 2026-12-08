@@ -19,7 +19,7 @@
 use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
-use unpopped_vocab::ElementKind::F32;
+use unpopped_vocab::ElementKind::{self, F32};
 
 /// Threads launched.
 pub const THREADS: usize = 256;
@@ -118,6 +118,61 @@ pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
     );
     k.launch = Some(LaunchShape::new([THREADS as u32, 1, 1], [1, 1, 1]));
     k
+}
+
+/// The integer kernel for `elem` (`I32` or `U32`) and `lanes` (2 or 4), storing lane `store`:
+/// `v = Pack(x, y, ..)`, `v = v * v + v - Pack(y, x, ..)`, a lane swap, `out[t] = v[store]`.
+pub fn int_vector_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
+    let mut k = vector_kernel(lanes, store);
+    let v = || Box::new(E::Local(2));
+    let other: Vec<E> = (0..lanes).map(|i| E::Local(u32::from(1 - i % 2))).collect();
+    if lanes == 4 {
+        let (x, y) = (E::Local(0), E::Local(1));
+        k.body.0[2] = Stmt::Let {
+            local: 2,
+            init: E::Pack(vec![x.clone(), y.clone(), x, y]),
+        };
+    }
+    k.body.0[3] = Stmt::Assign {
+        local: 2,
+        value: E::Sub(
+            Box::new(E::Add(Box::new(E::Mul(v(), v())), v())),
+            Box::new(E::Pack(other)),
+        ),
+    };
+    k.compute = elem;
+    for (i, p) in k.params.iter_mut().enumerate() {
+        let role = if i == 2 {
+            BufferRole::Write
+        } else {
+            BufferRole::Read
+        };
+        *p = Param::buffer(["a", "b", "out"][i], elem, role, Some(1));
+    }
+    k.locals = vec![
+        LocalDecl::scalar(elem),
+        LocalDecl::scalar(elem),
+        LocalDecl::packed(elem, lanes),
+    ];
+    k
+}
+
+/// `(a words, b words, expected words)` of [`int_vector_kernel`], wrapping at 32 bits.
+pub fn int_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let (mut a, mut b, mut want) = (vec![], vec![], vec![]);
+    for t in 0..THREADS as u32 {
+        let (x, y) = (t.wrapping_mul(0x9e37_79b9), 0x8000_0001u32.wrapping_sub(t));
+        let w: Vec<u32> = (0..lanes)
+            .map(|i| {
+                let (v, o) = if i % 2 == 0 { (x, y) } else { (y, x) };
+                v.wrapping_mul(v).wrapping_add(v).wrapping_sub(o)
+            })
+            .collect();
+        a.push(x);
+        b.push(y);
+        want.push(w[usize::from(store ^ 1)]);
+    }
+    (a, b, want)
 }
 
 /// What a variant computes on the host.

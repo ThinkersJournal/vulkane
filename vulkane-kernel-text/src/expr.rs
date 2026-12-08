@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Expressions: lowered through the language-neutral `lower_dag` with the dialect's spellers.
 
-use unpopped::backend::{Decline, DeclinedOp, IntOp, LowerError, Lowering, Spelling, lower_dag};
+use unpopped::backend::{
+    Decline, DeclinedOp, IntOp, LowerError, Lowering, Spelling, VectorOp, lower_dag,
+};
 use unpopped::exec::ExecId;
 use unpopped::ir::{
     ArithOp, BinaryOp, CastSpec, ExprDag, RoundMode, Saturation, ScalarExpr, UnaryOp,
@@ -434,7 +436,14 @@ pub(crate) fn lower(
             (t == kernel.compute).then(String::new)
         }
     };
+    let vector = |op: VectorOp, _: ElementKind, lanes: u8, args: Vec<String>| match d
+        .vector(op, lanes, &args, signed)
+    {
+        Some(s) => Ok(Spelling::Spelled(s)),
+        None => declined(format!("vector {op:?} is not lowered in {}", d.name())),
+    };
     let builder = Lowering::builder(&leaf, &unary, &binary)
+        .vector(&vector)
         .arith(&arith)
         .select(&select)
         .constant(&constant)

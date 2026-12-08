@@ -153,6 +153,7 @@ impl Backend for Glsl {
                 .iter()
                 .any(|l| matches!(l.elem, ElementKind::I64 | ElementKind::U64));
         let text = dialect::Text {
+            lanes: kernel.locals.iter().map(|l| l.lanes).collect(),
             index64,
             wide,
             signed,

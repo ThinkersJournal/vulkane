@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a target language supplies to the walker.
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{ArithOp, BinaryOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder};
@@ -370,6 +371,17 @@ pub trait Dialect {
             _ => return None,
         };
         Some(format!("({a} {sym} {b})"))
+    }
+    /// Whether this instance spells native 2- and 4-lane integer vectors. Then a kernel whose packed
+    /// values are used only through [`Self::vector`]'s operations reaches the dialect with its packed
+    /// locals intact (declare them in the prologue); any other kernel is scalarized first.
+    fn native_vectors(&self) -> bool {
+        false
+    }
+    /// `Pack`, `Extract`, `Add`, `Sub` or `Mul` on a vector of `lanes` lanes of the compute dtype, or
+    /// `None` when not spelled.
+    fn vector(&self, _op: VectorOp, _lanes: u8, _args: &[String], _signed: bool) -> Option<String> {
+        None
     }
     /// `cond != 0 ? a : b`.
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String;

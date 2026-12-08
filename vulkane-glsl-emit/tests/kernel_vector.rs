@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Packed values (`vec2`, `vec4`) in an `F32` kernel through GLSL (the kernel of `vulkane-spirv-emit`'s
 //! `vector_kernel` support): `Pack`, lane-wise `Add`/`Mul`/`Max` and `Extract`, with a lane swap that
-//! reads the lanes it overwrites. Packed values are scalarized before lowering (`unpopped`'s `lower_dag`
-//! has no seam for them), so the source has no `vec` type. One device run per lane, bit-exact against
+//! reads the lanes it overwrites. A float kernel's packed values are scalarized before lowering,
+//! so its source has no `vec` type; the integer tests at the end keep native vectors. One device run per lane, bit-exact against
 //! native `f32`; the fused, unswapped and swap-in-place mutants each differ from the reference.
 
 use vulkane_test_support::common;
@@ -14,7 +14,8 @@ use glslang::{glslang_words, validates};
 use unpopped::backend::Backend;
 use unpopped::ir::{ScalarExpr as E, UnaryOp};
 use unpopped::kernel::Stmt;
-use vector_kernel::{Variant, data, same, vector_kernel};
+use unpopped_vocab::ElementKind::{I32, U32};
+use vector_kernel::{Variant, data, int_data, int_vector_kernel, same, vector_kernel};
 use vulkane_glsl_emit::Glsl;
 
 fn run(tag: &str, lanes: u8, store: u8) -> Option<Vec<u32>> {
@@ -132,5 +133,52 @@ fn a_whole_vector_load_or_store_is_a_typed_decline() {
         let err = Glsl.lower_kernel(&k).expect_err(what);
         let text = format!("{err:?}");
         assert!(text.contains("used whole"), "{what}: {text}");
+    }
+}
+
+/// An integer kernel keeps its packed values as `ivec`/`uvec`.
+#[test]
+fn integer_packed_values_stay_native_vectors() {
+    for (elem, ty) in [(I32, "ivec"), (U32, "uvec")] {
+        for lanes in [2u8, 4] {
+            let g = Glsl
+                .lower_kernel(&int_vector_kernel(elem, lanes, 0))
+                .expect("lowers");
+            let decl = format!("{ty}{lanes} l2 = {ty}{lanes}(0);");
+            assert!(g.source.contains(&decl), "{}", g.source);
+            assert!(!g.source.contains("l3"), "{}", g.source);
+        }
+    }
+}
+
+#[test]
+fn every_lane_of_an_integer_vector_matches_on_a_device_through_glsl() {
+    common::require_serialization_lock();
+    for elem in [I32, U32] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let Some(gpu) = gpu::Gpu::open("glsl_int_vec") else {
+                    return;
+                };
+                let g = Glsl
+                    .lower_kernel(&int_vector_kernel(elem, lanes, store))
+                    .expect("lowers");
+                let Some(words) = glslang_words(&g) else {
+                    return;
+                };
+                if let Some((ok, err)) = validates(&words) {
+                    assert!(
+                        ok,
+                        "spirv-val rejected the module:
+{err}
+{}",
+                        g.source
+                    );
+                }
+                let (a, b, want) = int_data(lanes, store);
+                let got = gpu.run("main", &words, &[&a, &b]);
+                assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
+            }
+        }
     }
 }
