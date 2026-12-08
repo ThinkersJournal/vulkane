@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.43.1] — SPIR-V, GLSL, HLSL and MSL lower byte-addressed places
+
+- Added (`vulkane-spirv-emit`): `Place::Raw` and `Place::AllocRaw` loads and stores at the base's own element type, as the
+  element index `byte_offset >> log2(size)`. A type pun, a raw place in a viewed kernel and a raw atomic still decline.
+  A misaligned or out-of-range offset is not checked on a device. Tested on NVIDIA and AMD devices; with the shift removed
+  the test fails.
+- Added (`vulkane-glsl-emit`, `vulkane-kernel-text`): the same two places through GLSL, for `I32`/`U32` accesses of the
+  compute type, with the defaulted `Dialect::raw_index`. Tested on NVIDIA and AMD devices.
+- Added (`vulkane-hlsl-emit`, `vulkane-msl-emit`): the same. HLSL is device-tested; MSL text is compiled by the Metal CI
+  job and not run. WGSL still declines.
+
 ## [0.43.0] — **BREAKING**: take unpopped ~0.80.0 and fishstringer ~0.23.0
 
 **BREAKING**: `unpopped` / `unpopped-vocab` / `unpopped-convert` move to `~0.80.0` and `fishstringer-*` to
