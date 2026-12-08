@@ -16,7 +16,7 @@ use vulkane_test_support::gpu;
 use cast_kernel::{CastCase, THREADS, agree, cases, kernel, words};
 use glslang::{glslang_words, validates};
 use unpopped::backend::Backend;
-use unpopped_vocab::ElementKind::{F32, F64, I32, U32};
+use unpopped_vocab::ElementKind::{F16, F32, F64, I32, U32};
 use vulkane::safe::{DeviceFeatures, FloatControlsProperties};
 use vulkane_glsl_emit::Glsl;
 use vulkane_spirv_emit::{RequiredFeatures, required_features};
@@ -56,17 +56,41 @@ fn device_ok(need: &RequiredFeatures, fc: Option<FloatControlsProperties>) -> bo
         && (!need.signed_zero_inf_nan_preserve_f64 || c.signed_zero_inf_nan_preserve_f64)
         && (!need.rounding_mode_rte_f32 || c.rounding_mode_rte_f32)
         && (!need.rounding_mode_rte_f64 || c.rounding_mode_rte_f64)
+        && (!need.denorm_preserve_f16 || c.denorm_preserve_f16)
+        && (!need.signed_zero_inf_nan_preserve_f16 || c.signed_zero_inf_nan_preserve_f16)
+        && (!need.rounding_mode_rte_f16 || c.rounding_mode_rte_f16)
+}
+
+/// The integer <-> half cases, run in an `F16` kernel: an `F32` kernel with a half buffer would need
+/// float controls at two widths, which glslang cannot carry.
+fn half_int() -> Vec<CastCase> {
+    let int = |t| matches!(t, I32 | U32);
+    cases()
+        .into_iter()
+        .filter(|c| (c.src == F16 && int(c.dst)) || (int(c.src) && c.dst == F16))
+        .map(|mut c| {
+            c.compute = F16;
+            c
+        })
+        .collect()
 }
 
 fn run_case(c: &CastCase) -> Option<(Vec<u32>, Vec<u32>)> {
     common::require_serialization_lock();
     let uses_f64 = [c.src, c.dst, c.compute].contains(&F64);
-    let features = if uses_f64 {
-        DeviceFeatures::new().with_shader_float64()
+    let (features, named) = if c.compute == F16 {
+        (
+            DeviceFeatures::new()
+                .with_shader_float16()
+                .with_storage_buffer16_bit_access(),
+            "shaderFloat16 + storageBuffer16BitAccess",
+        )
+    } else if uses_f64 {
+        (DeviceFeatures::new().with_shader_float64(), "shaderFloat64")
     } else {
-        DeviceFeatures::new()
+        (DeviceFeatures::new(), "shaderFloat64")
     };
-    let gpu = gpu::Gpu::open_with(c.name, Some((&features, "shaderFloat64")))?;
+    let gpu = gpu::Gpu::open_with(c.name, Some((&features, named)))?;
     let g = Glsl.lower_kernel(&kernel(c)).expect("GLSL lowers the cast");
     let spv = glslang_words(&g)?;
     if let Some((ok, err)) = validates(&spv) {
@@ -177,4 +201,30 @@ fn a_rounding_the_oracle_defines_but_glsl_leaves_to_the_implementation_is_a_type
     assert!(format!("{err:?}").contains("NearestAway"), "{err:?}");
     // Control: the unmodified case lowers.
     Glsl.lower_kernel(&kernel(&c)).expect("lowers");
+}
+
+#[test]
+fn integer_half_casts_match_the_oracle_on_a_device_through_glsl_and_their_mutants_would_not() {
+    let all = half_int();
+    assert_eq!(all.len(), 5, "i32/u32 to half, and half to i32 (two) and u32");
+    for c in all {
+        let g = Glsl.lower_kernel(&kernel(&c)).expect("lowers");
+        if let Some(spv) = glslang_words(&g) {
+            let need = required_features(&spv).expect("a module");
+            // Only a conversion to half rounds.
+            assert_eq!(need.rounding_mode_rte_f16, c.dst == F16, "{}: {}", c.name, g.source);
+            assert!(!need.rounding_mode_rte_f32, "{}: {}", c.name, g.source);
+        }
+        let (w, m) = (words(c.dst, &c.want, 0), words(c.dst, &c.mutant, 0));
+        assert!(
+            agree(c.dst, &m, &w).is_err(),
+            "{}: the mutant is indistinguishable",
+            c.name
+        );
+        let Some((got, want)) = run_case(&c) else {
+            continue; // skip already declared
+        };
+        let n = want.len();
+        agree(c.dst, &got[..n], &want).unwrap_or_else(|e| panic!("{}: {e}", c.name));
+    }
 }

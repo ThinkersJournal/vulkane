@@ -477,6 +477,18 @@ impl Dialect for Text {
             };
             return Some(format!("{ty}({x})"));
         }
+        if to == ElementKind::F16 && matches!(from, ElementKind::I32 | ElementKind::U32) {
+            // Through `float`: the harness device rounds a direct int to half conversion toward zero despite
+            // `RoundingModeRTE` 16 (2051 gives 2050). An integer `float` cannot hold is past the half range, so
+            // the first step never changes the result.
+            return Some(format!("float16_t(float({x}))"));
+        }
+        // A half is exact as a `float`, so its integer conversion is `float`'s.
+        let (x, from) = if from == ElementKind::F16 && to != ElementKind::F16 {
+            (format!("float({x})"), ElementKind::F32)
+        } else {
+            (x.to_string(), from)
+        };
         let (ty, _) = float_elem(to)?;
         let src_float = matches!(from, ElementKind::F32 | ElementKind::F64);
         if !src_float || matches!(to, ElementKind::F32 | ElementKind::F64) {

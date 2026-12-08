@@ -1,0 +1,3 @@
+kind: GLSL lowers integer<->half casts in `F16` kernels
+---
+**GLSL lowers `Cast` between `F16` and `I32`/`U32` in an `F16` kernel (ROADMAP 8e).** Integer to half rounds to nearest even and goes through `float`: the harness device rounded a direct conversion toward zero despite `RoundingModeRTE` 16. Half to integer rounds per the mode, maps NaN to 0 and clamps. `vulkane-kernel-text` accepts these casts in an `F16` kernel; `vulkane-msl-emit` tests are unchanged and pass. Half<->`F32` stays declined in GLSL (one float width per kernel). Verified on a device through glslang, per case with its mutant; the direct conversion failed first.
