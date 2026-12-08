@@ -12,12 +12,13 @@ All 19 are in the raw bindings and in the thin extension traits (`DeviceExt`, `C
 |---|---|---|---|
 | `vkCmdPushDescriptorSet` | yes | `push_descriptor_set` | yes (`tier2_extensions_test.rs`) |
 | `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2` | yes | no | yes (`vulkan14_compute_live.rs`) |
+| `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkMapMemory2` | **no** | no | no |
-| the other 15 | yes | no | no |
+| the other 13 | yes | no | no |
 
-The other 15: `vkUnmapMemory2`, `vkGetDeviceImageSubresourceLayout`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
+The other 13: `vkUnmapMemory2`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
 `vkCopyImageToMemory`, `vkCopyImageToImage`, `vkTransitionImageLayout`, `vkCmdPushDescriptorSetWithTemplate`,
-`vkCmdPushDescriptorSet2`, `vkCmdPushDescriptorSetWithTemplate2`,
+`vkCmdPushDescriptorSetWithTemplate2`,
 `vkCmdSetLineStipple`, `vkCmdBindIndexBuffer2`, `vkGetRenderingAreaGranularity`, `vkCmdSetRenderingAttachmentLocations`,
 `vkCmdSetRenderingInputAttachmentIndices`.
 
@@ -25,18 +26,16 @@ A typed wrapper takes the raw `Vk*Info` structure by reference, and panics if th
 
 ## Feature bits (21)
 
-All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Apart from `with_maintenance6` (in `vulkan14_compute_live.rs`), none of those methods is
+All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Apart from `with_maintenance5`, `with_maintenance6` and `with_push_descriptor` (in `vulkan14_compute_live.rs`), none of those methods is
 named in `vulkane/src`, `vulkane/tests` or `vulkane/examples`.
 
 ## Not measured
 
-The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2` and `vkCmdPushConstants2` were run
+The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2` and `vkGetDeviceImageSubresourceLayout` were run
 for this document: `vulkan14_compute_live.rs` passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU (2026-12-07).
 
 ## What is left, in order for a compute consumer
 
-1. A device test for `vkCmdPushDescriptorSet2` (its set layout needs the push-descriptor flag, which
-   `DescriptorSetLayout::new` does not take), and one that enables `maintenance5`.
-2. A typed wrapper for `vkMapMemory2`.
-3. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
-4. The graphics commands (line stipple, index buffer, rendering areas and attachments).
+1. A typed wrapper for `vkMapMemory2`.
+2. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
+3. The graphics commands (line stipple, index buffer, rendering areas and attachments).

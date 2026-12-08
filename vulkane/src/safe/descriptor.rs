@@ -85,6 +85,31 @@ pub struct DescriptorSetLayout {
 impl DescriptorSetLayout {
     /// Create a new descriptor set layout from a list of bindings.
     pub fn new(device: &Device, bindings: &[DescriptorSetLayoutBinding]) -> Result<Self> {
+        Self::with_flags(device, bindings, 0)
+    }
+
+    /// Create a layout whose descriptors are pushed into the command buffer
+    /// (`vkCmdPushDescriptorSet`, `vkCmdPushDescriptorSet2`) rather than allocated from a pool.
+    ///
+    /// The device needs the Vulkan 1.4 `pushDescriptor` feature
+    /// ([`DeviceFeatures::with_push_descriptor`](crate::safe::DeviceFeatures)) or
+    /// `VK_KHR_push_descriptor`.
+    pub fn new_push_descriptor(
+        device: &Device,
+        bindings: &[DescriptorSetLayoutBinding],
+    ) -> Result<Self> {
+        Self::with_flags(
+            device,
+            bindings,
+            DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT,
+        )
+    }
+
+    fn with_flags(
+        device: &Device,
+        bindings: &[DescriptorSetLayoutBinding],
+        flags: u32,
+    ) -> Result<Self> {
         let create = device
             .inner
             .dispatch
@@ -104,6 +129,7 @@ impl DescriptorSetLayout {
 
         let info = VkDescriptorSetLayoutCreateInfo {
             sType: VkStructureType::STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            flags,
             bindingCount: raw_bindings.len() as u32,
             pBindings: raw_bindings.as_ptr(),
             ..Default::default()
