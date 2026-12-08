@@ -233,7 +233,10 @@ pub fn tuple_module() -> Module {
     let mut entry = KernelFn::new(
         "tuple_calls",
         U32,
-        vec![Param::buffer("output", U32, BufferRole::Write, None)],
+        vec![
+            Param::buffer("input", U32, BufferRole::Read, None),
+            Param::buffer("output", U32, BufferRole::Write, None),
+        ],
         vec![LocalDecl::scalar(U32); 4],
         Block(vec![
             Stmt::Let {
@@ -257,7 +260,7 @@ pub fn tuple_module() -> Module {
             },
             Stmt::Store {
                 place: Place::Logical {
-                    buffer: 0,
+                    buffer: 1,
                     coords: vec![E::Local(0)],
                 },
                 value: add(
