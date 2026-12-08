@@ -389,6 +389,21 @@ impl Dialect for IntKernel {
         Some(format!("device {access}{}* {name}", cty(self.wide, signed)))
     }
 
+    fn atomic_array_argument(&self, name: &str, signed: bool) -> Option<String> {
+        // A private array holds no atomic (the walker refuses one), so the space is `threadgroup`.
+        Some(format!(
+            "threadgroup {}* {name}",
+            elem_ty(self.wide, signed, true)
+        ))
+    }
+
+    fn atomic_buffer_argument(&self, name: &str, signed: bool) -> Option<String> {
+        Some(format!(
+            "device {}* {name}",
+            elem_ty(self.wide, signed, true)
+        ))
+    }
+
     fn scratch(&self, name: &str, signed: bool) -> String {
         format!("{} {name};", cty(self.wide, signed))
     }

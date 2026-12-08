@@ -62,12 +62,14 @@ pub fn lower_module(
     let order = reached(m, entry);
     if dialect.typed_atomics() {
         // A typed atomic buffer is declared once, so an atomic anywhere in the module types it. A dialect that
-        // passes buffers to its functions would have to type the parameters too, which is not written yet.
+        // passes buffers to its functions types those parameters too, and one with no spelling for that declines.
         let passes_buffers = dialect.buffer_argument("b0", false, sc.signed).is_some();
         let in_callee = order
             .iter()
             .any(|(i, _)| scope::uses_atomics(&m.fns[*i].body));
-        if passes_buffers && (in_callee || scope::uses_atomics(&kernel.body)) {
+        let untyped = dialect.atomic_buffer_argument("b0", sc.signed).is_none()
+            || dialect.atomic_array_argument("a0", sc.signed).is_none();
+        if passes_buffers && untyped && (in_callee || scope::uses_atomics(&kernel.body)) {
             return Err(refuse(
                 dialect.name(),
                 kernel,
@@ -319,11 +321,16 @@ fn function(
     let buffers: Vec<String> = targets_of(bind)
         .into_iter()
         .filter_map(|t| {
+            let atomic = entry.atomic.contains(&t.name());
             let b = match t {
                 Target::Buffer(b) => b,
                 Target::Alloc(a) => {
                     let private = kernel.allocs.get(a as usize)?.space == MemorySpace::Private;
-                    return d.array_argument(&t.name(), private, entry.signed);
+                    return if atomic {
+                        d.atomic_array_argument(&t.name(), entry.signed)
+                    } else {
+                        d.array_argument(&t.name(), private, entry.signed)
+                    };
                 }
             };
             let read_only = matches!(
@@ -333,7 +340,11 @@ fn function(
                     ..
                 })
             );
-            d.buffer_argument(&format!("b{b}"), read_only, entry.signed)
+            if atomic {
+                d.atomic_buffer_argument(&format!("b{b}"), entry.signed)
+            } else {
+                d.buffer_argument(&format!("b{b}"), read_only, entry.signed)
+            }
         })
         .collect();
     let Some(mut out) = d.function(

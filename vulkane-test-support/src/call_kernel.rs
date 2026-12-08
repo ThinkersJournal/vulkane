@@ -475,3 +475,25 @@ pub fn array_atomic_module() -> Module {
     });
     m
 }
+
+/// `b[t] = a[t] + 11`, `d[t] = b[t] + 11`: [`buffer_module`] with `bump` adding 10 to `dst[i]` atomically after storing
+/// it, so `b` and `d` are atomic through the callee alone.
+pub fn buffer_atomic_module() -> Module {
+    let mut m = buffer_module();
+    // The checker wants an atomic's buffer `ReadWrite` all the way up the calls.
+    for (f, p) in [(0, 2), (1, 0), (2, 1)] {
+        m.fns[f].params[p] = Param::buffer("rw", U32, BufferRole::ReadWrite, None);
+    }
+    m.fns[2].body.0.push(Stmt::AtomicRmw {
+        op: AtomicOp::Add,
+        place: Place::Logical {
+            buffer: 1,
+            coords: vec![E::Local(0)],
+        },
+        value: c(10),
+        old: None,
+        order: MemoryOrder::Relaxed,
+        scope: Scope::Device,
+    });
+    m
+}

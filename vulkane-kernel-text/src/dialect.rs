@@ -321,6 +321,15 @@ pub trait Dialect {
     fn array_argument(&self, _name: &str, _private: bool, _signed: bool) -> Option<String> {
         None
     }
+    /// As [`Self::buffer_argument`], for a buffer some function of the module applies an atomic to, in a dialect with
+    /// [`Self::typed_atomics`]. A dialect that passes buffers and returns `None` declines atomics in a module.
+    fn atomic_buffer_argument(&self, _name: &str, _signed: bool) -> Option<String> {
+        None
+    }
+    /// As [`Self::atomic_buffer_argument`], for a shared array.
+    fn atomic_array_argument(&self, _name: &str, _signed: bool) -> Option<String> {
+        None
+    }
     /// In a device function, write local `local` to out-parameter `o{i}`.
     fn out_store(&self, i: usize, local: u32) -> String {
         format!("o{i} = l{local};")

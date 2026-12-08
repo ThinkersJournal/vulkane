@@ -76,8 +76,9 @@
 //! ## Device calls
 //!
 //! [`lower_module`] writes each function the entry reaches as an MSL function, callees first. `I32`/`U32` only: a callee
-//! takes scalars and flat buffers, and receives the buffers it is called on and `tid`/`gid` as parameters. Atomics, views
-//! and subgroup ids in a callee are declines.
+//! takes scalars and flat buffers, and receives the buffers it is called on and `tid`/`gid` as parameters. A buffer or
+//! array that any function applies an atomic to is an `atomic_*` pointer in every signature. Views and subgroup ids in a
+//! callee are declines.
 //!
 //! ## SIMD-group functions: not lowered, on a ruling
 //!

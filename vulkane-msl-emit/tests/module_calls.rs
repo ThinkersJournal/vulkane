@@ -71,29 +71,36 @@ fn further_values_go_to_thread_references() {
 }
 
 #[test]
-fn an_atomic_in_a_module_is_declined_by_name() {
-    use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder, Param, Place, Stmt};
-    let mut m = buffer_module();
-    for (f, p) in [(0, 2), (1, 0), (2, 1)] {
-        let u32 = unpopped_vocab::ElementKind::U32;
-        m.fns[f].params[p] = Param::buffer("rw", u32, BufferRole::ReadWrite, None);
+fn an_atomic_buffer_is_an_atomic_pointer_in_every_signature() {
+    let m = vulkane_test_support::call_kernel::buffer_atomic_module();
+    let t = vulkane_msl_emit::lower_module(&m, 0)
+        .expect("lowers")
+        .source;
+    // `b1` and `b2` are atomic through `bump` alone, so `twice`, which only passes them on, takes them so too.
+    for s in [
+        "void fn2_0_1(uint3 tid, uint3 gid, device const uint* b0, device atomic_uint* b1, uint x0)",
+        "void fn1_1_0(uint3 tid, uint3 gid, device const uint* b0, device atomic_uint* b1, uint x0)",
+        "void fn2_1_2(uint3 tid, uint3 gid, device atomic_uint* b1, device atomic_uint* b2, uint x0)",
+        "device atomic_uint* b2 [[buffer(2)]]",
+        "atomic_fetch_add_explicit(&",
+        "atomic_load_explicit(&",
+        "atomic_store_explicit(&",
+    ] {
+        assert!(t.contains(s), "{s}\n{t}");
     }
-    m.fns[2].body.0.push(Stmt::AtomicRmw {
-        op: AtomicOp::Add,
-        place: Place::Logical {
-            buffer: 1,
-            coords: vec![unpopped::ir::ScalarExpr::Local(0)],
-        },
-        value: unpopped::ir::ScalarExpr::ConstInt(1, unpopped_vocab::ElementKind::U32),
-        old: None,
-        order: MemoryOrder::Relaxed,
-        scope: unpopped::exec::Scope::Device,
-    });
-    match vulkane_msl_emit::lower_module(&m, 0) {
-        Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => {
-            assert!(detail.contains("atomics in a module"), "{detail}")
-        }
-        other => panic!("{other:?}"),
+}
+
+#[test]
+fn an_atomic_array_is_a_threadgroup_atomic_pointer() {
+    let m = vulkane_test_support::call_kernel::array_atomic_module();
+    let t = vulkane_msl_emit::lower_module(&m, 0)
+        .expect("lowers")
+        .source;
+    for s in [
+        "device const uint* b0, threadgroup atomic_uint* a0, uint x0)",
+        "threadgroup atomic_uint a0[256];",
+    ] {
+        assert!(t.contains(s), "{s}\n{t}");
     }
 }
 
