@@ -1,5 +1,6 @@
 #version 450
 // SPDX-License-Identifier: MIT OR Apache-2.0
+// compile: --target-env vulkan1.0   (SPIR-V 1.0 / BufferBlock: how the shipped .spv was built; GAP-407)
 // Combine pass for flash_attn_split_f32.glsl (ROADMAP item 17, H12): merges the
 // per-split partials of one (b, h_q, q_i) row in fixed split order, so the
 // result is deterministic for a given `splits`:
@@ -21,6 +22,13 @@ layout(set = 0, binding = 2, std140) uniform Params {
     uint _pad0;
 } p;
 
+// NaN by BIT PATTERN (a NaN compare may be folded away by the compiler) and a canonical NaN, for the
+// poison flag: a NaN score (a NaN in Q, or in a K row this query attends) must make the row NaN, never
+// be swallowed by the "row max not finite" skip (ruling 2026-11-25; the flash/inference convention keeps a
+// FULLY MASKED row at zeros).
+bool is_nan_bits(float x) { return (floatBitsToUint(x) & 0x7fffffffu) > 0x7f800000u; }
+float nan_f() { return uintBitsToFloat(0x7fc00000u); }
+
 void main() {
     uint row = gl_WorkGroupID.z;
     if (row >= p.rows) return;
@@ -28,6 +36,15 @@ void main() {
     uint stride = p.D + 2u;
     uint base = row * p.splits * stride;
 
+    // A poisoned split (a NaN score in its chunk) wrote NaN as its max: the row is NaN.
+    bool poisoned = false;
+    for (uint s = 0u; s < p.splits; ++s) {
+        if (is_nan_bits(P[base + s * stride + p.D])) poisoned = true;
+    }
+    if (poisoned) {
+        for (uint dx = tid; dx < p.D; dx += 256u) O[row * p.D + dx] = nan_f();
+        return;
+    }
     float M = -3.402823e+38;
     for (uint s = 0u; s < p.splits; ++s) {
         float l = P[base + s * stride + p.D + 1u];

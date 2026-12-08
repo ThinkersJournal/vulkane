@@ -27,7 +27,8 @@ Measured 2026-11-07 on `origin/main` `eb33173` plus this change:
    `ggml-impl.h` and `ggml-vulkan/vulkan-shaders/` at `9d57ce456c`, and against candle's `candle-kernels/` and
    `candle-metal-kernels/` at `549eacb011`: 0 verbatim lines in every `.glsl` file (control: 50 of 50 and 40 of 40
    when a reference is compared with itself). Limit: this finds copied lines, not translation between languages.
-   It was not re-run after the move; the files are unchanged since.
+   It was not re-run after the move, nor for the later change to the nine `flash_attn_*` forward, split and combine
+   kernels and `matvec_cols.glsl`, taken from Fuel `66e16c9af` (NaN handling: Fuel `f506ab0c8`, MIT OR Apache-2.0).
 3. Fuel's own table (`docs/provenance/FILES.tsv` at `e3ff3427`) classed every source file of the original crate
    `own` ("0 of N lines verbatim in candle").
 
