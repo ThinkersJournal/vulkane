@@ -409,6 +409,18 @@ pub(crate) fn lower(
         }
         Ok(Spelling::Spelled(d.select(&c, &a, &b, signed)))
     };
+    let fma = |a: String, b: String, c: String| {
+        if coded(&[&a, &b, &c]) {
+            return fp8_operand();
+        }
+        match d.fma(&a, &b, &c) {
+            Some(s) => Ok(Spelling::Spelled(s)),
+            None => declined(format!(
+                "Fma is not lowered in {} for this kernel",
+                d.name()
+            )),
+        }
+    };
     let constant = |v: f64| sp.constant(v);
     let const_int = |v: i128, t: ElementKind| match i64::try_from(v) {
         Ok(v) => sp.const_int(v, t),
@@ -476,7 +488,7 @@ pub(crate) fn lower(
     // Only a 64-bit kernel has a `Cast` seam: its execution ids and narrower operands are reached
     // through one. A 32-bit kernel keeps the walker's typed decline.
     let lowering = if d.wide() || sc.float || sc.narrow {
-        let builder = builder.cast(&cast).type_name(&type_name);
+        let builder = builder.cast(&cast).type_name(&type_name).fma(&fma);
         if sc.viewed || sc.index64 {
             builder.int_op(&int_op).build()
         } else {

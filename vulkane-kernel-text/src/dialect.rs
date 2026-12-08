@@ -198,6 +198,12 @@ pub trait Dialect {
         false
     }
 
+    /// Scalar `a * b + c` with one rounding in the compute dtype, or `None` (the default): the walker then declines
+    /// `Fma` by name. A packed `Fma` arrives through [`Self::vector`].
+    fn fma(&self, _a: &str, _b: &str, _c: &str) -> Option<String> {
+        None
+    }
+
     /// Whether an `F32` kernel may hold `Fp8E4M3FN` and `Fp8E5M2` buffers and locals, converted by
     /// [`Dialect::fp8_convert`].
     fn fp8(&self) -> bool {

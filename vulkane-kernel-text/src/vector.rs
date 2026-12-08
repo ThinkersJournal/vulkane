@@ -14,8 +14,8 @@ pub(crate) fn native(d: &dyn Dialect, kernel: &KernelFn) -> bool {
 
 /// An `I32`/`U32`/`F16`/`F32`/`F64` kernel whose every local and buffer has the compute dtype, whose packed locals have
 /// 2 or 4 lanes, and whose packed values are built and used only by `Pack`, `Add`, `Sub`, `Mul`, `Min`,
-/// `Max` (a float `Min`/`Max` is a lane-wise NaN-propagating composition), `Fma` (spelled by SPIR-V only; a dialect
-/// without it declines by name) and `Extract`: an emitter with
+/// `Max` (a float `Min`/`Max` is a lane-wise NaN-propagating composition), `Fma` (spelled by SPIR-V and GLSL; a
+/// dialect without it declines by name) and `Extract`: an emitter with
 /// native vector types can lower it without [`crate::scalarize`].
 #[must_use]
 pub fn native_vector_kernel(kernel: &KernelFn) -> bool {
