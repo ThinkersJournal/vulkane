@@ -559,6 +559,7 @@ fn integer_packed_values_are_native_vectors_that_naga_accepts() {
             let k = lower(&vector_kernel::int_vector_kernel(elem, lanes, 0));
             let decl = format!("var l2: vec{lanes}<{ty}>");
             assert_eq!(k.source.contains(&decl), lanes != 3, "{}", k.source);
+            assert!(k.source.contains("max(min("), "{}", k.source);
             words(&k);
         }
     }
@@ -574,7 +575,7 @@ fn every_lane_of_an_integer_vector_matches_on_a_device() {
         for lanes in [2u8, 3, 4] {
             for store in 0..lanes {
                 let k = lower(&vector_kernel::int_vector_kernel(elem, lanes, store));
-                let (a, b, want) = vector_kernel::int_data(lanes, store);
+                let (a, b, want) = vector_kernel::int_data(elem, lanes, store);
                 let got = gpu.run(&k.name, &words(&k), &[&a, &b]);
                 assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
             }

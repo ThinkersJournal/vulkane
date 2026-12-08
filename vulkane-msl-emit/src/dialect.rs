@@ -528,6 +528,8 @@ impl Dialect for IntKernel {
             return Some(format!("({a} {sym} {b})"));
         }
         let sym = match op {
+            BinaryOp::Min if !self.wide => return Some(format!("min({a}, {b})")),
+            BinaryOp::Max if !self.wide => return Some(format!("max({a}, {b})")),
             BinaryOp::Shl => "<<",
             BinaryOp::Shr => ">>",
             _ => return None,
@@ -578,6 +580,8 @@ impl Dialect for IntKernel {
             (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
             (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
             (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Min, [a, b]) => format!("min({a}, {b})"),
+            (VectorOp::Max, [a, b]) => format!("max({a}, {b})"),
             _ => return None,
         })
     }

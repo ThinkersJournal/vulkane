@@ -159,6 +159,7 @@ fn integer_packed_values_stay_native_vectors() {
             let decl = format!("{ty}{lanes} l2 = {ty}{lanes}(0);");
             assert!(g.source.contains(&decl), "{}", g.source);
             assert!(!g.source.contains("l3"), "{}", g.source);
+            assert!(g.source.contains("max(min("), "{}", g.source);
         }
     }
 }
@@ -187,7 +188,7 @@ fn every_lane_of_an_integer_vector_matches_on_a_device_through_glsl() {
                         g.source
                     );
                 }
-                let (a, b, want) = int_data(lanes, store);
+                let (a, b, want) = int_data(elem, lanes, store);
                 let got = gpu.run("main", &words, &[&a, &b]);
                 assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
             }

@@ -311,6 +311,8 @@ impl Dialect for WgslKernel {
             return Some(format!("({a} {sym} {b})"));
         }
         let sym = match op {
+            BinaryOp::Min => return Some(format!("min({a}, {b})")),
+            BinaryOp::Max => return Some(format!("max({a}, {b})")),
             BinaryOp::Shl => "<<",
             BinaryOp::Shr => ">>",
             _ => return None,
@@ -335,6 +337,8 @@ impl Dialect for WgslKernel {
             (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
             (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
             (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Min, [a, b]) => format!("min({a}, {b})"),
+            (VectorOp::Max, [a, b]) => format!("max({a}, {b})"),
             _ => return None,
         })
     }

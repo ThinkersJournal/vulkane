@@ -129,7 +129,8 @@ pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
 }
 
 /// The integer kernel for `elem` (`I32` or `U32`) and `lanes` (2, 3 or 4), storing lane `store`:
-/// `v = Pack(x, y, ..)`, `v = v * v + v - Pack(y, x, ..)`, the same reorder, `out[t] = v[store]`.
+/// `v = Pack(x, y, ..)`, `v = Max(Min(v * v + v - o, v), o)` with `o = Pack(y, x, ..)`, the same
+/// reorder, `out[t] = v[store]`.
 pub fn int_vector_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
     let mut k = vector_kernel(lanes, store);
     let v = || Box::new(E::Local(2));
@@ -142,8 +143,16 @@ pub fn int_vector_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
     }
     k.body.0[3] = Stmt::Assign {
         local: 2,
-        value: E::Sub(
-            Box::new(E::Add(Box::new(E::Mul(v(), v())), v())),
+        value: E::Binary(
+            BinaryOp::Max,
+            Box::new(E::Binary(
+                BinaryOp::Min,
+                Box::new(E::Sub(
+                    Box::new(E::Add(Box::new(E::Mul(v(), v())), v())),
+                    Box::new(E::Pack(other.clone())),
+                )),
+                v(),
+            )),
             Box::new(E::Pack(other)),
         ),
     };
@@ -165,14 +174,23 @@ pub fn int_vector_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
 }
 
 /// `(a words, b words, expected words)` of [`int_vector_kernel`], wrapping at 32 bits.
-pub fn int_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+pub fn int_data(elem: ElementKind, lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    // Flipping the sign bit turns an unsigned comparison into the signed one.
+    let bias = if elem == ElementKind::I32 {
+        0x8000_0000u32
+    } else {
+        0
+    };
+    let min = |p: u32, q: u32| if (p ^ bias) <= (q ^ bias) { p } else { q };
+    let max = |p: u32, q: u32| if (p ^ bias) >= (q ^ bias) { p } else { q };
     let (mut a, mut b, mut want) = (vec![], vec![], vec![]);
     for t in 0..THREADS as u32 {
         let (x, y) = (t.wrapping_mul(0x9e37_79b9), 0x8000_0001u32.wrapping_sub(t));
         let w: Vec<u32> = (0..lanes)
             .map(|i| {
                 let (v, o) = if i % 2 == 0 { (x, y) } else { (y, x) };
-                v.wrapping_mul(v).wrapping_add(v).wrapping_sub(o)
+                let r = v.wrapping_mul(v).wrapping_add(v).wrapping_sub(o);
+                max(min(r, v), o)
             })
             .collect();
         a.push(x);

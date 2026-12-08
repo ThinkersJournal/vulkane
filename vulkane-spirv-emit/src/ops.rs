@@ -39,6 +39,10 @@ pub(crate) enum GLOp {
     Log2 = 30,
     Sqrt = 31,
     InverseSqrt = 32,
+    UMin = 38,
+    SMin = 39,
+    UMax = 41,
+    SMax = 42,
     NMin = 79,
     NMax = 80,
 }
@@ -454,6 +458,16 @@ impl Em {
         lo(r)
     }
 
+    /// The GLSL.std.450 integer min or max of the dtype's signedness.
+    fn int_minmax(&self, max: bool) -> GLOp {
+        match (max, self.fam.is_signed()) {
+            (false, false) => GLOp::UMin,
+            (false, true) => GLOp::SMin,
+            (true, false) => GLOp::UMax,
+            (true, true) => GLOp::SMax,
+        }
+    }
+
     fn int_value(&mut self, op: BinaryOp, a: Word, b: Word) -> Result<Option<Word>, LowerError> {
         let t = self.t;
         let r = match op {
@@ -462,6 +476,10 @@ impl Em {
             BinaryOp::BitXor => lo(self.b.bitwise_xor(t, None, a, b)),
             BinaryOp::Shl => self.shift_left(a, b),
             BinaryOp::Shr => self.shift_right(a, b),
+            BinaryOp::Min | BinaryOp::Max if self.fam.bits() == 32 => {
+                let g = self.int_minmax(op == BinaryOp::Max);
+                self.gl(g, &[a, b])
+            }
             _ => return self.int_compare(op, a, b),
         };
         r.map(Some)
@@ -805,7 +823,7 @@ impl Em {
 }
 
 impl Em {
-    /// `Pack`, `Extract`, `Add`, `Sub` or `Mul` on an `OpTypeVector` of `lanes` compute-dtype lanes.
+    /// `Pack`, `Extract`, `Add`, `Sub`, `Mul`, `Min` or `Max` on an `OpTypeVector` of `lanes` compute-dtype lanes.
     pub(crate) fn vector(
         &mut self,
         op: VectorOp,
@@ -814,12 +832,15 @@ impl Em {
     ) -> Result<Spelling, LowerError> {
         let t = self.t;
         let v = self.b.type_vector(t, u32::from(lanes));
+        let (min, max) = (self.int_minmax(false), self.int_minmax(true));
         let id = match (op, args) {
             (VectorOp::Pack, _) => self.b.composite_construct(v, None, args.iter().copied()),
             (VectorOp::Extract(i), &[x]) => self.b.composite_extract(t, None, x, [u32::from(i)]),
             (VectorOp::Add, &[a, b]) => self.b.i_add(v, None, a, b),
             (VectorOp::Sub, &[a, b]) => self.b.i_sub(v, None, a, b),
             (VectorOp::Mul, &[a, b]) => self.b.i_mul(v, None, a, b),
+            (VectorOp::Min, &[a, b]) => Ok(self.gl_on(v, min, &[a, b])?),
+            (VectorOp::Max, &[a, b]) => Ok(self.gl_on(v, max, &[a, b])?),
             _ => {
                 return Ok(Spelling::Declined(Decline::UnsupportedOp {
                     op: DeclinedOp::Kernel,

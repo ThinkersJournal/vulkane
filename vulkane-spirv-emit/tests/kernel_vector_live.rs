@@ -78,7 +78,12 @@ fn integer_packed_values_stay_native_vectors() {
                 .lower_kernel(&int_vector_kernel(elem, lanes, 0))
                 .expect("lowers");
             let text = &g.source;
-            for op in ["OpCompositeConstruct", "OpCompositeExtract", "OpIMul"] {
+            for op in [
+                "OpCompositeConstruct",
+                "OpCompositeExtract",
+                "OpIMul",
+                "OpExtInst",
+            ] {
                 assert!(
                     text.contains(op),
                     "{elem:?} {lanes} {op}:
@@ -110,7 +115,7 @@ fn every_lane_of_an_integer_vector_matches_on_a_device() {
                         g.source
                     );
                 }
-                let (a, b, want) = int_data(lanes, store);
+                let (a, b, want) = int_data(elem, lanes, store);
                 let got = gpu.run(&g.name, g.words().expect("words"), &[&a, &b]);
                 assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
             }

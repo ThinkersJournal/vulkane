@@ -400,7 +400,7 @@ fn int_vector_cases(v: &mut Vec<Case>) {
             for store in 0..lanes {
                 let mut k = vector_kernel::int_vector_kernel(elem, lanes, store);
                 k.name = "vector_case".into();
-                let (a, b, want) = vector_kernel::int_data(lanes, store);
+                let (a, b, want) = vector_kernel::int_data(elem, lanes, store);
                 v.push(Case {
                     name: format!("int_vector_{tag}_{lanes}_lane{store}"),
                     kernel: k,

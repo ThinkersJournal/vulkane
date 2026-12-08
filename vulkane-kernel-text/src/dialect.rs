@@ -378,7 +378,7 @@ pub trait Dialect {
     fn native_vectors(&self) -> bool {
         false
     }
-    /// `Pack`, `Extract`, `Add`, `Sub` or `Mul` on a vector of `lanes` lanes of the compute dtype, or
+    /// `Pack`, `Extract`, `Add`, `Sub`, `Mul`, `Min` or `Max` on a vector of `lanes` lanes of the compute dtype, or
     /// `None` when not spelled.
     fn vector(&self, _op: VectorOp, _lanes: u8, _args: &[String], _signed: bool) -> Option<String> {
         None

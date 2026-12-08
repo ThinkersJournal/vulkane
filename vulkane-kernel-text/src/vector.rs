@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Which kernels keep their packed values as native vectors; every other one is scalarized.
 
-use unpopped::ir::ScalarExpr as E;
+use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{Block, KernelFn, ParamKind, Place, Stmt};
 use unpopped::types::map_children;
 use unpopped_vocab::ElementKind;
@@ -13,8 +13,8 @@ pub(crate) fn native(d: &dyn Dialect, kernel: &KernelFn) -> bool {
 }
 
 /// An `I32`/`U32` kernel whose every local and buffer has the compute dtype, whose packed locals have
-/// 2 or 4 lanes, and whose packed values are built and used only by `Pack`, `Add`, `Sub`, `Mul` and
-/// `Extract`: an emitter with native vector types can lower it without [`crate::scalarize`].
+/// 2 or 4 lanes, and whose packed values are built and used only by `Pack`, `Add`, `Sub`, `Mul`, `Min`,
+/// `Max` and `Extract`: an emitter with native vector types can lower it without [`crate::scalarize`].
 #[must_use]
 pub fn native_vector_kernel(kernel: &KernelFn) -> bool {
     matches!(kernel.compute, ElementKind::I32 | ElementKind::U32)
@@ -41,7 +41,10 @@ fn packed(kernel: &KernelFn, e: &E) -> bool {
     match e {
         E::Local(v) => is_packed(kernel, *v),
         E::Pack(xs) => xs.iter().all(|x| scalar(kernel, x)),
-        E::Add(a, b) | E::Sub(a, b) | E::Mul(a, b) => packed(kernel, a) && packed(kernel, b),
+        E::Add(a, b)
+        | E::Sub(a, b)
+        | E::Mul(a, b)
+        | E::Binary(BinaryOp::Min | BinaryOp::Max, a, b) => packed(kernel, a) && packed(kernel, b),
         _ => false,
     }
 }
