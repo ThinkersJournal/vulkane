@@ -43,7 +43,7 @@ pub use decline::{
     declined_by_name, declined_by_name_with,
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
-pub use module::lower_module;
+pub use module::{Bind, bind_of, bound, callee_refusal, lower_module, name_of, reached};
 pub use scalarize::scalarize;
 pub use views::view_interface;
 

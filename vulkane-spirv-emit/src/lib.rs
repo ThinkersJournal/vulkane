@@ -260,6 +260,23 @@ impl Backend for SpirV {
     }
 }
 
+/// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32` without views; callees take
+/// scalars and flat buffers, have no allocation and at most one result. The entry point is named after the entry
+/// function, as in [`Backend::lower_kernel`].
+///
+/// # Errors
+///
+/// [`LowerError::UnsupportedKernel`] naming what is not lowered.
+pub fn lower_module(
+    m: &unpopped::kernel::Module,
+    entry: u32,
+) -> Result<GeneratedKernel, LowerError> {
+    if let Some(f) = m.fns.iter().find(|f| patent_decline::is_declined(f)) {
+        return Err(patent_decline::refuse_kernel("spirv", f));
+    }
+    kernel::lower_module(m, entry)
+}
+
 /// Does the body read a runtime scalar `Param`? (v1 is parameterless.)
 fn reads_param(body: &ScalarExpr) -> bool {
     let dag = ExprDag::from_expr(body);

@@ -14,6 +14,11 @@ pub(super) fn check_scope(kernel: &KernelFn) -> Result<(Family, [u32; 3], [u32; 
     check_kernel(kernel).map_err(|e| LowerError::UnsupportedKernel {
         detail: format!("check_kernel refused kernel `{}`: {e:?}", kernel.name),
     })?;
+    checked_scope(kernel)
+}
+
+/// [`check_scope`] for a kernel the IR checker has already accepted (a module's entry, by `check_module`).
+pub(super) fn checked_scope(kernel: &KernelFn) -> Result<(Family, [u32; 3], [u32; 3]), LowerError> {
     let fam = match Family::of(kernel.compute) {
         Some(f) if !f.is_narrow() => f,
         _ => {

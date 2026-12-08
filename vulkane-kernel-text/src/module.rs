@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
-use unpopped::kernel::{Block, CallArg, Module, ParamKind, Stmt, check_module};
+use unpopped::kernel::{Block, CallArg, KernelFn, Module, Param, ParamKind, Stmt, check_module};
 use unpopped_vocab::ElementKind;
 
 use crate::dialect::Dialect;
@@ -46,8 +46,7 @@ pub fn lower_module(
             "device calls are lowered in I32 and U32 kernels without views only",
         ));
     }
-    let mut order = Vec::new();
-    instances(m, entry as usize, &[], &mut BTreeSet::new(), &mut order);
+    let order = reached(m, entry);
     let mut functions = String::new();
     for (i, bind) in &order {
         functions.push_str(&function(dialect, m, (*i, bind), kernel.compute, &sc)?);
@@ -70,15 +69,22 @@ pub fn lower_module(
 
 /// For each parameter of a function, the entry buffer bound to it (`None` for a scalar). The entry's own is empty:
 /// each of its buffers is itself.
-pub(crate) type Bind = Vec<Option<u32>>;
+pub type Bind = Vec<Option<u32>>;
+
+/// The functions `entry` reaches, each with its binding, callees before callers. `m` must pass `check_module`.
+pub fn reached(m: &Module, entry: u32) -> Vec<(usize, Bind)> {
+    let mut out = Vec::new();
+    instances(m, entry as usize, &[], &mut BTreeSet::new(), &mut out);
+    out
+}
 
 /// The entry buffer that buffer `b` of a function bound by `bind` is.
-pub(crate) fn bound(bind: &[Option<u32>], b: u32) -> u32 {
+pub fn bound(bind: &[Option<u32>], b: u32) -> u32 {
     bind.get(b as usize).copied().flatten().unwrap_or(b)
 }
 
 /// What a call with `args`, made in a function bound by `bind`, binds in its callee.
-pub(crate) fn bind_of(bind: &[Option<u32>], args: &[CallArg]) -> Bind {
+pub fn bind_of(bind: &[Option<u32>], args: &[CallArg]) -> Bind {
     args.iter()
         .map(|a| match a {
             CallArg::Buffer(b) => Some(bound(bind, *b)),
@@ -88,10 +94,37 @@ pub(crate) fn bind_of(bind: &[Option<u32>], args: &[CallArg]) -> Bind {
 }
 
 /// The name of function `i` on the buffers of `bind`.
-pub(crate) fn name_of(i: usize, bind: &[Option<u32>]) -> String {
+pub fn name_of(i: usize, bind: &[Option<u32>]) -> String {
     bind.iter()
         .flatten()
         .fold(format!("fn{i}"), |s, b| format!("{s}_{b}"))
+}
+
+/// Why `f` cannot be a callee in a module computing at `compute`, if it cannot: the v1 limits every emitter shares.
+pub fn callee_refusal(f: &KernelFn, compute: ElementKind) -> Option<&'static str> {
+    if f.compute != compute || f.locals.iter().any(|l| l.lanes != 1 || l.elem != compute) {
+        return Some("a callee must have the entry's compute dtype in every local");
+    }
+    if !f.allocs.is_empty() {
+        return Some("an allocation in a callee is not lowered yet");
+    }
+    if !f.results.is_empty() {
+        return Some("a callee with several results is not lowered yet");
+    }
+    if scope::uses_subgroup(&f.body) {
+        return Some("a subgroup id in a callee is not lowered yet");
+    }
+    let flat = |p: &Param| match p.kind {
+        ParamKind::Scalar { .. } => true,
+        ParamKind::Buffer { elem, rank, .. } => elem == compute && rank.is_none_or(|r| r == 1),
+        _ => false,
+    };
+    if !f.params.iter().all(flat) {
+        return Some(
+            "a callee parameter that is not a scalar or a flat buffer of the compute dtype is not lowered yet",
+        );
+    }
+    None
 }
 
 /// Function `i` of `m` on the buffers of `bind` as a shader function.
@@ -104,33 +137,17 @@ fn function(
 ) -> Result<String, LowerError> {
     let f = &m.fns[i];
     let no = |what: &str| refuse(d.name(), f, what);
-    if f.compute != compute || f.locals.iter().any(|l| l.lanes != 1 || l.elem != compute) {
-        return Err(no(
-            "a callee must have the entry's compute dtype in every local",
-        ));
+    if let Some(why) = callee_refusal(f, compute) {
+        return Err(no(why));
     }
-    if !f.allocs.is_empty() {
-        return Err(no("an allocation in a callee is not lowered yet"));
-    }
-    if !f.results.is_empty() {
-        return Err(no("a callee with several results is not lowered yet"));
-    }
-    if scope::uses_subgroup(&f.body) {
-        return Err(no("a subgroup id in a callee is not lowered yet"));
-    }
-    let mut params = Vec::new();
-    for p in &f.params {
-        match p.kind {
-            ParamKind::Scalar { local, .. } => params.push(local),
-            ParamKind::Buffer { elem, rank, .. }
-                if elem == compute && rank.is_none_or(|r| r == 1) => {}
-            _ => {
-                return Err(no(
-                    "a callee parameter that is not a scalar or a flat buffer of the compute dtype is not lowered yet",
-                ));
-            }
-        }
-    }
+    let params: Vec<u32> = f
+        .params
+        .iter()
+        .filter_map(|p| match p.kind {
+            ParamKind::Scalar { local, .. } => Some(local),
+            _ => None,
+        })
+        .collect();
     let sc = Scope {
         signed: entry.signed,
         narrow: false,

@@ -124,7 +124,7 @@ impl Kc<'_> {
                 ..
             } => self.lower_for(*local, [start, end, step], body),
             Stmt::Break | Stmt::Continue => self.jump(matches!(s, Stmt::Break)),
-            _ => lo(self.em.borrow_mut().b.ret()),
+            _ => self.leave(),
         }
     }
 
