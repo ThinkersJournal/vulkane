@@ -168,14 +168,12 @@ fn retarget(block: &mut Block, bind: &[Option<Target>]) {
             | Stmt::MaskedStore { place, .. }
             | Stmt::AtomicRmw { place, .. }
             | Stmt::AtomicCas { place, .. } => {
-                if let Place::Logical { buffer, coords } = place
-                    && let Target::Alloc(alloc) = bound(bind, *buffer)
-                    && let [index] = coords.as_slice()
-                {
-                    *place = Place::Alloc {
-                        alloc,
-                        index: index.clone(),
-                    };
+                let Place::Logical { buffer, coords } = place else {
+                    continue;
+                };
+                if let (Target::Alloc(alloc), [index]) = (bound(bind, *buffer), coords.as_slice()) {
+                    let index = index.clone();
+                    *place = Place::Alloc { alloc, index };
                 }
             }
             Stmt::If { then, els, .. } => {
