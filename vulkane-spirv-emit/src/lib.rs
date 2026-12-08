@@ -219,7 +219,7 @@ impl Backend for SpirV {
         if patent_decline::is_declined(kernel) {
             return Err(patent_decline::refuse_kernel(self.name(), kernel));
         }
-        // Integer packed values stay `OpTypeVector` values where every use is spelled; any other
+        // Integer and `F32` packed values stay `OpTypeVector` values where every use is spelled; any other
         // kernel's become scalars first.
         let scalarized = if vulkane_kernel_text::native_vector_kernel(kernel) {
             None
