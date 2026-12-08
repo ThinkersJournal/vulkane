@@ -19,7 +19,9 @@ use std::fmt::Write;
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{BinaryOp, RoundMode};
-use unpopped::kernel::{AtomicOp, BufferRole, KernelFn, MemoryOrder, ParamKind};
+use unpopped::kernel::{
+    AtomicOp, Block, BufferRole, KernelFn, MemoryOrder, ParamKind, Place, Stmt,
+};
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, operator};
 
@@ -44,6 +46,25 @@ pub(crate) fn has_index64(kernel: &KernelFn) -> bool {
             .locals
             .iter()
             .any(|l| matches!(l.elem, ElementKind::I64 | ElementKind::U64))
+}
+
+/// Whether a `Load` or `Store` of `kernel`, at any depth, is byte-addressed (ROADMAP row 8h).
+pub(crate) fn has_raw_place(kernel: &KernelFn) -> bool {
+    fn raw(place: &Place) -> bool {
+        matches!(place, Place::Raw { .. } | Place::AllocRaw { .. })
+    }
+    fn any(block: &Block) -> bool {
+        block.0.iter().any(|s| match s {
+            Stmt::Load { place, .. }
+            | Stmt::Store { place, .. }
+            | Stmt::MaskedLoad { place, .. }
+            | Stmt::MaskedStore { place, .. } => raw(place),
+            Stmt::If { then, els, .. } => any(then) || any(els),
+            Stmt::For { body, .. } | Stmt::While { body, .. } => any(body),
+            _ => false,
+        })
+    }
+    any(&kernel.body)
 }
 
 /// The 8- and 16-bit integer element types the kernel's buffers and locals hold.
@@ -327,6 +348,10 @@ impl Dialect for HlslKernel {
             (true, _) => v.to_string(),
             (false, _) => format!("{v}u"),
         }
+    }
+
+    fn raw_index(&self, byte_offset: &str) -> Option<String> {
+        Some(format!("(({byte_offset}) >> 2)"))
     }
 
     fn index(&self, name: &str, idx: &str, _is_buffer: bool) -> String {

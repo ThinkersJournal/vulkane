@@ -260,7 +260,7 @@ impl W<'_> {
             _ => return self.element(place),
         };
         let offset = self.expr(offset)?;
-        let four_bytes = matches!(elem, ElementKind::I32 | ElementKind::U32 | ElementKind::F32);
+        let four_bytes = matches!(elem, ElementKind::I32 | ElementKind::U32);
         let index = self
             .d
             .raw_index(&offset)

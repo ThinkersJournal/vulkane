@@ -12,11 +12,11 @@ use unpopped::exec::MemorySpace;
 use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
-use vulkane_test_support::paged_kernel;
 use vulkane_test_support::{
     atomic_kernel, float_kernel, flow_kernel, grid_kernel, masked_kernel, narrow_kernel,
     private_kernel, reverse_kernel, subgroup_kernel, vector_kernel,
 };
+use vulkane_test_support::{paged_kernel, raw_kernel};
 
 fn float_k(ty: ElementKind, case: float_kernel::Case) -> KernelFn {
     let mut k = float_kernel::float_kernel(ty, case);
@@ -43,6 +43,7 @@ fn kernels() -> Vec<(String, KernelFn)> {
         ("subgroup".into(), subgroup_kernel::subgroup_kernel(1, 128)),
         ("masked".into(), masked_kernel::masked_kernel()),
         ("paged".into(), paged_kernel::paged_kernel()),
+        ("raw_places".into(), raw_kernel::raw_kernel()),
         (
             "wide_conditions".into(),
             paged_kernel::wide_conditions_kernel(),

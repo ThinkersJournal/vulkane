@@ -305,6 +305,10 @@ impl Dialect for IntKernel {
         })
     }
 
+    fn raw_index(&self, byte_offset: &str) -> Option<String> {
+        Some(format!("(({byte_offset}) >> 2)"))
+    }
+
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
         self.params.as_ref().map(|_| view_offset(buffer, coords))
     }
