@@ -48,7 +48,7 @@ use unpopped::plan::{KernelPlan, Schedule};
 use unpopped_vocab::{ElementKind, TargetId};
 
 /// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32`, callees take scalars and flat
-/// buffers, no atomics.
+/// buffers; a buffer an atomic reaches anywhere in the module is atomically typed.
 ///
 /// # Errors
 ///

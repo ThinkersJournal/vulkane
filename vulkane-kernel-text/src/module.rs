@@ -41,7 +41,7 @@ pub fn lower_module(
         detail: format!("check_module refused the module: {e:?}"),
     })?;
     let kernel = &m.fns[entry as usize];
-    let sc = scope::checked(dialect, kernel)?;
+    let mut sc = scope::checked(dialect, kernel)?;
     if sc.float || sc.viewed || !matches!(kernel.compute, ElementKind::I32 | ElementKind::U32) {
         return Err(refuse(
             dialect.name(),
@@ -50,16 +50,32 @@ pub fn lower_module(
         ));
     }
     let order = reached(m, entry);
-    // A typed atomic buffer is declared from the entry's accesses alone, and a callee's accesses would not match.
-    let atomics = |i: usize| scope::uses_atomics(&m.fns[i].body);
-    if dialect.typed_atomics()
-        && (atomics(entry as usize) || order.iter().any(|(i, _)| atomics(*i)))
-    {
-        return Err(refuse(
-            dialect.name(),
-            kernel,
-            "atomics in a module with device calls are not lowered yet",
-        ));
+    if dialect.typed_atomics() {
+        // A typed atomic buffer is declared once, so an atomic anywhere in the module types it. A dialect that
+        // passes buffers to its functions would have to type the parameters too, which is not written yet.
+        let passes_buffers = dialect.buffer_argument("b0", false, sc.signed).is_some();
+        let in_callee = order
+            .iter()
+            .any(|(i, _)| scope::uses_atomics(&m.fns[*i].body));
+        if passes_buffers && (in_callee || scope::uses_atomics(&kernel.body)) {
+            return Err(refuse(
+                dialect.name(),
+                kernel,
+                "atomics in a module with device calls are not lowered yet",
+            ));
+        }
+        for (i, bind) in &order {
+            let mut places = BTreeSet::new();
+            scope::atomic_places(&m.fns[*i].body, &mut places);
+            for k in (0u32..).take(bind.len()) {
+                if places.contains(&format!("b{k}")) {
+                    sc.atomic.insert(format!("b{}", bound(bind, k)));
+                }
+            }
+        }
+        for decl in &mut sc.buffers {
+            decl.atomic = sc.atomic.contains(&decl.name);
+        }
     }
     let mut functions = String::new();
     for (i, bind) in &order {
@@ -176,7 +192,12 @@ fn function(
         shared: Vec::new(),
         subgroup: false,
         rte: std::cell::RefCell::default(),
-        atomic: BTreeSet::new(),
+        // The names here are the callee's own parameters, as its places say them.
+        atomic: (0u32..)
+            .take(bind.len())
+            .filter(|&k| entry.atomic.contains(&format!("b{}", bound(bind, k))))
+            .map(|k| format!("b{k}"))
+            .collect(),
         backend: entry.backend,
     };
     let name = name_of(i, bind);

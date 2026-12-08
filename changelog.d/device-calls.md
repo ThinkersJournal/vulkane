@@ -9,8 +9,9 @@ called with. Array and struct
 arguments, `ExternCall`, floats and the other targets are typed declines or still `UnsupportedKernel`.
 `vulkane_spirv_emit::lower_module` lowers the same set as `OpFunction`/`OpFunctionCall`; `vulkane_kernel_text` also exports the
 shared callee limits and instance naming (`reached`, `callee_refusal`, `bind_of`, `bound`, `name_of`, `Bind`).
-`vulkane_wgsl_emit::lower_module` lowers the same set, passing the entry's `lid`/`wid` to each function and declining
-atomics in a module. `Dialect` also gains defaulted `entry_marker`, `call_prefix` and `buffer_argument`.
+`vulkane_wgsl_emit::lower_module` lowers the same set, passing the entry's `lid`/`wid` to each function. An atomic in any of the functions
+types the buffer `atomic<T>` for the whole module (MSL, which passes buffers as arguments, still declines atomics in a
+module). `Dialect` also gains defaulted `entry_marker`, `call_prefix` and `buffer_argument`.
 `vulkane_msl_emit::lower_module` lowers the same set, passing each function `tid`/`gid` and the buffers it is called on, and
 declining a subgroup id in a callee. The MSL is compiled and run by the Metal CI job only.
 Verified (GLSL, SPIR-V and WGSL through naga): a two-deep call with an early `Return` in a callee, and buffers bound through two calls in swapped order,

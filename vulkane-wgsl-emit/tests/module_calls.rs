@@ -2,10 +2,9 @@
 //! ROADMAP 8g, device calls in WGSL: `vulkane_wgsl_emit::lower_module`, validated by naga, compiled to SPIR-V by
 //! naga and run on a device.
 
-use unpopped::backend::LowerError;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::ScalarExpr as E;
-use unpopped::kernel::{AtomicOp, MemoryOrder, Module, Place, Stmt};
+use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder, Module, Param, Place, Stmt};
 use unpopped_vocab::ElementKind::U32;
 use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module, tuple_want};
 use vulkane_test_support::{common, gpu};
@@ -73,25 +72,51 @@ fn buffer_arguments_match_the_host_on_a_device() {
     }
 }
 
+/// `bump` (reached under two bindings) adds 10 to `dst[i]` atomically after storing it, so `b` and `d` are atomic
+/// through the callee alone, and `twice`'s caller reads `b` back.
 #[test]
-fn an_atomic_in_a_module_is_declined_by_name() {
+fn an_atomic_in_a_callee_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
     let mut m = buffer_module();
-    m.fns[0].body.0.push(Stmt::AtomicRmw {
+    // The checker wants an atomic's buffer `ReadWrite` all the way up the calls.
+    for (f, p) in [(0, 2), (1, 0), (2, 1)] {
+        m.fns[f].params[p] = Param::buffer("rw", U32, BufferRole::ReadWrite, None);
+    }
+    m.fns[2].body.0.push(Stmt::AtomicRmw {
         op: AtomicOp::Add,
         place: Place::Logical {
             buffer: 1,
             coords: vec![E::Local(0)],
         },
-        value: E::ConstInt(1, U32),
+        value: E::ConstInt(10, U32),
         old: None,
         order: MemoryOrder::Relaxed,
         scope: Scope::Device,
     });
-    match vulkane_wgsl_emit::lower_module(&m, 0) {
-        Err(LowerError::UnsupportedKernel { detail }) => {
-            assert!(detail.contains("atomics in a module"), "{detail}")
-        }
-        other => panic!("{other:?}"),
+    let k = vulkane_wgsl_emit::lower_module(&m, 0).expect("lowers");
+    for decl in ["b1: array<atomic<u32>>", "b2: array<atomic<u32>>"] {
+        assert!(
+            k.source.contains(decl),
+            "{decl}
+{}",
+            k.source
+        );
+    }
+    let words = words(&k.source);
+    let Some(gpu) = gpu::Gpu::open("wgsl_module_atomic_calls") else {
+        return;
+    };
+    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
+    let got = gpu.run(&k.name, &words, &[&a, &[0u32; 256]]);
+    for (t, &g) in got.iter().enumerate() {
+        // b[t] = a[t] + 1 + 10, then d[t] = b[t] + 1 + 10.
+        assert_eq!(
+            g,
+            a[t] + 22,
+            "thread {t}
+{}",
+            k.source
+        );
     }
 }
 

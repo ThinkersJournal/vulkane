@@ -69,3 +69,30 @@ fn further_values_go_to_thread_references() {
         );
     }
 }
+
+#[test]
+fn an_atomic_in_a_module_is_declined_by_name() {
+    use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder, Param, Place, Stmt};
+    let mut m = buffer_module();
+    for (f, p) in [(0, 2), (1, 0), (2, 1)] {
+        let u32 = unpopped_vocab::ElementKind::U32;
+        m.fns[f].params[p] = Param::buffer("rw", u32, BufferRole::ReadWrite, None);
+    }
+    m.fns[2].body.0.push(Stmt::AtomicRmw {
+        op: AtomicOp::Add,
+        place: Place::Logical {
+            buffer: 1,
+            coords: vec![unpopped::ir::ScalarExpr::Local(0)],
+        },
+        value: unpopped::ir::ScalarExpr::ConstInt(1, unpopped_vocab::ElementKind::U32),
+        old: None,
+        order: MemoryOrder::Relaxed,
+        scope: unpopped::exec::Scope::Device,
+    });
+    match vulkane_msl_emit::lower_module(&m, 0) {
+        Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => {
+            assert!(detail.contains("atomics in a module"), "{detail}")
+        }
+        other => panic!("{other:?}"),
+    }
+}

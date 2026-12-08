@@ -316,7 +316,7 @@ pub(crate) fn place_name(place: &Place) -> Option<String> {
 }
 
 /// The names of the buffers and arrays an atomic statement (at any depth) addresses.
-fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
+pub(crate) fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
     for s in &block.0 {
         match s {
             Stmt::AtomicRmw { place, .. } | Stmt::AtomicCas { place, .. } => {
