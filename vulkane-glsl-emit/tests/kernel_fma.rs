@@ -102,6 +102,10 @@ fn fma_is_rounded_once_on_a_device_through_glsl() {
     for elem in [F16, F32, F64] {
         let (a, c, want) = case(elem);
         let (a, c) = (a.repeat(256), c.repeat(256));
+        // A width this device lacks is skipped alone: the others still run.
+        if device(elem).is_none() {
+            continue;
+        }
         for lanes in [1u8, 2, 4] {
             for store in 0..if lanes == 1 { 1 } else { lanes } {
                 let Some(gpu) = device(elem) else {
@@ -113,7 +117,7 @@ fn fma_is_rounded_once_on_a_device_through_glsl() {
                 let Some(words) = glslang_words(&k) else {
                     return;
                 };
-                let got = gpu.run(&k.name, &words, &[&a, &c]);
+                let got = gpu.run("main", &words, &[&a, &c]);
                 assert_eq!(got[..2], want, "{elem:?} lanes {lanes} lane {store}");
             }
         }
