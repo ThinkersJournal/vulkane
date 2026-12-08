@@ -154,6 +154,42 @@ pub fn arith_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     (a, b, want)
 }
 
+/// [`arith_kernel`] with `v = Min(v * v, v)` or `Max(v * v, v)`: `v * v` ties `v` at the zeros and at
+/// one, so `-0.0` shows which operand a tie takes, and the data's NaN shows propagation.
+pub fn minmax_kernel(lanes: u8, store: u8, is_max: bool) -> KernelFn {
+    let mut k = vector_kernel(lanes, store);
+    let v = || Box::new(E::Local(2));
+    let op = if is_max { BinaryOp::Max } else { BinaryOp::Min };
+    k.body.0[3] = Stmt::Assign {
+        local: 2,
+        value: E::Binary(op, Box::new(E::Mul(v(), v())), v()),
+    };
+    k
+}
+
+/// `(a words, b words, expected words)` of [`minmax_kernel`]: NaN wins, else `v * v` on a tie.
+pub fn minmax_data(lanes: u8, store: u8, is_max: bool) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let (mut a, mut b, mut want) = (vec![], vec![], vec![]);
+    let source = usize::from(order(lanes)[usize::from(store)]);
+    for t in 0..THREADS {
+        let (x, y) = PAIRS[t % PAIRS.len()];
+        let v = [x, y, x + y, x - y][source];
+        let s = v * v;
+        let first = if is_max { s >= v } else { s <= v };
+        let r = if s.is_nan() {
+            s
+        } else if v.is_nan() || !first {
+            v
+        } else {
+            s
+        };
+        a.push(x.to_bits());
+        b.push(y.to_bits());
+        want.push(r.to_bits());
+    }
+    (a, b, want)
+}
+
 /// [`same`], also accepting a signed zero where `want` is subnormal (a device that flushes).
 pub fn same_or_flushed(got: &[u32], want: &[u32]) -> Result<(), String> {
     let flushed: Vec<u32> = got

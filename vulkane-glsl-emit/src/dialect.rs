@@ -280,6 +280,11 @@ impl Text {
     }
 }
 
+/// The lane-wise NaN-propagating pick, `a` on ties: `mix` with a boolean vector selects, bit for bit.
+fn nan_pick(a: &str, b: &str, cmp: &str) -> String {
+    format!("mix(mix(mix({b}, {a}, {cmp}({a}, {b})), {b}, isnan({b})), {a}, isnan({a}))")
+}
+
 impl Dialect for Text {
     fn name(&self) -> &'static str {
         "glsl"
@@ -781,6 +786,8 @@ impl Dialect for Text {
             (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
             (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
             (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Min, [a, b]) if self.float => nan_pick(a, b, "lessThanEqual"),
+            (VectorOp::Max, [a, b]) if self.float => nan_pick(a, b, "greaterThanEqual"),
             (VectorOp::Min, [a, b]) => format!("min({a}, {b})"),
             (VectorOp::Max, [a, b]) => format!("max({a}, {b})"),
             _ => return None,

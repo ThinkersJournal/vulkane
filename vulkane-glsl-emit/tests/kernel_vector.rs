@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Packed values (`vec2`, `vec4`) in an `F32` kernel through GLSL (the kernel of `vulkane-spirv-emit`'s
 //! `vector_kernel` support): `Pack`, lane-wise `Add`/`Mul`/`Max` and `Extract`, with a lane swap that
-//! reads the lanes it overwrites. The two-lane float kernel keeps a native `vec2`; those with `Max` or three lanes are
+//! reads the lanes it overwrites. The two- and four-lane float kernels keep native vectors; the three-lane one is
 //! scalarized. One device run per lane, bit-exact against
 //! native `f32`; the fused, unswapped and swap-in-place mutants each differ from the reference.
 
@@ -15,7 +15,9 @@ use unpopped::backend::Backend;
 use unpopped::ir::{ScalarExpr as E, UnaryOp};
 use unpopped::kernel::Stmt;
 use unpopped_vocab::ElementKind::{I32, U32};
-use vector_kernel::{Variant, data, int_data, int_vector_kernel, same, vector_kernel};
+use vector_kernel::{
+    Variant, data, int_data, int_vector_kernel, minmax_data, minmax_kernel, same, vector_kernel,
+};
 use vulkane_glsl_emit::Glsl;
 
 fn run(tag: &str, lanes: u8, store: u8) -> Option<Vec<u32>> {
@@ -72,8 +74,7 @@ fn the_fused_the_unswapped_and_the_in_place_kernels_would_fail_the_check() {
     }
 }
 
-/// A two-lane float kernel (`Pack`, `Mul`, `Add`, `Extract`) keeps a `precise vec2`; the kernels with a
-/// float `Max` or three lanes are scalarized and declare no vector.
+/// Two- and four-lane float kernels keep `precise` vectors; three lanes are scalarized and declare none.
 #[test]
 fn float_packed_values_are_precise_vectors_unless_the_kernel_is_scalarized() {
     let g = Glsl.lower_kernel(&vector_kernel(2, 0)).expect("lowers");
@@ -83,16 +84,19 @@ fn float_packed_values_are_precise_vectors_unless_the_kernel_is_scalarized() {
         g.source
     );
     assert!(!g.source.contains("l3"), "{}", g.source);
-    for lanes in [3u8, 4] {
-        let g = Glsl.lower_kernel(&vector_kernel(lanes, 0)).expect("lowers");
-        assert!(!g.source.contains("vec3 l"), "{}", g.source);
-        assert!(!g.source.contains("vec4 l"), "{}", g.source);
-        assert!(
-            g.source.matches("precise float l").count() >= 7,
-            "{}",
-            g.source
-        );
-    }
+    let g = Glsl.lower_kernel(&vector_kernel(4, 0)).expect("lowers");
+    assert!(
+        g.source.contains("precise vec4 l2 = vec4(0.0);"),
+        "{}",
+        g.source
+    );
+    let g = Glsl.lower_kernel(&vector_kernel(3, 0)).expect("lowers");
+    assert!(!g.source.contains("vec3 l"), "{}", g.source);
+    assert!(
+        g.source.matches("precise float l").count() >= 7,
+        "{}",
+        g.source
+    );
 }
 
 /// A packed operand of an operator that is not lane-wise has no rewrite: a typed decline naming it.
@@ -198,4 +202,50 @@ fn every_lane_of_an_integer_vector_matches_on_a_device_through_glsl() {
             }
         }
     }
+}
+
+/// Float `Min`/`Max` stay vectors, spelled as boolean `mix`es (never `min`/`max`); every lane on a device.
+#[test]
+fn float_vector_min_and_max_propagate_nan_on_a_device_through_glsl() {
+    common::require_serialization_lock();
+    for is_max in [false, true] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let g = Glsl
+                    .lower_kernel(&minmax_kernel(lanes, store, is_max))
+                    .expect("lowers");
+                assert!(g.source.contains("mix(mix(mix("), "{}", g.source);
+                assert!(!g.source.contains("max("), "{}", g.source);
+                assert!(!g.source.contains("min("), "{}", g.source);
+                let Some(gpu) = gpu::Gpu::open("glsl_float_minmax") else {
+                    return;
+                };
+                if !gpu
+                    .float_controls()
+                    .is_some_and(|c| c.denorm_preserve_f32 && c.signed_zero_inf_nan_preserve_f32)
+                {
+                    common::skip(common::Missing::capability(
+                        "DenormPreserve + SignedZeroInfNanPreserve at 32 bits",
+                    ));
+                    return;
+                }
+                let Some(words) = glslang_words(&g) else {
+                    return;
+                };
+                if let Some((ok, err)) = validates(&words) {
+                    assert!(ok, "spirv-val: {err}\n{}", g.source);
+                }
+                let (a, b, want) = minmax_data(lanes, store, is_max);
+                let got = gpu.run("main", &words, &[&a, &b]);
+                same(&got[..want.len()], &want)
+                    .unwrap_or_else(|e| panic!("max={is_max} {lanes} {store}: {e}"));
+            }
+        }
+    }
+}
+
+/// Mutant: the reference of `Min` differs from that of `Max`, so a swapped comparison fails the run.
+#[test]
+fn a_swapped_float_vector_comparison_would_fail_the_check() {
+    assert!(same(&minmax_data(4, 0, false).2, &minmax_data(4, 0, true).2).is_err());
 }

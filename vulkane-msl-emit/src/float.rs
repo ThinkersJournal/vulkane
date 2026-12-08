@@ -114,6 +114,11 @@ fn spell_float_collective(c: &SubgroupCollective<'_>) -> Result<String, String> 
     }
 }
 
+/// The lane-wise NaN-propagating pick, `a` on ties (`select(f, t, c)` takes `t` where `c` holds).
+fn nan_pick(a: &str, b: &str, cmp: &str) -> String {
+    format!("select(select(select({b}, {a}, {a} {cmp} {b}), {b}, isnan({b})), {a}, isnan({a}))")
+}
+
 impl Dialect for MslFloat {
     fn name(&self) -> &'static str {
         "msl"
@@ -331,6 +336,8 @@ impl Dialect for MslFloat {
             (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
             (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
             (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Min, [a, b]) => nan_pick(a, b, "<="),
+            (VectorOp::Max, [a, b]) => nan_pick(a, b, ">="),
             _ => return None,
         })
     }

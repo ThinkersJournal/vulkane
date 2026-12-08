@@ -433,10 +433,32 @@ fn float_vector_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// Every lane of the native float `Min` and `Max` kernels.
+fn float_vector_minmax_cases(v: &mut Vec<Case>) {
+    for (is_max, tag) in [(false, "min"), (true, "max")] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let mut k = vector_kernel::minmax_kernel(lanes, store, is_max);
+                k.name = "vector_case".into();
+                let (a, b, want) = vector_kernel::minmax_data(lanes, store, is_max);
+                v.push(Case {
+                    name: format!("float_vector_{tag}_{lanes}_lane{store}"),
+                    kernel: k,
+                    grid: None,
+                    out_cells: want.len(),
+                    inputs: vec![a, b],
+                    check: Box::new(move |o| vector_kernel::same_or_flushed(&o.words, &want)),
+                });
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
     call_cases(&mut v);
     float_vector_cases(&mut v);
+    float_vector_minmax_cases(&mut v);
     int_vector_cases(&mut v);
     let n = 64u32;
     let input: Vec<u32> = (0..n).map(|i| i * 7 + 1).collect();

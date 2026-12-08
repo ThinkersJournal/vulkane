@@ -651,3 +651,16 @@ fn float_packed_values_are_native_vectors() {
         assert!(!src.contains("fma"), "{src}");
     }
 }
+
+#[test]
+fn float_vector_min_and_max_are_lane_wise_nan_propagating_selects() {
+    for (is_max, cmp) in [(false, "<="), (true, ">=")] {
+        let mut k = vector_kernel::minmax_kernel(4, 0, is_max);
+        k.name = "vector_case".to_string();
+        let src = text(&k);
+        assert!(src.contains("float4 l2"), "{src}");
+        assert!(src.contains("select(select(select("), "{src}");
+        assert!(src.contains(cmp) && src.contains("isnan("), "{src}");
+        assert!(!src.contains("max(") && !src.contains("min("), "{src}");
+    }
+}

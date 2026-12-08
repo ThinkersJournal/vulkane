@@ -12,7 +12,9 @@ use vulkane_test_support::vector_kernel;
 
 use unpopped::backend::Backend;
 use unpopped_vocab::ElementKind::{I32, U32};
-use vector_kernel::{Variant, data, int_data, int_vector_kernel, same, vector_kernel};
+use vector_kernel::{
+    Variant, data, int_data, int_vector_kernel, minmax_data, minmax_kernel, same, vector_kernel,
+};
 use vulkane_spirv_emit::SpirV;
 
 fn run(tag: &str, lanes: u8, store: u8) -> Option<Vec<u32>> {
@@ -146,6 +148,44 @@ fn every_lane_of_an_integer_vector_matches_on_a_device() {
                 let (a, b, want) = int_data(elem, lanes, store);
                 let got = gpu.run(&g.name, g.words().expect("words"), &[&a, &b]);
                 assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
+            }
+        }
+    }
+}
+
+/// Float `Min`/`Max` stay vectors: `OpIsNan` and `OpSelect`, never `FMin`/`FMax`; every lane on a device.
+#[test]
+fn float_vector_min_and_max_propagate_nan_on_a_device() {
+    common::require_serialization_lock();
+    for is_max in [false, true] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let g = SpirV
+                    .lower_kernel(&minmax_kernel(lanes, store, is_max))
+                    .expect("lowers");
+                assert!(g.source.contains("OpTypeVector"), "{}", g.source);
+                assert!(g.source.contains("OpIsNan"), "{}", g.source);
+                assert!(!g.source.contains("OpExtInst "), "{}", g.source);
+                let Some(gpu) = gpu::Gpu::open("spirv_float_minmax") else {
+                    return;
+                };
+                if !gpu
+                    .float_controls()
+                    .is_some_and(|c| c.denorm_preserve_f32 && c.signed_zero_inf_nan_preserve_f32)
+                {
+                    common::skip(common::Missing::capability(
+                        "DenormPreserve + SignedZeroInfNanPreserve at 32 bits",
+                    ));
+                    return;
+                }
+                let words = g.words().expect("words");
+                if let Some((ok, err)) = validates(words) {
+                    assert!(ok, "spirv-val: {err}\n{}", g.source);
+                }
+                let (a, b, want) = minmax_data(lanes, store, is_max);
+                let got = gpu.run(&g.name, words, &[&a, &b]);
+                same(&got[..want.len()], &want)
+                    .unwrap_or_else(|e| panic!("max={is_max} {lanes} {store}: {e}"));
             }
         }
     }

@@ -350,6 +350,18 @@ impl Em {
     /// decomposition, in the order the Slang speller uses.
     fn nan_minmax(&mut self, is_max: bool, a: Word, b: Word) -> Result<Word, LowerError> {
         let (t, bl) = (self.t, self.boolean);
+        self.nan_minmax_on(t, bl, is_max, a, b)
+    }
+
+    /// [`Self::nan_minmax`] over a result type `t` and its boolean type `bl` (scalar or vector).
+    fn nan_minmax_on(
+        &mut self,
+        t: Word,
+        bl: Word,
+        is_max: bool,
+        a: Word,
+        b: Word,
+    ) -> Result<Word, LowerError> {
         let na = lo(self.b.is_nan(bl, None, a))?;
         let nb = lo(self.b.is_nan(bl, None, b))?;
         let cmp = if is_max {
@@ -843,6 +855,10 @@ impl Em {
             (VectorOp::Sub, &[a, b]) => self.b.i_sub(v, None, a, b),
             (VectorOp::Mul, &[a, b]) if float => self.b.f_mul(v, None, a, b),
             (VectorOp::Mul, &[a, b]) => self.b.i_mul(v, None, a, b),
+            (VectorOp::Min | VectorOp::Max, &[a, b]) if float => {
+                let bl = self.b.type_vector(self.boolean, u32::from(lanes));
+                Ok(self.nan_minmax_on(v, bl, op == VectorOp::Max, a, b)?)
+            }
             (VectorOp::Min, &[a, b]) => Ok(self.gl_on(v, min, &[a, b])?),
             (VectorOp::Max, &[a, b]) => Ok(self.gl_on(v, max, &[a, b])?),
             _ => {
