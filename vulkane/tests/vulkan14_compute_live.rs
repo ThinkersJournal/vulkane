@@ -11,7 +11,7 @@ use vulkane::raw::bindings::*;
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandBufferRecordingSafeExt,
     ComputePipeline, DescriptorPool, DescriptorPoolSize, DescriptorSetLayout,
-    DescriptorSetLayoutBinding, DescriptorType, DeviceFeatures, DeviceMemory, DeviceSafeExt,
+    DescriptorSetLayoutBinding, DescriptorType, DeviceFeatures, DeviceMemory, DeviceSafeExt, Error,
     MemoryPropertyFlags, PipelineLayout, PipelineStage, PushConstantRange, ShaderModule,
     ShaderStageFlags,
 };
@@ -379,6 +379,56 @@ fn maintenance5_device_reports_an_image_layout_without_an_image() {
     );
     eprintln!(
         "RAN: maintenance5 image layout on {}",
+        physical.properties().device_name()
+    );
+}
+
+#[test]
+fn map_range_sees_the_bytes_at_its_offset() {
+    let Some((_instance, physical, _qf, device)) = device14(&DeviceFeatures::new(), "a 1.4 device")
+    else {
+        return;
+    };
+    let buffer = Buffer::new(
+        &device,
+        BufferCreateInfo {
+            size: BYTES,
+            usage: BufferUsage::STORAGE_BUFFER,
+        },
+    )
+    .unwrap();
+    let req = buffer.memory_requirements();
+    let memory_type = physical
+        .find_memory_type(
+            req.memory_type_bits,
+            MemoryPropertyFlags::HOST_VISIBLE | MemoryPropertyFlags::HOST_COHERENT,
+        )
+        .unwrap();
+    let mut memory = DeviceMemory::allocate(&device, req.size, memory_type).unwrap();
+    let end = memory.size();
+    for (offset, size) in [(0, 0), (end, 1), (1, end), (u64::MAX, 2)] {
+        assert!(
+            matches!(
+                memory.map_range(offset, size),
+                Err(Error::InvalidArgument(_))
+            ),
+            "{offset}+{size}"
+        );
+    }
+    {
+        let mut all = memory.map().unwrap();
+        for (i, b) in all.as_slice_mut()[..256].iter_mut().enumerate() {
+            *b = i as u8;
+        }
+    }
+    {
+        let mut part = memory.map_range(100, 8).unwrap();
+        assert_eq!(part.as_slice(), [100, 101, 102, 103, 104, 105, 106, 107]);
+        part.as_slice_mut()[0] = 200;
+    }
+    assert_eq!(memory.map().unwrap().as_slice()[99..102], [99, 200, 101]);
+    eprintln!(
+        "RAN: vkMapMemory2 on {}",
         physical.properties().device_name()
     );
 }

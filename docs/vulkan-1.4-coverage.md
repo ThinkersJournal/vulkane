@@ -13,7 +13,7 @@ All 19 are in the raw bindings and in the thin extension traits (`DeviceExt`, `C
 | `vkCmdPushDescriptorSet` | yes | `push_descriptor_set` | yes (`tier2_extensions_test.rs`) |
 | `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` | yes | no | yes (`vulkan14_compute_live.rs`) |
-| `vkMapMemory2` | **no** | no | no |
+| `vkMapMemory2` | **no** | `DeviceMemory::map_range` | yes (`vulkan14_compute_live.rs`) |
 | the other 13 | yes | no | no |
 
 The other 13: `vkUnmapMemory2`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
@@ -31,11 +31,10 @@ named in `vulkane/src`, `vulkane/tests` or `vulkane/examples`.
 
 ## Not measured
 
-The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2` and `vkGetDeviceImageSubresourceLayout` were run
+The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` and `vkMapMemory2` were run
 for this document: `vulkan14_compute_live.rs` passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU (2026-12-07).
 
 ## What is left, in order for a compute consumer
 
-1. A typed wrapper for `vkMapMemory2`.
-2. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
-3. The graphics commands (line stipple, index buffer, rendering areas and attachments).
+1. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
+2. The graphics commands (line stipple, index buffer, rendering areas and attachments).

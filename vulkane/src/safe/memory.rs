@@ -218,6 +218,43 @@ impl DeviceMemory {
             memory: self,
         })
     }
+
+    /// Map `size` bytes starting at `offset` with `vkMapMemory2` (Vulkan 1.4, or `VK_KHR_map_memory2`).
+    /// The guard's slices cover that range only, and it unmaps on drop.
+    ///
+    /// The memory must have been allocated from a `HOST_VISIBLE` memory type.
+    ///
+    /// Returns [`Error::InvalidArgument`] for an empty range or one that ends past the allocation, and
+    /// [`Error::MissingFunction`] when the device does not expose the command.
+    pub fn map_range(&mut self, offset: u64, size: u64) -> Result<MappedMemory<'_>> {
+        if size == 0 || offset.checked_add(size).is_none_or(|end| end > self.size) {
+            return Err(Error::InvalidArgument(
+                "map_range: the range is empty or ends past the allocation",
+            ));
+        }
+        let map = self
+            .device
+            .dispatch
+            .vkMapMemory2
+            .ok_or(Error::MissingFunction("vkMapMemory2"))?;
+
+        let info = VkMemoryMapInfo {
+            sType: VkStructureType::STRUCTURE_TYPE_MEMORY_MAP_INFO,
+            memory: self.handle,
+            offset,
+            size,
+            ..Default::default()
+        };
+        let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+        // Safety: handle is valid and the range was checked against the allocation.
+        check(unsafe { map(self.device.handle, &info, &mut ptr) })?;
+
+        Ok(MappedMemory {
+            ptr,
+            size,
+            memory: self,
+        })
+    }
 }
 
 impl Drop for DeviceMemory {
