@@ -35,8 +35,8 @@ fn run(tag: &str, lanes: u8, store: u8) -> Option<Vec<u32>> {
 }
 
 #[test]
-fn every_lane_of_vec2_and_vec4_matches_native_f32_on_a_device() {
-    for lanes in [2u8, 4] {
+fn every_lane_of_vec2_vec3_and_vec4_matches_native_f32_on_a_device() {
+    for lanes in [2u8, 3, 4] {
         for store in 0..lanes {
             let Some(got) = run(&format!("spirv_vec{lanes}_lane{store}"), lanes, store) else {
                 return; // skip already declared
@@ -53,6 +53,7 @@ fn every_lane_of_vec2_and_vec4_matches_native_f32_on_a_device() {
 fn the_fused_the_unswapped_and_the_in_place_kernels_would_fail_the_check() {
     for (lanes, variants) in [
         (2u8, vec![Variant::Fused, Variant::NoSwap, Variant::InPlace]),
+        (3, vec![Variant::NoSwap, Variant::InPlace]),
         (4, vec![Variant::NoSwap, Variant::InPlace]),
     ] {
         for v in variants {
@@ -92,7 +93,7 @@ fn integer_packed_values_stay_native_vectors() {
 fn every_lane_of_an_integer_vector_matches_on_a_device() {
     common::require_serialization_lock();
     for elem in [I32, U32] {
-        for lanes in [2u8, 4] {
+        for lanes in [2u8, 3, 4] {
             for store in 0..lanes {
                 let Some(gpu) = gpu::Gpu::open("spirv_int_vec") else {
                     return;

@@ -63,7 +63,7 @@ fn kernels() -> Vec<(String, KernelFn)> {
             v.push((format!("float_{tag}_{c}"), float_k(ty, case)));
         }
     }
-    for lanes in [2, 4] {
+    for lanes in [2, 3, 4] {
         let mut k = vector_kernel::vector_kernel(lanes, 0);
         k.name = "vector_case".to_string();
         v.push((format!("vector_{lanes}"), k));

@@ -327,13 +327,16 @@ fn a_bf16_kernel_is_spelled_bfloat_with_explicit_casts_and_exact_unary_ops_throu
 
 #[test]
 fn packed_vector_locals_lower_as_scalars_lane_by_lane_with_the_same_bits() {
-    // The walker scalarizes `Pack`/`Extract` before any dialect sees them, so a `vec2`/`vec4` kernel lowers through the
+    // The walker scalarizes `Pack`/`Extract` before any dialect sees them, so a `vec2`/`vec3`/`vec4` kernel lowers through the
     // scalar float arm: no `float2`/`float4` is spelled (a native vector would give the same bits).
-    for lanes in [2, 4] {
+    for lanes in [2, 3, 4] {
         let mut k = vector_kernel::vector_kernel(lanes, 0);
         k.name = "vector_case".to_string();
         let src = text(&k);
-        assert!(!src.contains("float2") && !src.contains("float4"), "{src}");
+        assert!(
+            !src.contains("float2") && !src.contains("float3") && !src.contains("float4"),
+            "{src}"
+        );
         assert!(src.contains("device const float* b0"), "{src}");
         assert!(
             src.contains("const float p"),

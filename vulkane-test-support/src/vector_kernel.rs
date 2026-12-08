@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Packed values (`vec2` / `vec4`: `LocalDecl::packed`, `Pack`, `Extract`) in an `F32` kernel, shared by
+//! Packed values (`vec2` / `vec3` / `vec4`: `LocalDecl::packed`, `Pack`, `Extract`) in an `F32` kernel, shared by
 //! the SPIR-V and GLSL tests:
 //!
 //! ```text
 //! x = a[t]; y = b[t]
-//! v = Pack(x, y)                       // lanes 2;  lanes 4: Pack(x, y, x + y, x - y)
-//! v = v * v + v                        // lanes 2;  lanes 4: Max(v * v, v), lane-wise, NaN-propagating
+//! v = Pack(x, y)                       // lanes 2;  lanes 3, 4: the first lanes of (x, y, x + y, x - y)
+//! v = v * v + v                        // lanes 2;  lanes 3, 4: Max(v * v, v), lane-wise, NaN-propagating
 //! v = Pack(v[1], v[0])                 // lanes 4: Pack(v[1], v[0], v[3], v[2]): a lane swap that reads
-//!                                      // the lanes it overwrites
+//!                                      // the lanes it overwrites; lanes 3 rotates: (v[1], v[2], v[0])
 //! out[t] = v[LANE]
 //! ```
 //!
@@ -53,18 +53,26 @@ fn lane(local: u32, k: u8) -> E {
     E::Extract(Box::new(E::Local(local)), k)
 }
 
-/// The kernel for `lanes` (2 or 4) storing lane `store` of the swapped vector.
+/// The source lane of each lane of the reordered vector.
+fn order(lanes: u8) -> Vec<u8> {
+    match lanes {
+        2 => vec![1, 0],
+        3 => vec![1, 2, 0],
+        _ => vec![1, 0, 3, 2],
+    }
+}
+
+/// The kernel for `lanes` (2, 3 or 4) storing lane `store` of the reordered vector.
 pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
     let (x, y) = (E::Local(0), E::Local(1));
     let packed = LocalDecl::packed(F32, lanes);
-    let (init, w, order): (Vec<E>, E, Vec<u8>) = if lanes == 2 {
+    let (mut init, w): (Vec<E>, E) = if lanes == 2 {
         (
             vec![x, y],
             E::Add(
                 Box::new(E::Mul(Box::new(E::Local(2)), Box::new(E::Local(2)))),
                 Box::new(E::Local(2)),
             ),
-            vec![1, 0],
         )
     } else {
         (
@@ -79,9 +87,9 @@ pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
                 Box::new(E::Mul(Box::new(E::Local(2)), Box::new(E::Local(2)))),
                 Box::new(E::Local(2)),
             ),
-            vec![1, 0, 3, 2],
         )
     };
+    init.truncate(usize::from(lanes));
     let body = vec![
         Stmt::Load {
             local: 0,
@@ -98,7 +106,7 @@ pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
         Stmt::Assign { local: 2, value: w },
         Stmt::Assign {
             local: 2,
-            value: E::Pack(order.iter().map(|&k| lane(2, k)).collect()),
+            value: E::Pack(order(lanes).into_iter().map(|k| lane(2, k)).collect()),
         },
         Stmt::Store {
             place: at(2),
@@ -120,17 +128,16 @@ pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
     k
 }
 
-/// The integer kernel for `elem` (`I32` or `U32`) and `lanes` (2 or 4), storing lane `store`:
-/// `v = Pack(x, y, ..)`, `v = v * v + v - Pack(y, x, ..)`, a lane swap, `out[t] = v[store]`.
+/// The integer kernel for `elem` (`I32` or `U32`) and `lanes` (2, 3 or 4), storing lane `store`:
+/// `v = Pack(x, y, ..)`, `v = v * v + v - Pack(y, x, ..)`, the same reorder, `out[t] = v[store]`.
 pub fn int_vector_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
     let mut k = vector_kernel(lanes, store);
     let v = || Box::new(E::Local(2));
     let other: Vec<E> = (0..lanes).map(|i| E::Local(u32::from(1 - i % 2))).collect();
-    if lanes == 4 {
-        let (x, y) = (E::Local(0), E::Local(1));
+    if lanes > 2 {
         k.body.0[2] = Stmt::Let {
             local: 2,
-            init: E::Pack(vec![x.clone(), y.clone(), x, y]),
+            init: E::Pack((0..lanes).map(|i| E::Local(u32::from(i % 2))).collect()),
         };
     }
     k.body.0[3] = Stmt::Assign {
@@ -170,7 +177,7 @@ pub fn int_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
             .collect();
         a.push(x);
         b.push(y);
-        want.push(w[usize::from(store ^ 1)]);
+        want.push(w[usize::from(order(lanes)[usize::from(store)])]);
     }
     (a, b, want)
 }
@@ -183,8 +190,7 @@ pub enum Variant {
     Fused,
     /// The vector is not swapped.
     NoSwap,
-    /// The swap is written lane by lane in place: each pair's first lane takes the second, the second
-    /// then takes the new first (both end up the old second lane).
+    /// The reorder is written lane by lane in place, so a later lane can read an already written one.
     InPlace,
 }
 
@@ -208,6 +214,7 @@ fn w_lanes(lanes: u8, x: f32, y: f32, fused: bool) -> Vec<f32> {
     } else {
         [x, y, x + y, x - y]
             .iter()
+            .take(usize::from(lanes))
             .map(|&v| max_prop(v * v, v))
             .collect()
     }
@@ -216,18 +223,13 @@ fn w_lanes(lanes: u8, x: f32, y: f32, fused: bool) -> Vec<f32> {
 /// The value the kernel stores in lane `store` for `(x, y)` under `variant`.
 pub fn host(lanes: u8, store: u8, x: f32, y: f32, variant: Variant) -> f32 {
     let w = w_lanes(lanes, x, y, variant == Variant::Fused);
-    let order: Vec<usize> = if lanes == 2 {
-        vec![1, 0]
-    } else {
-        vec![1, 0, 3, 2]
-    };
+    let order: Vec<usize> = order(lanes).into_iter().map(usize::from).collect();
     let mut v = w.clone();
     match variant {
         Variant::NoSwap => {}
         Variant::InPlace => {
-            for pair in 0..usize::from(lanes) / 2 {
-                v[2 * pair] = w[2 * pair + 1];
-                v[2 * pair + 1] = v[2 * pair];
+            for (k, &src) in order.iter().enumerate() {
+                v[k] = v[src];
             }
         }
         _ => {
