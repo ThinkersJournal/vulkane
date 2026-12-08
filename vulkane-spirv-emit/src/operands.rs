@@ -12,7 +12,7 @@ use crate::ops::Em;
 
 impl Em {
     /// The SPIR-V type of the value `id`.
-    fn type_of(&self, id: Word) -> Option<Word> {
+    pub(crate) fn type_of(&self, id: Word) -> Option<Word> {
         let m = self.b.module_ref();
         m.functions
             .iter()
