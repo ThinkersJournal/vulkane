@@ -6,11 +6,13 @@
 //! controls prints a `SKIP (unsupported)` line naming the capability.
 
 use vulkane_test_support::common;
+use vulkane_test_support::glslang::validates;
 use vulkane_test_support::gpu;
 use vulkane_test_support::vector_kernel;
 
 use unpopped::backend::Backend;
-use vector_kernel::{Variant, data, same, vector_kernel};
+use unpopped_vocab::ElementKind::{I32, U32};
+use vector_kernel::{Variant, data, int_data, int_vector_kernel, same, vector_kernel};
 use vulkane_spirv_emit::SpirV;
 
 fn run(tag: &str, lanes: u8, store: u8) -> Option<Vec<u32>> {
@@ -63,5 +65,54 @@ fn the_fused_the_unswapped_and_the_in_place_kernels_would_fail_the_check() {
         }
         let (_, _, r) = data(lanes, 0, Variant::Right);
         assert!(same(&r, &r).is_ok());
+    }
+}
+
+/// An integer kernel keeps its packed values as `OpTypeVector` values.
+#[test]
+fn integer_packed_values_stay_native_vectors() {
+    for elem in [I32, U32] {
+        for lanes in [2u8, 4] {
+            let g = SpirV
+                .lower_kernel(&int_vector_kernel(elem, lanes, 0))
+                .expect("lowers");
+            let text = &g.source;
+            for op in ["OpCompositeConstruct", "OpCompositeExtract", "OpIMul"] {
+                assert!(
+                    text.contains(op),
+                    "{elem:?} {lanes} {op}:
+{text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_lane_of_an_integer_vector_matches_on_a_device() {
+    common::require_serialization_lock();
+    for elem in [I32, U32] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let Some(gpu) = gpu::Gpu::open("spirv_int_vec") else {
+                    return;
+                };
+                let g = SpirV
+                    .lower_kernel(&int_vector_kernel(elem, lanes, store))
+                    .expect("lowers");
+                if let Some((ok, err)) = validates(g.words().expect("words")) {
+                    assert!(
+                        ok,
+                        "spirv-val rejected the module:
+{err}
+{}",
+                        g.source
+                    );
+                }
+                let (a, b, want) = int_data(lanes, store);
+                let got = gpu.run(&g.name, g.words().expect("words"), &[&a, &b]);
+                assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
+            }
+        }
     }
 }

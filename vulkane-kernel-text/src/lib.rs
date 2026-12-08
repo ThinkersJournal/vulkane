@@ -49,6 +49,7 @@ pub use module::{
     reached, value_args, value_params,
 };
 pub use scalarize::scalarize;
+pub use vector::native_vector_kernel;
 pub use views::view_interface;
 
 use unpopped::backend::{GeneratedKernel, LowerError};

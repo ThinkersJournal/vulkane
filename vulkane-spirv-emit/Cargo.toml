@@ -17,7 +17,7 @@ include      = ["src/**", "README.md", "LICENSE-*", "THIRD-PARTY-NOTICES.md"]
 rspirv         = "0.13.0"
 unpopped       = "~0.80.0"
 unpopped-vocab = "~0.80.0"
-# Packed values (vectors) are scalarized before lowering: `unpopped`'s `lower_dag` has no seam for them.
+# Packed values (vectors): which kernels keep them native, and the scalarizer for the rest.
 vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.43" }
 
 [dev-dependencies]

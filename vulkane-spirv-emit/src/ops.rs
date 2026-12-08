@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{StorageClass, Word};
-use unpopped::backend::{Decline, DeclinedOp, IntOp, LowerError, Spelling};
+use unpopped::backend::{Decline, DeclinedOp, IntOp, LowerError, Spelling, VectorOp};
 use unpopped::ir::{ArithOp, BinaryOp, UnaryOp};
 use unpopped_vocab::ElementKind;
 
@@ -801,5 +801,32 @@ impl Em {
         lo(self.b.store(dst, value, None, []))?;
         lo(self.b.ret())?;
         lo(self.b.end_function())
+    }
+}
+
+impl Em {
+    /// `Pack`, `Extract`, `Add`, `Sub` or `Mul` on an `OpTypeVector` of `lanes` compute-dtype lanes.
+    pub(crate) fn vector(
+        &mut self,
+        op: VectorOp,
+        lanes: u8,
+        args: &[Word],
+    ) -> Result<Spelling, LowerError> {
+        let t = self.t;
+        let v = self.b.type_vector(t, u32::from(lanes));
+        let id = match (op, args) {
+            (VectorOp::Pack, _) => self.b.composite_construct(v, None, args.iter().copied()),
+            (VectorOp::Extract(i), &[x]) => self.b.composite_extract(t, None, x, [u32::from(i)]),
+            (VectorOp::Add, &[a, b]) => self.b.i_add(v, None, a, b),
+            (VectorOp::Sub, &[a, b]) => self.b.i_sub(v, None, a, b),
+            (VectorOp::Mul, &[a, b]) => self.b.i_mul(v, None, a, b),
+            _ => {
+                return Ok(Spelling::Declined(Decline::UnsupportedOp {
+                    op: DeclinedOp::Kernel,
+                    why: format!("vector {op:?} is not lowered by the spirv backend"),
+                }));
+            }
+        };
+        Ok(Spelling::Spelled(lo(id)?.to_string()))
     }
 }
