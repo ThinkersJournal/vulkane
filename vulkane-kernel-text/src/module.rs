@@ -54,7 +54,7 @@ pub fn declined_extern(backend: &str, m: &Module, entry: u32) -> Option<LowerErr
         Some(refuse(
             backend,
             f,
-            &format!(
+            format!(
                 "an ExternCall of `{}` is not lowered: no equivalent of its body ({has})",
                 decl.name
             ),
