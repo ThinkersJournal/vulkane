@@ -290,6 +290,35 @@ impl Dialect for HlslKernel {
         Some(format!("(({target})({x}))"))
     }
 
+    fn function(
+        &self,
+        name: &str,
+        params: usize,
+        result: bool,
+        locals: usize,
+        signed: bool,
+        _buffers: &[String],
+    ) -> Option<String> {
+        let t = self.ty(signed);
+        // The execution ids are entry parameters, so a function takes them too.
+        let mut args = vec!["uint3 gtid".to_string(), "uint3 gid".to_string()];
+        args.extend((0..params).map(|a| format!("{t} a{a}")));
+        let ret = if result { t } else { "void" };
+        let mut s = format!("{ret} {name}({})\n{{\n", args.join(", "));
+        for i in 0..locals {
+            let _ = writeln!(s, "    {t} l{i} = {};", self.lit(0, signed));
+        }
+        Some(s)
+    }
+
+    fn entry_marker(&self) -> &'static str {
+        "[numthreads("
+    }
+
+    fn call_prefix(&self) -> &'static [&'static str] {
+        &["gtid", "gid"]
+    }
+
     fn prologue(&self, layout: &Layout) -> String {
         let t = self.ty(layout.signed);
         let [x, y, z] = layout.block;

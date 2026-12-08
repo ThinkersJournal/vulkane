@@ -39,6 +39,8 @@
 //! And a 32-bit integer kernel with `I64`/`U64` index locals (add, subtract, multiply), which the Slang emitter
 //! declines; the device needs `shaderInt64`. The index is narrowed to `int`: elements must be below `2^31`.
 //!
+//! [`lower_module`] (device calls, `I32`/`U32`) is this crate's own dialect too.
+//!
 //! The scope and the declined set are otherwise the Slang emitter's: scalar elementwise, no params, no
 //! f16/bf16, no polyfilled ops. A decline from `Slang` is returned unchanged except that its text
 //! still says `slang backend`; the variant is what callers match on.
@@ -48,6 +50,7 @@ mod patent_decline;
 
 use fishstringer_slang_emit::Slang;
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
+use unpopped::kernel::{Module, ParamKind};
 use unpopped::plan::KernelPlan;
 use unpopped_vocab::{ElementKind, TargetId};
 
@@ -179,7 +182,6 @@ fn refuse_unguarded(k: GeneratedKernel) -> Result<GeneratedKernel, LowerError> {
 /// would run with whatever the driver chooses and could not be checked against the oracle. Declined
 /// by name until `dxc` can spell it.
 fn float_kernel_refusal(kernel: &unpopped::kernel::KernelFn) -> Option<String> {
-    use unpopped::kernel::ParamKind;
     let float = |t: ElementKind| {
         matches!(
             t,
@@ -198,6 +200,44 @@ fn float_kernel_refusal(kernel: &unpopped::kernel::KernelFn) -> Option<String> {
     Some(format!(
         "a {found:?} kernel is not lowered: HLSL has no spelling for SignedZeroInfNanPreserve (dxc 1.9 accepts `precise` and `-denorm preserve` only), so NaN, infinity and signed-zero handling would be the driver's choice, not the oracle's"
     ))
+}
+
+/// Lower function `entry` of a module with device calls (ROADMAP 8g) through this crate's own dialect, not
+/// `fishstringer-slang-emit`. v1: `I32`/`U32`; a callee takes scalars and flat buffers, and the execution ids.
+///
+/// # Errors
+///
+/// [`LowerError::UnsupportedKernel`] naming what is not lowered. Every function of the module is held to the
+/// declines of [`Hlsl::lower_kernel`](Backend::lower_kernel), whether or not `entry` reaches it.
+pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerError> {
+    let refuse = |what: &str, kernel: &str| LowerError::UnsupportedKernel {
+        detail: format!("hlsl backend: {what} (kernel `{kernel}`)"),
+    };
+    for f in &m.fns {
+        if patent_decline::is_declined(f) {
+            return Err(patent_decline::refuse_kernel("hlsl", f));
+        }
+        if let Some(why) = float_kernel_refusal(f) {
+            return Err(refuse(&why, &f.name));
+        }
+        if !kernel_dialect::narrow_elems(f).is_empty() {
+            return Err(refuse(
+                "8- and 16-bit integers in a module with device calls are not lowered",
+                &f.name,
+            ));
+        }
+    }
+    if let Some(f) = m.fns.get(entry as usize)
+        && f.params
+            .iter()
+            .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
+    {
+        return Err(refuse(
+            "a scalar parameter of a module's entry is not lowered",
+            &f.name,
+        ));
+    }
+    vulkane_kernel_text::lower_module(&kernel_dialect::HlslKernel::default(), m, entry)
 }
 
 impl Backend for Hlsl {
