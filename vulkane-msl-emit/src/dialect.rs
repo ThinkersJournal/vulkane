@@ -367,7 +367,7 @@ impl Dialect for IntKernel {
         // The entry's builtins and buffers are its parameters, so a function takes them too.
         let mut args = vec!["uint3 tid".to_string(), "uint3 gid".to_string()];
         args.extend_from_slice(buffers);
-        args.extend((0..params).map(|a| format!("{t} a{a}")));
+        args.extend((0..params).map(|a| format!("{t} x{a}")));
         args.extend((1..results).map(|i| format!("thread {t}& o{i}")));
         let ret = if results > 0 { t } else { "void" };
         let mut s = format!("{ret} {name}({})\n{{\n", args.join(", "));
@@ -377,6 +377,13 @@ impl Dialect for IntKernel {
         Some(s)
     }
 
+    fn array_argument(&self, name: &str, private: bool, signed: bool) -> Option<String> {
+        let space = if private { "thread" } else { "threadgroup" };
+        Some(format!(
+            "{space} {}* {name}",
+            elem_ty(self.wide, signed, false)
+        ))
+    }
     fn buffer_argument(&self, name: &str, read_only: bool, signed: bool) -> Option<String> {
         let access = if read_only { "const " } else { "" };
         Some(format!("device {access}{}* {name}", cty(self.wide, signed)))

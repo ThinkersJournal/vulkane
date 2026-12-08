@@ -12,7 +12,8 @@ use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::kernel::{CallArg, KernelFn, Module, ParamKind, check_module};
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{
-    Bind, bind_of, bound, callee_refusal, name_of, reached, value_args, value_params,
+    Bind, Target, bind_of, bound, callee_refusal, instance, name_of, reached, value_args,
+    value_params,
 };
 
 use super::check::{checked_scope, viewed};
@@ -71,7 +72,7 @@ impl Kc<'_> {
         let Some(by_value) = value_args(self.kernel, args) else {
             return Err(refuse(
                 self.kernel,
-                "an array argument to a device call is not lowered yet",
+                "this argument to a device call is not lowered yet",
             ));
         };
         let mut values = Vec::with_capacity(by_value.len());
@@ -104,7 +105,7 @@ impl Kc<'_> {
     }
 }
 
-/// Write function `f` on the entry buffers `bind` as the `OpFunction` `id`.
+/// Write instance `f`, bound by `bind`, as the `OpFunction` `id`.
 fn function<'k>(
     kc: &mut Kc<'k>,
     entry_bufs: &[Word],
@@ -118,7 +119,11 @@ fn function<'k>(
         (0u32..)
             .zip(&f.params)
             .map(|(b, p)| match p.kind {
-                ParamKind::Buffer { .. } => from[bound(bind, b) as usize],
+                ParamKind::Buffer { .. } => match bound(bind, b) {
+                    Target::Buffer(b) => from[b as usize],
+                    // Its places were rewritten to the array.
+                    Target::Alloc(_) => 0,
+                },
                 _ => 0,
             })
             .collect()
@@ -161,7 +166,7 @@ fn function<'k>(
 
 impl<'k> Kc<'k> {
     /// Write every instance the entry reaches, after `main` (SPIR-V allows a call to a function defined later).
-    pub(super) fn functions(&mut self, m: &'k Module) -> Result<(), LowerError> {
+    pub(super) fn functions(&mut self, instances: &'k [KernelFn]) -> Result<(), LowerError> {
         let (bufs, elem) = (self.bufs.clone(), self.buf_elem.clone());
         let Some(calls) = &self.calls else {
             return Ok(());
@@ -171,8 +176,8 @@ impl<'k> Kc<'k> {
             .iter()
             .map(|key| (key.1.clone(), key.0, calls.ids[key]))
             .collect();
-        for (bind, i, id) in order {
-            function(self, &bufs, &elem, &m.fns[i], &bind, id)?;
+        for ((bind, _, id), f) in order.into_iter().zip(instances) {
+            function(self, &bufs, &elem, f, &bind, id)?;
         }
         Ok(())
     }
@@ -197,6 +202,10 @@ pub(crate) fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, Lo
             return Err(refuse(&m.fns[*i], why));
         }
     }
+    let instances: Vec<KernelFn> = order
+        .iter()
+        .map(|(i, bind)| instance(&m.fns[*i], kernel, bind))
+        .collect();
     let (mut kc, main) = begin_body(kernel, declare(kernel, fam), block, grid)?;
     let mut ids = HashMap::new();
     let mut tuples = HashMap::new();
@@ -223,5 +232,5 @@ pub(crate) fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, Lo
         counts: m.fns.iter().map(|f| f.all_results().count()).collect(),
         tuples,
     });
-    finish(kernel, kc, main, block, Some(m))
+    finish(kernel, kc, main, block, Some(&instances))
 }

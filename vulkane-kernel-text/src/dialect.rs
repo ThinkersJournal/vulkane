@@ -316,6 +316,11 @@ pub trait Dialect {
     fn buffer_argument(&self, _name: &str, _read_only: bool, _signed: bool) -> Option<String> {
         None
     }
+    /// As [`Self::buffer_argument`], for the entry's shared (or `private`) array `name`, in a dialect whose arrays
+    /// are declared in the entry. `None` (the default): arrays are globals.
+    fn array_argument(&self, _name: &str, _private: bool, _signed: bool) -> Option<String> {
+        None
+    }
     /// In a device function, write local `local` to out-parameter `o{i}`.
     fn out_store(&self, i: usize, local: u32) -> String {
         format!("o{i} = l{local};")

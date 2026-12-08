@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Modules with device calls (ROADMAP 8g), shared by the emitters' `module_calls` tests.
 
-use unpopped::exec::{ExecId, LaunchShape};
+use unpopped::exec::{AllocDecl, ExecId, Extent, LaunchShape, MemorySpace, Scope};
 use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{
-    Block, BufferRole, CallArg, GroupKind, KernelFn, LocalDecl, LocalGroup, Module, Param, Place,
-    Stmt, StructField,
+    AtomicOp, Block, BufferRole, CallArg, GroupKind, KernelFn, LocalDecl, LocalGroup, MemoryOrder,
+    Module, Param, ParamKind, Place, Stmt, StructField,
 };
 use unpopped_vocab::ElementKind::U32;
 
@@ -369,4 +369,109 @@ pub fn struct_want(t: u32) -> u32 {
     let first = t + 100_000 + 7;
     let second = 100 + 1000 * t + 3;
     first.wrapping_add(second.wrapping_mul(1_000_003))
+}
+
+/// [`buffer_module`]'s callees with rank-1 parameters, which an array argument needs, under an entry with arrays of
+/// 256 in `spaces` and `body` after `l0 = ` the thread index.
+fn over_arrays(name: &str, spaces: &[MemorySpace], body: Vec<Stmt>) -> Module {
+    let ranked = |mut f: KernelFn| {
+        for p in &mut f.params {
+            if let ParamKind::Buffer { rank, .. } = &mut p.kind {
+                *rank = Some(1);
+            }
+        }
+        f
+    };
+    let mut all = vec![Stmt::Let {
+        local: 0,
+        init: E::Exec(ExecId::ThreadIdx(0)),
+    }];
+    all.extend(body);
+    let mut entry = KernelFn::new(
+        name,
+        U32,
+        vec![
+            Param::buffer("a", U32, BufferRole::Read, None),
+            Param::buffer("b", U32, BufferRole::Write, None),
+        ],
+        vec![LocalDecl::scalar(U32); 2],
+        Block(all),
+    );
+    entry.allocs = spaces
+        .iter()
+        .map(|&s| AllocDecl::new("t", s, U32, Extent::Static(256)))
+        .collect();
+    entry.launch = Some(LaunchShape::new([256, 1, 1], [1, 1, 1]));
+    Module::new(vec![entry, ranked(twice()), ranked(bump())])
+}
+
+/// `b[t] = a[t] + 3` by way of a shared array (filled through two calls) and a private one.
+pub fn array_module() -> Module {
+    let call = |callee, args: [CallArg; 2]| {
+        let mut args = args.to_vec();
+        args.push(CallArg::Scalar(E::Local(0)));
+        Stmt::Call {
+            callee,
+            args,
+            result: None,
+        }
+    };
+    over_arrays(
+        "array_calls",
+        &[MemorySpace::Shared, MemorySpace::Private],
+        vec![
+            call(1, [CallArg::Alloc(0), CallArg::Buffer(0)]),
+            call(2, [CallArg::Alloc(0), CallArg::Alloc(1)]),
+            call(2, [CallArg::Alloc(1), CallArg::Buffer(1)]),
+        ],
+    )
+}
+
+/// `b[t] = a[t] + 11`: a callee adds 10 atomically to a shared array, which the entry then reads.
+pub fn array_atomic_module() -> Module {
+    let mut m = over_arrays(
+        "array_atomic_calls",
+        &[MemorySpace::Shared],
+        vec![
+            Stmt::Call {
+                callee: 2,
+                args: vec![
+                    CallArg::Buffer(0),
+                    CallArg::Alloc(0),
+                    CallArg::Scalar(E::Local(0)),
+                ],
+                result: None,
+            },
+            Stmt::Load {
+                local: 1,
+                place: Place::Alloc {
+                    alloc: 0,
+                    index: E::Local(0),
+                },
+            },
+            Stmt::Store {
+                place: Place::Logical {
+                    buffer: 1,
+                    coords: vec![E::Local(0)],
+                },
+                value: E::Local(1),
+            },
+        ],
+    );
+    // The checker holds `twice`, which passes its `y` on, to the same role.
+    for (f, p) in [(1, 0), (2, 1)] {
+        m.fns[f].params[p] = Param::buffer("y", U32, BufferRole::ReadWrite, Some(1));
+    }
+    m.fns[2].body.0.push(Stmt::AtomicRmw {
+        op: AtomicOp::Add,
+        place: Place::Logical {
+            buffer: 1,
+            coords: vec![E::Local(0)],
+        },
+        value: c(10),
+        old: None,
+        order: MemoryOrder::Relaxed,
+        scope: Scope::Block,
+    });
+    m
 }

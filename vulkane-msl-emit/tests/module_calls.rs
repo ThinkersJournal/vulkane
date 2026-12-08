@@ -14,8 +14,8 @@ fn a_function_takes_the_builtins_and_is_written_before_the_kernel() {
         .expect("lowers")
         .source;
     let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s}\n{t}"));
-    let inner = at("uint fn2(uint3 tid, uint3 gid, uint a0)");
-    let outer = at("uint fn1(uint3 tid, uint3 gid, uint a0, uint a1)");
+    let inner = at("uint fn2(uint3 tid, uint3 gid, uint x0)");
+    let outer = at("uint fn1(uint3 tid, uint3 gid, uint x0, uint x1)");
     assert!(inner < outer && outer < at("kernel void calls("));
     at("fn2(tid, gid, l0);");
 }
@@ -27,8 +27,8 @@ fn a_function_takes_its_buffers_with_the_entry_access() {
         .source;
     // `b0` is `Read` in the entry, so it stays `const` through every function.
     for s in [
-        "void fn2_0_1(uint3 tid, uint3 gid, device const uint* b0, device uint* b1, uint a0)",
-        "void fn1_1_0(uint3 tid, uint3 gid, device const uint* b0, device uint* b1, uint a0)",
+        "void fn2_0_1(uint3 tid, uint3 gid, device const uint* b0, device uint* b1, uint x0)",
+        "void fn1_1_0(uint3 tid, uint3 gid, device const uint* b0, device uint* b1, uint x0)",
         "fn1_1_0(tid, gid, b0, b1, l0);",
         "fn2_1_2(tid, gid, b1, b2, l0);",
     ] {
@@ -58,7 +58,7 @@ fn further_values_go_to_thread_references() {
         .expect("lowers")
         .source;
     for s in [
-        "uint fn1(uint3 tid, uint3 gid, uint a0, uint a1, thread uint& o1)",
+        "uint fn1(uint3 tid, uint3 gid, uint x0, uint x1, thread uint& o1)",
         "o1 = l3;",
         "l1 = fn1(tid, gid, l0, 100u, l2);",
     ] {
@@ -103,7 +103,7 @@ fn a_struct_argument_is_passed_as_its_fields() {
         .expect("lowers")
         .source;
     for s in [
-        "uint fn1(uint3 tid, uint3 gid, uint a0, uint a1, uint a2)",
+        "uint fn1(uint3 tid, uint3 gid, uint x0, uint x1, uint x2)",
         "l2 = fn1(tid, gid, 7u, l0, 100u);",
         "l3 = fn1(tid, gid, 3u, l1, l0);",
     ] {
@@ -112,5 +112,19 @@ fn a_struct_argument_is_passed_as_its_fields() {
             "{s}
 {t}"
         );
+    }
+}
+
+#[test]
+fn a_function_takes_the_arrays_in_their_address_spaces() {
+    let m = vulkane_test_support::call_kernel::array_module();
+    let t = vulkane_msl_emit::lower_module(&m, 0)
+        .expect("lowers")
+        .source;
+    for s in [
+        "void fn2_a0_a1(uint3 tid, uint3 gid, threadgroup uint* a0, thread uint* a1, uint x0)",
+        "fn2_a0_a1(tid, gid, a0, a1, l0);",
+    ] {
+        assert!(t.contains(s), "{s}\n{t}");
     }
 }

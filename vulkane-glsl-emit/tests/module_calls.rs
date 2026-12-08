@@ -18,17 +18,17 @@ fn callees_are_written_before_their_callers() {
             .find(s)
             .unwrap_or_else(|| panic!("{s}\n{}", k.source))
     };
-    assert!(at("uint fn2(uint a0)") < at("uint fn1(uint a0, uint a1)"));
-    assert!(at("uint fn1(uint a0, uint a1)") < at("void main()"));
+    assert!(at("uint fn2(uint x0)") < at("uint fn1(uint x0, uint x1)"));
+    assert!(at("uint fn1(uint x0, uint x1)") < at("void main()"));
 }
 
 #[test]
 fn a_callee_is_written_once_for_each_set_of_buffers() {
     let k = vulkane_glsl_emit::lower_module(&buffer_module(), 0).expect("lowers");
     for f in [
-        "void fn2_0_1(uint a0)",
-        "void fn2_1_2(uint a0)",
-        "void fn1_1_0(uint a0)",
+        "void fn2_0_1(uint x0)",
+        "void fn2_1_2(uint x0)",
+        "void fn1_1_0(uint x0)",
     ] {
         assert_eq!(k.source.matches(f).count(), 1, "{f}\n{}", k.source);
     }
@@ -150,5 +150,47 @@ fn a_struct_argument_matches_the_host_on_a_device() {
 {}",
             k.source
         );
+    }
+}
+
+#[test]
+fn array_arguments_match_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let m = vulkane_test_support::call_kernel::array_module();
+    let k = vulkane_glsl_emit::lower_module(&m, 0).expect("lowers");
+    let Some(words) = glslang::glslang_words(&k) else {
+        return;
+    };
+    if let Some((ok, err)) = glslang::validates(&words) {
+        assert!(ok, "{err}\n{}", k.source);
+    }
+    let Some(gpu) = gpu::Gpu::open("glsl_module_arrays") else {
+        return;
+    };
+    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
+    let got = gpu.run("main", &words, &[&a]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(g, a[t] + 3, "thread {t}\n{}", k.source);
+    }
+}
+
+#[test]
+fn an_atomic_on_an_array_argument_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let m = vulkane_test_support::call_kernel::array_atomic_module();
+    let k = vulkane_glsl_emit::lower_module(&m, 0).expect("lowers");
+    let Some(words) = glslang::glslang_words(&k) else {
+        return;
+    };
+    if let Some((ok, err)) = glslang::validates(&words) {
+        assert!(ok, "{err}\n{}", k.source);
+    }
+    let Some(gpu) = gpu::Gpu::open("glsl_module_array_atomic") else {
+        return;
+    };
+    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
+    let got = gpu.run("main", &words, &[&a]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(g, a[t] + 11, "thread {t}\n{}", k.source);
     }
 }

@@ -234,7 +234,7 @@ impl Dialect for WgslKernel {
         let t = ty(signed);
         // The entry's builtins are its parameters, so a function takes them too.
         let mut args = vec!["lid: vec3<u32>".to_string(), "wid: vec3<u32>".to_string()];
-        args.extend((0..params).map(|a| format!("a{a}: {t}")));
+        args.extend((0..params).map(|a| format!("x{a}: {t}")));
         args.extend((1..results).map(|i| format!("o{i}: ptr<function, {t}>")));
         let ret = if results > 0 {
             format!(" -> {t}")

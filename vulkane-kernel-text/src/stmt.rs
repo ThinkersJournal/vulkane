@@ -35,8 +35,8 @@ struct W<'a> {
     fns: Option<&'a [KernelFn]>,
     /// In a device function, the locals holding its values: the first is returned, the rest go to out-parameters.
     ret: &'a [u32],
-    /// In a device function, the entry buffer bound to each parameter (see [`module::Bind`]).
-    bind: &'a [Option<u32>],
+    /// In a device function, what is bound to each parameter (see [`module::Bind`]).
+    bind: &'a [Option<module::Target>],
 }
 
 /// Write the body of `kernel` at one level of indentation.
@@ -55,7 +55,7 @@ pub(crate) fn emit_body(
     kernel: &KernelFn,
     sc: &Scope,
     fns: Option<&[KernelFn]>,
-    (ret, bind): (&[u32], &[Option<u32>]),
+    (ret, bind): (&[u32], &[Option<module::Target>]),
     out: &mut String,
 ) -> Result<(), LowerError> {
     let mut w = W {
@@ -248,14 +248,18 @@ impl W<'_> {
             .map(|a| (*a).to_string())
             .collect();
         let bind = module::bind_of(self.bind, args);
-        for b in module::buffers_of(&bind) {
-            let name = format!("b{b}");
-            if self.d.buffer_argument(&name, false, false).is_some() {
+        for t in module::targets_of(&bind) {
+            let name = t.name();
+            let passed = match t {
+                module::Target::Buffer(_) => self.d.buffer_argument(&name, false, false),
+                module::Target::Alloc(_) => self.d.array_argument(&name, false, false),
+            };
+            if passed.is_some() {
                 text.push(name);
             }
         }
         let Some(by_value) = module::value_args(self.kernel, args) else {
-            return Err(self.no("an array argument to a device call is not lowered yet"));
+            return Err(self.no("this argument to a device call is not lowered yet"));
         };
         for e in &by_value {
             text.push(self.expr(e)?);
@@ -364,9 +368,10 @@ impl W<'_> {
             )));
         }
         let (name, idx, is_buffer) = match place {
+            // A parameter bound to an array was rewritten to it (`module::instance`).
             Place::Logical { buffer, coords } => {
-                let b = module::bound(self.bind, *buffer);
-                (format!("b{b}"), &coords[0], true)
+                let b = module::bound(self.bind, *buffer).name();
+                (b, &coords[0], true)
             }
             Place::Alloc { alloc, index } => (format!("a{alloc}"), index, false),
             _ => unreachable!("place_ok admits two forms"),

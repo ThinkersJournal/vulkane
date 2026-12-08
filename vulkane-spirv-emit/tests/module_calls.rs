@@ -122,3 +122,35 @@ fn a_struct_argument_matches_the_host_on_a_device() {
         );
     }
 }
+
+#[test]
+fn array_arguments_match_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let m = vulkane_test_support::call_kernel::array_module();
+    let k = vulkane_spirv_emit::lower_module(&m, 0).expect("lowers");
+    let words = words(&k);
+    let Some(gpu) = gpu::Gpu::open("spirv_module_arrays") else {
+        return;
+    };
+    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
+    let got = gpu.run(&k.name, &words, &[&a]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(g, a[t] + 3, "thread {t}\n{}", k.source);
+    }
+}
+
+#[test]
+fn an_atomic_on_an_array_argument_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let m = vulkane_test_support::call_kernel::array_atomic_module();
+    let k = vulkane_spirv_emit::lower_module(&m, 0).expect("lowers");
+    let words = words(&k);
+    let Some(gpu) = gpu::Gpu::open("spirv_module_array_atomic") else {
+        return;
+    };
+    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
+    let got = gpu.run(&k.name, &words, &[&a]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(g, a[t] + 11, "thread {t}\n{}", k.source);
+    }
+}

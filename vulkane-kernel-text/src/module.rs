@@ -2,19 +2,21 @@
 //! A [`Module`] with device calls (ROADMAP 8g), mirroring `unpopped-cpu-c`'s `lower_module`: each function the
 //! entry reaches is written as a shader function before the entry, callees first.
 //!
-//! v1: integer (`I32`/`U32`) modules; a callee takes scalars and flat buffers of the entry's compute dtype and has no
-//! allocation. Everything else is a typed refusal. A callee with several values (`CallTuple`) returns the first and
+//! v1: integer (`I32`/`U32`) modules; a callee takes scalars and flat buffers or arrays of the entry's compute dtype
+//! and has no allocation of its own. Everything else is a typed refusal. A callee with several values (`CallTuple`) returns the first and
 //! writes the rest to out-parameters where it returns.
 //!
 //! A shader function cannot take a storage buffer, so a callee is written once for each set of the entry's buffers
-//! it is called with (`fn1_0_1`: function 1 on buffers `b0` and `b1`).
+//! it is called with (`fn1_0_a1`: function 1 on buffer `b0` and the entry's array `a1`). In an instance, a place on a
+//! parameter bound to an array is rewritten to that array ([`instance`]).
 
 use std::collections::BTreeSet;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
+use unpopped::exec::MemorySpace;
 use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{
-    Block, BufferRole, CallArg, KernelFn, Module, Param, ParamKind, Stmt, check_module,
+    Block, BufferRole, CallArg, KernelFn, Module, Param, ParamKind, Place, Stmt, check_module,
 };
 use unpopped_vocab::ElementKind;
 
@@ -67,14 +69,26 @@ pub fn lower_module(
         }
         for (i, bind) in &order {
             let mut places = BTreeSet::new();
-            scope::atomic_places(&m.fns[*i].body, &mut places);
+            scope::atomic_places(&instance(&m.fns[*i], kernel, bind).body, &mut places);
+            for (a, decl) in (0u32..).zip(&kernel.allocs) {
+                if places.contains(&format!("a{a}")) {
+                    if decl.space == MemorySpace::Private {
+                        return Err(refuse(
+                            dialect.name(),
+                            kernel,
+                            "an atomic on a Private array is not lowered",
+                        ));
+                    }
+                    sc.atomic.insert(format!("a{a}"));
+                }
+            }
             for k in (0u32..).take(bind.len()) {
                 if places.contains(&format!("b{k}")) {
-                    sc.atomic.insert(format!("b{}", bound(bind, k)));
+                    sc.atomic.insert(bound(bind, k).name());
                 }
             }
         }
-        for decl in &mut sc.buffers {
+        for decl in sc.buffers.iter_mut().chain(&mut sc.shared) {
             decl.atomic = sc.atomic.contains(&decl.name);
         }
     }
@@ -98,9 +112,28 @@ pub fn lower_module(
     Ok(GeneratedKernel::new(kernel.name.clone(), out))
 }
 
-/// For each parameter of a function, the entry buffer bound to it (`None` for a scalar). The entry's own is empty:
-/// each of its buffers is itself.
-pub type Bind = Vec<Option<u32>>;
+/// What of the entry's a buffer parameter of a device function is bound to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Target {
+    /// Buffer parameter `b{n}` of the entry.
+    Buffer(u32),
+    /// Shared or private array `a{n}` of the entry.
+    Alloc(u32),
+}
+
+impl Target {
+    /// The name the walker gives it.
+    pub fn name(self) -> String {
+        match self {
+            Target::Buffer(b) => format!("b{b}"),
+            Target::Alloc(a) => format!("a{a}"),
+        }
+    }
+}
+
+/// For each parameter of a function, what is bound to it (`None` for a scalar). The entry's own is empty: each of its
+/// buffers is itself.
+pub type Bind = Vec<Option<Target>>;
 
 /// The functions `entry` reaches, each with its binding, callees before callers. `m` must pass `check_module`.
 pub fn reached(m: &Module, entry: u32) -> Vec<(usize, Bind)> {
@@ -109,31 +142,77 @@ pub fn reached(m: &Module, entry: u32) -> Vec<(usize, Bind)> {
     out
 }
 
-/// The entry buffer that buffer `b` of a function bound by `bind` is.
-pub fn bound(bind: &[Option<u32>], b: u32) -> u32 {
-    bind.get(b as usize).copied().flatten().unwrap_or(b)
+/// What buffer `b` of a function bound by `bind` is.
+pub fn bound(bind: &[Option<Target>], b: u32) -> Target {
+    bind.get(b as usize)
+        .copied()
+        .flatten()
+        .unwrap_or(Target::Buffer(b))
+}
+
+/// `f` as the instance bound by `bind`: it sees the arrays of `entry`, and a place on a parameter bound to one of
+/// them is that array's element.
+pub fn instance(f: &KernelFn, entry: &KernelFn, bind: &[Option<Target>]) -> KernelFn {
+    let mut out = f.clone();
+    out.allocs.clone_from(&entry.allocs);
+    retarget(&mut out.body, bind);
+    out
+}
+
+fn retarget(block: &mut Block, bind: &[Option<Target>]) {
+    for s in &mut block.0 {
+        match s {
+            Stmt::Load { place, .. }
+            | Stmt::Store { place, .. }
+            | Stmt::MaskedLoad { place, .. }
+            | Stmt::MaskedStore { place, .. }
+            | Stmt::AtomicRmw { place, .. }
+            | Stmt::AtomicCas { place, .. } => {
+                if let Place::Logical { buffer, coords } = place
+                    && let Target::Alloc(alloc) = bound(bind, *buffer)
+                    && let [index] = coords.as_slice()
+                {
+                    *place = Place::Alloc {
+                        alloc,
+                        index: index.clone(),
+                    };
+                }
+            }
+            Stmt::If { then, els, .. } => {
+                retarget(then, bind);
+                retarget(els, bind);
+            }
+            Stmt::For { body, .. } | Stmt::While { body, .. } => retarget(body, bind),
+            _ => {}
+        }
+    }
 }
 
 /// What a call with `args`, made in a function bound by `bind`, binds in its callee.
-pub fn bind_of(bind: &[Option<u32>], args: &[CallArg]) -> Bind {
+pub fn bind_of(bind: &[Option<Target>], args: &[CallArg]) -> Bind {
     args.iter()
         .map(|a| match a {
             CallArg::Buffer(b) => Some(bound(bind, *b)),
+            // Only the entry has arrays.
+            CallArg::Alloc(a) => Some(Target::Alloc(*a)),
             _ => None,
         })
         .collect()
 }
 
-/// The distinct entry buffers of `bind`, in order: what a dialect with buffer parameters declares and passes.
-pub(crate) fn buffers_of(bind: &[Option<u32>]) -> BTreeSet<u32> {
+/// The distinct targets of `bind`, in order: what a dialect with buffer parameters declares and passes.
+pub(crate) fn targets_of(bind: &[Option<Target>]) -> BTreeSet<Target> {
     bind.iter().flatten().copied().collect()
 }
 
 /// The name of function `i` on the buffers of `bind`.
-pub fn name_of(i: usize, bind: &[Option<u32>]) -> String {
+pub fn name_of(i: usize, bind: &[Option<Target>]) -> String {
     bind.iter()
         .flatten()
-        .fold(format!("fn{i}"), |s, b| format!("{s}_{b}"))
+        .fold(format!("fn{i}"), |s, t| match t {
+            Target::Buffer(b) => format!("{s}_{b}"),
+            Target::Alloc(a) => format!("{s}_a{a}"),
+        })
 }
 
 /// Why `f` cannot be a callee in a module computing at `compute`, if it cannot: the v1 limits every emitter shares.
@@ -187,7 +266,7 @@ pub fn value_args(caller: &KernelFn, args: &[CallArg]) -> Option<Vec<ScalarExpr>
                 let group = caller.groups.get(*g as usize)?;
                 out.extend(group.locals.iter().map(|&l| ScalarExpr::Local(l)));
             }
-            CallArg::Buffer(_) => {}
+            CallArg::Buffer(_) | CallArg::Alloc(_) => {}
             _ => return None,
         }
     }
@@ -198,7 +277,7 @@ pub fn value_args(caller: &KernelFn, args: &[CallArg]) -> Option<Vec<ScalarExpr>
 fn function(
     d: &dyn Dialect,
     m: &Module,
-    (i, bind): (usize, &[Option<u32>]),
+    (i, bind): (usize, &[Option<Target>]),
     kernel: &KernelFn,
     entry: &Scope,
 ) -> Result<String, LowerError> {
@@ -223,16 +302,24 @@ fn function(
         // The names here are the callee's own parameters, as its places say them.
         atomic: (0u32..)
             .take(bind.len())
-            .filter(|&k| entry.atomic.contains(&format!("b{}", bound(bind, k))))
+            .filter(|&k| entry.atomic.contains(&bound(bind, k).name()))
             .map(|k| format!("b{k}"))
+            .chain(entry.atomic.iter().filter(|n| n.starts_with('a')).cloned())
             .collect(),
         backend: entry.backend,
     };
     let name = name_of(i, bind);
     let values: Vec<u32> = f.all_results().collect();
-    let buffers: Vec<String> = buffers_of(bind)
+    let buffers: Vec<String> = targets_of(bind)
         .into_iter()
-        .filter_map(|b| {
+        .filter_map(|t| {
+            let b = match t {
+                Target::Buffer(b) => b,
+                Target::Alloc(a) => {
+                    let private = kernel.allocs.get(a as usize)?.space == MemorySpace::Private;
+                    return d.array_argument(&t.name(), private, entry.signed);
+                }
+            };
             let read_only = matches!(
                 kernel.params.get(b as usize).map(|p| &p.kind),
                 Some(ParamKind::Buffer {
@@ -254,9 +341,10 @@ fn function(
         return Err(no("device calls are not lowered"));
     };
     for (a, local) in params.iter().enumerate() {
-        out.push_str(&format!("    l{local} = a{a};\n"));
+        out.push_str(&format!("    l{local} = x{a};\n"));
     }
-    stmt::emit_body(d, f, &sc, Some(&m.fns), (&values, bind), &mut out)?;
+    let body = instance(f, kernel, bind);
+    stmt::emit_body(d, &body, &sc, Some(&m.fns), (&values, bind), &mut out)?;
     // The closing brace returns from a function with no value.
     if !values.is_empty() {
         for line in leave(d, &values) {
@@ -284,7 +372,7 @@ pub(crate) fn leave(d: &dyn Dialect, values: &[u32]) -> Vec<String> {
 fn instances(
     m: &Module,
     f: usize,
-    bind: &[Option<u32>],
+    bind: &[Option<Target>],
     seen: &mut BTreeSet<(usize, Bind)>,
     out: &mut Vec<(usize, Bind)>,
 ) {

@@ -44,7 +44,8 @@ pub use decline::{
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
 pub use module::{
-    Bind, bind_of, bound, callee_refusal, lower_module, name_of, reached, value_args, value_params,
+    Bind, Target, bind_of, bound, callee_refusal, instance, lower_module, name_of, reached,
+    value_args, value_params,
 };
 pub use scalarize::scalarize;
 pub use views::view_interface;

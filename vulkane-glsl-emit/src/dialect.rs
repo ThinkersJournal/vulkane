@@ -564,7 +564,7 @@ impl Dialect for Text {
         let t = self.ty(signed);
         let zero = if signed { "0" } else { "0u" };
         let args = (0..params)
-            .map(|a| format!("{t} a{a}"))
+            .map(|a| format!("{t} x{a}"))
             .chain((1..results).map(|i| format!("out {t} o{i}")))
             .collect::<Vec<_>>()
             .join(", ");

@@ -302,7 +302,7 @@ impl Dialect for HlslKernel {
         let t = self.ty(signed);
         // The execution ids are entry parameters, so a function takes them too.
         let mut args = vec!["uint3 gtid".to_string(), "uint3 gid".to_string()];
-        args.extend((0..params).map(|a| format!("{t} a{a}")));
+        args.extend((0..params).map(|a| format!("{t} x{a}")));
         args.extend((1..results).map(|i| format!("out {t} o{i}")));
         let ret = if results > 0 { t } else { "void" };
         let mut s = format!("{ret} {name}({})\n{{\n", args.join(", "));

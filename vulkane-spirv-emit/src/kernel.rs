@@ -632,7 +632,7 @@ fn finish(
     kc: Kc<'_>,
     main: Word,
     block: [u32; 3],
-    module: Option<&unpopped::kernel::Module>,
+    instances: Option<&[KernelFn]>,
 ) -> Result<GeneratedKernel, LowerError> {
     let mut kc = kc;
     let ended = kc.block(&kernel.body)?;
@@ -643,8 +643,8 @@ fn finish(
         }
         lo(e.b.end_function())?;
     }
-    if let Some(m) = module {
-        kc.functions(m)?;
+    if let Some(instances) = instances {
+        kc.functions(instances)?;
     }
     let mut interface = vec![kc.local_id, kc.group_id];
     interface.extend(kc.subgroup.into_iter().flatten());
