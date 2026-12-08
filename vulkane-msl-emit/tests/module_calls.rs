@@ -135,3 +135,17 @@ fn a_function_takes_the_arrays_in_their_address_spaces() {
         assert!(t.contains(s), "{s}\n{t}");
     }
 }
+
+#[test]
+fn an_extern_call_below_the_entry_is_declined_by_name() {
+    let m = vulkane_test_support::call_kernel::extern_module();
+    unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
+    match vulkane_msl_emit::lower_module(&m, 0) {
+        Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => assert!(
+            detail.contains("ExternCall of `fast_inc`")
+                && detail.contains("symbol `__nv_inc` of `libdevice`"),
+            "{detail}"
+        ),
+        other => panic!("wanted a typed refusal, got {other:?}"),
+    }
+}

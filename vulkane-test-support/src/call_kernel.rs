@@ -4,8 +4,9 @@
 use unpopped::exec::{AllocDecl, ExecId, Extent, LaunchShape, MemorySpace, Scope};
 use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{
-    AtomicOp, Block, BufferRole, CallArg, GroupKind, KernelFn, LocalDecl, LocalGroup, MemoryOrder,
-    Module, Param, ParamKind, Place, Stmt, StructField,
+    AtomicOp, Block, BodyText, BufferRole, CallArg, Effects, ExternDecl, GroupKind, KernelFn,
+    LocalDecl, LocalGroup, MemoryOrder, Module, Param, ParamKind, Place, Stmt, StructField,
+    TargetBody,
 };
 use unpopped_vocab::ElementKind::U32;
 
@@ -496,4 +497,26 @@ pub fn buffer_atomic_module() -> Module {
         scope: Scope::Device,
     });
     m
+}
+
+/// [`module`] with an `ExternCall` of a linked symbol in `double`, two calls below the entry.
+pub fn extern_module() -> Module {
+    let decl = ExternDecl::new("fast_inc", vec![U32], vec![U32], Effects::pure()).with_body(
+        TargetBody::new(
+            "cuda-ptx",
+            BodyText::Symbol {
+                library: "libdevice".into(),
+                symbol: "__nv_inc".into(),
+            },
+        ),
+    );
+    let mut m = module();
+    let f = &mut m.fns[2];
+    f.locals.push(LocalDecl::scalar(U32));
+    f.body.0.push(Stmt::ExternCall {
+        decl: 0,
+        args: vec![E::Local(0)],
+        results: vec![2],
+    });
+    m.with_externs(vec![decl])
 }

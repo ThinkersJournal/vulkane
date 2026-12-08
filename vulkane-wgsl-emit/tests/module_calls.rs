@@ -177,3 +177,17 @@ fn an_atomic_on_an_array_argument_matches_the_host_on_a_device() {
         assert_eq!(g, a[t] + 11, "thread {t}\n{}", k.source);
     }
 }
+
+#[test]
+fn an_extern_call_below_the_entry_is_declined_by_name() {
+    let m = vulkane_test_support::call_kernel::extern_module();
+    unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
+    match vulkane_wgsl_emit::lower_module(&m, 0) {
+        Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => assert!(
+            detail.contains("ExternCall of `fast_inc`")
+                && detail.contains("symbol `__nv_inc` of `libdevice`"),
+            "{detail}"
+        ),
+        other => panic!("wanted a typed refusal, got {other:?}"),
+    }
+}
