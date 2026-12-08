@@ -75,7 +75,7 @@ mod dialect;
 mod fp8;
 
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
-use unpopped::kernel::{Block, KernelFn, Stmt};
+use unpopped::kernel::{Block, KernelFn, Module, Stmt};
 use unpopped::plan::KernelPlan;
 use unpopped_vocab::{ElementKind, TargetId};
 
@@ -89,6 +89,27 @@ fn has_atomic(block: &Block) -> bool {
         Stmt::For { body, .. } | Stmt::While { body, .. } => has_atomic(body),
         _ => false,
     })
+}
+
+/// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32`, callees take scalars and flat buffers.
+///
+/// # Errors
+///
+/// [`LowerError::UnsupportedKernel`] naming what is not lowered.
+pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerError> {
+    let text = dialect::Text {
+        index64: false,
+        wide: false,
+        signed: false,
+        float: false,
+        double: false,
+        half: false,
+        bf16: false,
+        atomics64: false,
+        float_atomics: false,
+        params: None,
+    };
+    vulkane_kernel_text::lower_module(&text, m, entry)
 }
 
 impl Backend for Glsl {

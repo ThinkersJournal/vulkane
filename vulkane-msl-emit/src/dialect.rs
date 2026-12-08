@@ -354,6 +354,53 @@ impl Dialect for IntKernel {
         Some(format!("(({target})({x}))"))
     }
 
+    fn function(
+        &self,
+        name: &str,
+        params: usize,
+        results: usize,
+        locals: usize,
+        signed: bool,
+        buffers: &[String],
+    ) -> Option<String> {
+        let t = cty(self.wide, signed);
+        // The entry's builtins and buffers are its parameters, so a function takes them too.
+        let mut args = vec!["uint3 tid".to_string(), "uint3 gid".to_string()];
+        args.extend_from_slice(buffers);
+        args.extend((0..params).map(|a| format!("{t} x{a}")));
+        args.extend((1..results).map(|i| format!("thread {t}& o{i}")));
+        let ret = if results > 0 { t } else { "void" };
+        let mut s = format!("{ret} {name}({})\n{{\n", args.join(", "));
+        for i in 0..locals {
+            let _ = writeln!(s, "    {t} l{i} = {};", self.lit(0, signed));
+        }
+        Some(s)
+    }
+
+    fn array_argument(&self, name: &str, private: bool, signed: bool) -> Option<String> {
+        let space = if private { "thread" } else { "threadgroup" };
+        Some(format!(
+            "{space} {}* {name}",
+            elem_ty(self.wide, signed, false)
+        ))
+    }
+    fn buffer_argument(&self, name: &str, read_only: bool, signed: bool) -> Option<String> {
+        let access = if read_only { "const " } else { "" };
+        Some(format!("device {access}{}* {name}", cty(self.wide, signed)))
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("{} {name};", cty(self.wide, signed))
+    }
+
+    fn entry_marker(&self) -> &'static str {
+        "kernel void "
+    }
+
+    fn call_prefix(&self) -> &'static [&'static str] {
+        &["tid", "gid"]
+    }
+
     fn prologue(&self, layout: &Layout) -> String {
         let t = cty(self.wide, layout.signed);
         let mut s = String::from(

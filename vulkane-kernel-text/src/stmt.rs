@@ -9,12 +9,15 @@
 
 use unpopped::backend::LowerError;
 use unpopped::ir::ScalarExpr;
-use unpopped::kernel::{BarrierKind, Block, CollectiveKind, KernelFn, ParamKind, Place, Stmt};
+use unpopped::kernel::{
+    BarrierKind, Block, CallArg, CollectiveKind, KernelFn, ParamKind, Place, Stmt,
+};
 use unpopped::types::{Ty, infer_ty_in};
 use unpopped_vocab::ElementKind;
 
 use crate::dialect::{Dialect, SubgroupCollective};
 use crate::expr;
+use crate::module;
 use crate::scope::{Scope, place_name, place_ok, refuse};
 
 mod atomic;
@@ -28,6 +31,12 @@ struct W<'a> {
     depth: usize,
     loops: u32,
     pins: u32,
+    /// The module's functions when a `Call` can be lowered.
+    fns: Option<&'a [KernelFn]>,
+    /// In a device function, the locals holding its values: the first is returned, the rest go to out-parameters.
+    ret: &'a [u32],
+    /// In a device function, what is bound to each parameter (see [`module::Bind`]).
+    bind: &'a [Option<module::Target>],
 }
 
 /// Write the body of `kernel` at one level of indentation.
@@ -45,6 +54,8 @@ pub(crate) fn emit_body(
     d: &dyn Dialect,
     kernel: &KernelFn,
     sc: &Scope,
+    fns: Option<&[KernelFn]>,
+    (ret, bind): (&[u32], &[Option<module::Target>]),
     out: &mut String,
 ) -> Result<(), LowerError> {
     let mut w = W {
@@ -55,6 +66,9 @@ pub(crate) fn emit_body(
         depth: 1,
         loops: 0,
         pins: 0,
+        fns,
+        ret,
+        bind,
     };
     w.scalar_params()?;
     w.block(&kernel.body).map(drop)
@@ -189,7 +203,22 @@ impl W<'_> {
             Stmt::If { .. } | Stmt::For { .. } | Stmt::While { .. } => self.control(s),
             Stmt::Break => self.emit("break;"),
             Stmt::Continue => self.emit("continue;"),
-            Stmt::Return => self.emit("return;"),
+            Stmt::Return => {
+                for line in module::leave(self.d, self.ret) {
+                    self.emit(&line)?;
+                }
+                Ok(())
+            }
+            Stmt::Call {
+                callee,
+                args,
+                result,
+            } if self.fns.is_some() => self.call(*callee, args, result.as_slice()),
+            Stmt::CallTuple {
+                callee,
+                args,
+                results,
+            } if self.fns.is_some() => self.call(*callee, args, results),
             // U50 (unpopped 0.64): `Assume` is a pure value fact (undefined behaviour on a device when false, so omitting it
             // cannot change defined behaviour) and the migration note lets an emitter ignore it. Emitting nothing keeps every
             // kernel a front end gives a `multiple_of` fact; a hint is a later row, after the target's documented hint is read.
@@ -202,6 +231,60 @@ impl W<'_> {
                 stmt_name(other),
                 crate::coverage::not_lowered_note(other).map_or_else(String::new, |n| format!(": {n}"))
             ))),
+        }
+    }
+
+    /// `lR = fnC(args, outs);` (ROADMAP 8g): a buffer argument is not passed, it names the instance called. `dests`
+    /// takes the callee's values in order; a `Call` of a callee with several takes the first.
+    fn call(&mut self, callee: u32, args: &[CallArg], dests: &[u32]) -> Result<(), LowerError> {
+        let values = self
+            .fns
+            .and_then(|f| f.get(callee as usize))
+            .map_or(0, |f| f.all_results().count());
+        let mut text: Vec<String> = self
+            .d
+            .call_prefix()
+            .iter()
+            .map(|a| (*a).to_string())
+            .collect();
+        let bind = module::bind_of(self.bind, args);
+        for t in module::targets_of(&bind) {
+            let name = t.name();
+            let passed = match t {
+                module::Target::Buffer(_) => self.d.buffer_argument(&name, false, false),
+                module::Target::Alloc(_) => self.d.array_argument(&name, false, false),
+            };
+            if passed.is_some() {
+                text.push(name);
+            }
+        }
+        let Some(by_value) = module::value_args(self.kernel, args) else {
+            return Err(self.no("this argument to a device call is not lowered yet"));
+        };
+        for e in &by_value {
+            text.push(self.expr(e)?);
+        }
+        let mut scratch = Vec::new();
+        for i in 1..values {
+            let var = match dests.get(i) {
+                Some(l) => format!("l{l}"),
+                None => {
+                    self.pins += 1;
+                    let var = format!("d{}", self.pins);
+                    scratch.push(self.d.scratch(&var, self.sc.signed));
+                    var
+                }
+            };
+            text.push(self.d.out_argument(&var));
+        }
+        for line in scratch {
+            self.emit(&line)?;
+        }
+        let name = module::name_of(callee as usize, &bind);
+        let call = format!("{name}({});", text.join(", "));
+        match dests.first() {
+            Some(l) => self.emit(&format!("l{l} = {call}")),
+            None => self.emit(&call),
         }
     }
 
@@ -285,7 +368,11 @@ impl W<'_> {
             )));
         }
         let (name, idx, is_buffer) = match place {
-            Place::Logical { buffer, coords } => (format!("b{buffer}"), &coords[0], true),
+            // A parameter bound to an array was rewritten to it (`module::instance`).
+            Place::Logical { buffer, coords } => {
+                let b = module::bound(self.bind, *buffer).name();
+                (b, &coords[0], true)
+            }
             Place::Alloc { alloc, index } => (format!("a{alloc}"), index, false),
             _ => unreachable!("place_ok admits two forms"),
         };

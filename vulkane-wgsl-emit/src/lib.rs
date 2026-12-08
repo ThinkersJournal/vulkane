@@ -47,6 +47,19 @@ use unpopped::ir::{ExprDag, ScalarExpr};
 use unpopped::plan::{KernelPlan, Schedule};
 use unpopped_vocab::{ElementKind, TargetId};
 
+/// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32`, callees take scalars and flat
+/// buffers; a buffer an atomic reaches anywhere in the module is atomically typed.
+///
+/// # Errors
+///
+/// [`LowerError::UnsupportedKernel`] naming what is not lowered.
+pub fn lower_module(
+    m: &unpopped::kernel::Module,
+    entry: u32,
+) -> Result<GeneratedKernel, LowerError> {
+    vulkane_kernel_text::lower_module(&kernel_dialect::WgslKernel::default(), m, entry)
+}
+
 /// The WGSL compute-shader backend. Lowers a [`KernelPlan`] to `.wgsl` source.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Wgsl;

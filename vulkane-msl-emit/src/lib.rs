@@ -73,6 +73,12 @@
 //! buffers through strides and a base offset from `constant Params& params [[buffer(n)]]` after the `n` buffers (layout in
 //! `GeneratedKernel::interface`). No bounds check is emitted. Compiled by the Metal CI job, **not run** on a device.
 //!
+//! ## Device calls
+//!
+//! [`lower_module`] writes each function the entry reaches as an MSL function, callees first. `I32`/`U32` only: a callee
+//! takes scalars and flat buffers, and receives the buffers it is called on and `tid`/`gid` as parameters. Atomics, views
+//! and subgroup ids in a callee are declines.
+//!
 //! ## SIMD-group functions: not lowered, on a ruling
 //!
 //! MSL 4.1 6.10.2 has a function for most `Stmt::Collective` kinds: `simd_shuffle`, `simd_shuffle_up`, `simd_shuffle_down`,
@@ -101,7 +107,7 @@ mod dialect;
 mod float;
 
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
-use unpopped::kernel::{KernelFn, ParamKind};
+use unpopped::kernel::{KernelFn, Module, ParamKind};
 use unpopped::plan::KernelPlan;
 use unpopped_vocab::{ElementKind, TargetId};
 
@@ -262,6 +268,54 @@ impl Backend for Msl {
         };
         Ok(with_subgroup_note(kernel, generated))
     }
+}
+
+/// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32`; a callee takes scalars and flat
+/// buffers. Metal has no global buffers, so each function takes the buffers it is called on, and `tid`/`gid`.
+///
+/// # Errors
+///
+/// [`LowerError::UnsupportedKernel`] naming what is not lowered.
+pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerError> {
+    let refuse = |what: String| LowerError::UnsupportedKernel {
+        detail: format!("msl backend: {what}"),
+    };
+    let Some(kernel) = m.fns.get(entry as usize) else {
+        return Err(refuse(format!("the module has no function {entry}")));
+    };
+    if RESERVED.contains(&kernel.name.as_str()) {
+        return Err(refuse(format!(
+            "the kernel name `{}` is an MSL keyword or type name; rename the kernel",
+            kernel.name
+        )));
+    }
+    if kernel
+        .params
+        .iter()
+        .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
+    {
+        return Err(refuse(format!(
+            "a scalar parameter of a module's entry is not lowered (kernel `{}`)",
+            kernel.name
+        )));
+    }
+    let d = dialect::IntKernel {
+        signed: kernel.compute == ElementKind::I32,
+        ..Default::default()
+    };
+    let generated = vulkane_kernel_text::lower_module(&d, m, entry)?;
+    // The subgroup ids are entry parameters declared only for what was read, and no function takes them.
+    let functions = generated.source.split("kernel void ").next().unwrap_or("");
+    if functions
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|w| matches!(w, "lane" | "sgid" | "sgsize"))
+    {
+        return Err(refuse(format!(
+            "a subgroup id in a callee is not lowered yet (kernel `{}`)",
+            kernel.name
+        )));
+    }
+    Ok(with_subgroup_note(kernel, generated))
 }
 
 /// A launch's required subgroup size range cannot be requested in Metal (the device's `threads_per_simdgroup` is what a

@@ -552,6 +552,34 @@ impl Dialect for Text {
         integer.then(|| format!("{}({x})", self.ty(self.signed)))
     }
 
+    fn function(
+        &self,
+        name: &str,
+        params: usize,
+        results: usize,
+        locals: usize,
+        signed: bool,
+        _buffers: &[String],
+    ) -> Option<String> {
+        let t = self.ty(signed);
+        let zero = if signed { "0" } else { "0u" };
+        let args = (0..params)
+            .map(|a| format!("{t} x{a}"))
+            .chain((1..results).map(|i| format!("out {t} o{i}")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let ret = if results > 0 { t } else { "void" };
+        let mut s = format!("{ret} {name}({args})\n{{\n");
+        for i in 0..locals {
+            let _ = writeln!(s, "    {t} l{i} = {zero};");
+        }
+        Some(s)
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("{} {name};", self.ty(signed))
+    }
+
     fn prologue(&self, layout: &Layout) -> String {
         let t = self.ty(layout.signed);
         let mut s = String::from(

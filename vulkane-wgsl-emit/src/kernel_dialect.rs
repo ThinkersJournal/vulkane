@@ -222,6 +222,52 @@ impl Dialect for WgslKernel {
         s
     }
 
+    fn function(
+        &self,
+        name: &str,
+        params: usize,
+        results: usize,
+        locals: usize,
+        signed: bool,
+        _buffers: &[String],
+    ) -> Option<String> {
+        let t = ty(signed);
+        // The entry's builtins are its parameters, so a function takes them too.
+        let mut args = vec!["lid: vec3<u32>".to_string(), "wid: vec3<u32>".to_string()];
+        args.extend((0..params).map(|a| format!("x{a}: {t}")));
+        args.extend((1..results).map(|i| format!("o{i}: ptr<function, {t}>")));
+        let ret = if results > 0 {
+            format!(" -> {t}")
+        } else {
+            String::new()
+        };
+        let mut s = format!("fn {name}({}){ret} {{\n", args.join(", "));
+        for i in 0..locals {
+            let _ = writeln!(s, "    var l{i}: {t} = {};", self.lit(0, signed));
+        }
+        Some(s)
+    }
+
+    fn out_store(&self, i: usize, local: u32) -> String {
+        format!("*o{i} = l{local};")
+    }
+
+    fn out_argument(&self, var: &str) -> String {
+        format!("&{var}")
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("var {name}: {};", ty(signed))
+    }
+
+    fn entry_marker(&self) -> &'static str {
+        "@compute"
+    }
+
+    fn call_prefix(&self) -> &'static [&'static str] {
+        &["lid", "wid"]
+    }
+
     fn epilogue(&self) -> &'static str {
         "}\n"
     }

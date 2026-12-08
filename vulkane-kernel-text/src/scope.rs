@@ -316,7 +316,7 @@ pub(crate) fn place_name(place: &Place) -> Option<String> {
 }
 
 /// The names of the buffers and arrays an atomic statement (at any depth) addresses.
-fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
+pub(crate) fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
     for s in &block.0 {
         match s {
             Stmt::AtomicRmw { place, .. } | Stmt::AtomicCas { place, .. } => {
@@ -332,8 +332,15 @@ fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
     }
 }
 
+/// Whether any statement (at any depth) applies an atomic.
+pub(crate) fn uses_atomics(block: &unpopped::kernel::Block) -> bool {
+    let mut places = BTreeSet::new();
+    atomic_places(block, &mut places);
+    !places.is_empty()
+}
+
 /// Whether any statement (at any depth) is a subgroup barrier or fence.
-fn uses_subgroup(block: &unpopped::kernel::Block) -> bool {
+pub(crate) fn uses_subgroup(block: &unpopped::kernel::Block) -> bool {
     use unpopped::exec::Scope as S;
     block.0.iter().any(|s| match s {
         Stmt::Barrier { scope, .. } | Stmt::Fence { scope, .. } => *scope == S::Subgroup,
@@ -448,6 +455,11 @@ pub(crate) fn check(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, LowerEr
     check_kernel(kernel).map_err(|e| LowerError::UnsupportedKernel {
         detail: format!("check_kernel refused kernel `{}`: {e:?}", kernel.name),
     })?;
+    checked(d, kernel)
+}
+
+/// [`check`] for a kernel the IR checker has already accepted (a module's entry, by `check_module`).
+pub(crate) fn checked(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, LowerError> {
     let (signed, float) = dtype(d, kernel)?;
     let launch = launch(d, kernel)?;
     let viewed = d.view_offset(0, &[]).is_some() && crate::view_interface(kernel).is_some();

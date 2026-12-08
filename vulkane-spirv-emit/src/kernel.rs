@@ -45,6 +45,7 @@ mod atomic;
 mod check;
 mod declare;
 mod flow;
+mod module;
 mod raw;
 mod views;
 
@@ -68,6 +69,7 @@ use crate::ops::{Em, lo};
 use crate::{KernelSeams, lower_body};
 use check::check_scope;
 use declare::{Module, declare};
+pub(crate) use module::lower_module;
 
 /// A typed refusal of the kernel layer: `UnsupportedKernel` carrying `what`.
 fn refuse(kernel: &KernelFn, what: impl std::fmt::Display) -> LowerError {
@@ -175,6 +177,8 @@ struct Kc<'k> {
     wide_atomics: std::cell::Cell<bool>,
     /// Whether the float-atomic-add capability has been declared.
     float_atomics: std::cell::Cell<bool>,
+    /// The device functions a `Call` can reach (ROADMAP 8g); `None` in a kernel lowered alone.
+    calls: Option<module::Calls>,
 }
 
 impl Kc<'_> {
@@ -382,6 +386,16 @@ impl Kc<'_> {
             | Stmt::Break
             | Stmt::Continue
             | Stmt::Return => self.flow(s),
+            Stmt::Call {
+                callee,
+                args,
+                result,
+            } if self.calls.is_some() => self.call(*callee, args, result.as_slice()),
+            Stmt::CallTuple {
+                callee,
+                args,
+                results,
+            } if self.calls.is_some() => self.call(*callee, args, results),
             // U50 (unpopped 0.64): omitted, as in the shared walker. `OpAssumeTrueKHR` needs `SPV_KHR_expect_assume`, which
             // this emitter does not enable; a hint is a later row, after the extension's documented use is read.
             Stmt::Assume { .. } => Ok(()),
@@ -532,6 +546,17 @@ fn init_param_locals(kernel: &KernelFn, m: &mut Module, locals: &[Word]) -> Resu
     Ok(())
 }
 
+/// Declare one function-scope variable of each type in the block just opened.
+fn declare_locals(b: &mut rspirv::dr::Builder, types: &[Word]) -> Vec<Word> {
+    types
+        .iter()
+        .map(|&ty| {
+            let ptr = b.type_pointer(None, StorageClass::Function, ty);
+            b.variable(ptr, None, StorageClass::Function, None)
+        })
+        .collect()
+}
+
 /// Open the entry function and declare one function-scope variable per local, then build the
 /// statement emitter over the module.
 fn begin_body<'k>(
@@ -552,13 +577,7 @@ fn begin_body<'k>(
             _ => m.t,
         })
         .collect();
-    let locals: Vec<Word> = local_ty
-        .iter()
-        .map(|&ty| {
-            let ptr = m.b.type_pointer(None, StorageClass::Function, ty);
-            m.b.variable(ptr, None, StorageClass::Function, None)
-        })
-        .collect();
+    let locals = declare_locals(&mut m.b, &local_ty);
     init_spec_locals(&mut m, &locals)?;
     init_param_locals(kernel, &mut m, &locals)?;
     let em = RefCell::new(Em {
@@ -595,6 +614,7 @@ fn begin_body<'k>(
         loops: RefCell::new(Vec::new()),
         wide_atomics: std::cell::Cell::new(false),
         float_atomics: std::cell::Cell::new(false),
+        calls: None,
     };
     Ok((kc, main))
 }
@@ -603,14 +623,32 @@ fn begin_body<'k>(
 pub(crate) fn lower(kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
     let (fam, block, grid) = check_scope(kernel)?;
     let (kc, main) = begin_body(kernel, declare(kernel, fam), block, grid)?;
+    finish(kernel, kc, main, block, None)
+}
+
+/// Lower the entry's body into the open function `main`, then the device functions of `module`, and assemble.
+fn finish(
+    kernel: &KernelFn,
+    kc: Kc<'_>,
+    main: Word,
+    block: [u32; 3],
+    instances: Option<&[KernelFn]>,
+) -> Result<GeneratedKernel, LowerError> {
+    let mut kc = kc;
     let ended = kc.block(&kernel.body)?;
+    {
+        let mut e = kc.em.borrow_mut();
+        if !ended {
+            lo(e.b.ret())?;
+        }
+        lo(e.b.end_function())?;
+    }
+    if let Some(instances) = instances {
+        kc.functions(instances)?;
+    }
     let mut interface = vec![kc.local_id, kc.group_id];
     interface.extend(kc.subgroup.into_iter().flatten());
     let mut e = kc.em.into_inner();
-    if !ended {
-        lo(e.b.ret())?;
-    }
-    lo(e.b.end_function())?;
     e.b.entry_point(ExecutionModel::GLCompute, main, &kernel.name, interface);
     e.b.execution_mode(main, ExecutionMode::LocalSize, block);
     let fam = e.fam;
