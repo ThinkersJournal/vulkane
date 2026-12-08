@@ -20,3 +20,4 @@ Verified (GLSL, SPIR-V and WGSL through naga): a two-deep call with an early `Re
 `spirv-val` clean and exact on NVIDIA and AMD.
 `vulkane_hlsl_emit::lower_module` lowers the same set, passing each function `gtid`/`gid`.
 Verified (HLSL): the same two modules through `dxc`, `spirv-val` clean and exact on NVIDIA and AMD.
+A module whose entry has 64-bit index locals is declined by name.
