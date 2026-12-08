@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.42.4] — test support finds the GPU lock file in ProgramData
+
+- Test support: the GPU-lock guard accepts `gpu-run.lock` in `%ProgramData%\gpu-run` as well as in `TEMP`.
+
 ## [0.42.3] — SPIR-V, GLSL, WGSL and MSL lower Unpopped's launch corpus; it runs on a device through SPIR-V, GLSL, HLSL and WGSL
 
 `vulkane-spirv-emit`: a kernel with an `I32`/`U32` scalar parameter that sizes no shared array is now lowered (it was a typed decline). Its ranked buffers are read through strides and a base offset from a uniform params block, laid out as `vulkane-hlsl-emit` states it; buffers take dense bindings and the block follows them; the layout is in `GeneratedKernel::interface`. No bounds check is emitted and the device needs `shaderInt64`. Kernels lowered before are unchanged.
