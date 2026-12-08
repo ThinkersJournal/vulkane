@@ -631,3 +631,16 @@ fn a_cluster_scope_fence_is_declined_by_the_dialect() {
         "{d}"
     );
 }
+
+#[test]
+fn integer_packed_values_are_native_vectors() {
+    for (elem, ty) in [(ElementKind::I32, "int"), (ElementKind::U32, "uint")] {
+        for lanes in [2u8, 3, 4] {
+            let mut k = vector_kernel::int_vector_kernel(elem, lanes, 0);
+            k.name = "vector_case".to_string();
+            let src = text(&k);
+            let decl = format!("{ty}{lanes} l2 = {ty}{lanes}(0);");
+            assert_eq!(src.contains(&decl), lanes != 3, "{src}");
+        }
+    }
+}

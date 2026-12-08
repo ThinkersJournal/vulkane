@@ -15,10 +15,12 @@ use vulkane_test_support::grid_kernel;
 use vulkane_test_support::private_kernel;
 use vulkane_test_support::reverse_kernel;
 use vulkane_test_support::subgroup_kernel;
+use vulkane_test_support::vector_kernel;
 
 use unpopped::backend::{Backend, GeneratedKernel, LowerError};
 use unpopped::exec::MemorySpace;
 use unpopped::kernel::KernelFn;
+use unpopped_vocab::ElementKind;
 use vulkane_spirv_emit::WORKGROUP_SIZE;
 use vulkane_wgsl_emit::Wgsl;
 
@@ -547,4 +549,35 @@ fn a_64_bit_index_local_in_a_32_bit_kernel_is_declined() {
         &vulkane_test_support::paged_kernel::paged_kernel(),
         "local 3",
     );
+}
+
+/// An integer kernel keeps its packed values as `vec2`/`vec4`; three lanes are scalarized.
+#[test]
+fn integer_packed_values_are_native_vectors_that_naga_accepts() {
+    for (elem, ty) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+        for lanes in [2u8, 3, 4] {
+            let k = lower(&vector_kernel::int_vector_kernel(elem, lanes, 0));
+            let decl = format!("var l2: vec{lanes}<{ty}>");
+            assert_eq!(k.source.contains(&decl), lanes != 3, "{}", k.source);
+            words(&k);
+        }
+    }
+}
+
+#[test]
+fn every_lane_of_an_integer_vector_matches_on_a_device() {
+    common::require_serialization_lock();
+    let Some(gpu) = gpu::Gpu::open("wgsl_int_vec") else {
+        return;
+    };
+    for elem in [ElementKind::I32, ElementKind::U32] {
+        for lanes in [2u8, 3, 4] {
+            for store in 0..lanes {
+                let k = lower(&vector_kernel::int_vector_kernel(elem, lanes, store));
+                let (a, b, want) = vector_kernel::int_data(lanes, store);
+                let got = gpu.run(&k.name, &words(&k), &[&a, &b]);
+                assert_eq!(&got[..want.len()], &want[..], "{elem:?} {lanes} {store}");
+            }
+        }
+    }
 }

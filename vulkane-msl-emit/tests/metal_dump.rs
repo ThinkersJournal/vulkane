@@ -68,6 +68,13 @@ fn kernels() -> Vec<(String, KernelFn)> {
         k.name = "vector_case".to_string();
         v.push((format!("vector_{lanes}"), k));
     }
+    for (elem, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+        for lanes in [2, 4] {
+            let mut k = vector_kernel::int_vector_kernel(elem, lanes, 0);
+            k.name = "vector_case".to_string();
+            v.push((format!("vector_{tag}_{lanes}"), k));
+        }
+    }
     for (elem, tag) in [
         (ElementKind::I8, "i8"),
         (ElementKind::U8, "u8"),

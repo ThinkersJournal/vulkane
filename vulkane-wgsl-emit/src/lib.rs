@@ -107,9 +107,16 @@ impl Backend for Wgsl {
         &self,
         kernel: &unpopped::kernel::KernelFn,
     ) -> Result<GeneratedKernel, LowerError> {
-        let dialect = kernel_dialect::WgslKernel {
+        let mut dialect = kernel_dialect::WgslKernel {
+            lanes: Vec::new(),
             params: vulkane_kernel_text::view_interface(kernel).and_then(|i| i.params_block),
         };
+        // Only a kernel the walker keeps as vectors declares them; a scalarized one is all scalars.
+        if vulkane_kernel_text::Dialect::native_vectors(&dialect)
+            && vulkane_kernel_text::native_vector_kernel(kernel)
+        {
+            dialect.lanes = kernel.locals.iter().map(|l| l.lanes).collect();
+        }
         vulkane_kernel_text::lower_kernel(&dialect, kernel)
     }
     fn provider(&self) -> &str {

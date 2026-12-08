@@ -24,6 +24,7 @@
 
 use std::fmt::Write;
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{BinaryOp, ReduceOp, RoundMode};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
@@ -34,6 +35,8 @@ use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, SubgroupCollect
 /// The WGSL dialect of [`vulkane_kernel_text::lower_kernel`].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WgslKernel {
+    /// The lane count of each local of a kernel kept as native vectors; empty otherwise.
+    pub(crate) lanes: Vec<u8>,
     /// The params block of a viewed kernel.
     pub(crate) params: Option<ParamsBlock>,
 }
@@ -217,6 +220,10 @@ impl Dialect for WgslKernel {
                 Some(signed) => (ty(signed), self.lit(0, signed)),
                 None => (t, init),
             };
+            if let Some(n) = self.lanes.get(i).filter(|n| **n > 1) {
+                let _ = writeln!(s, "    var l{i}: vec{n}<{t}> = vec{n}<{t}>({init});");
+                continue;
+            }
             let _ = writeln!(s, "    var l{i}: {t} = {init};");
         }
         s
@@ -315,6 +322,21 @@ impl Dialect for WgslKernel {
             format!("({b} & 31u)")
         };
         Some(format!("({a} {sym} {count})"))
+    }
+
+    fn native_vectors(&self) -> bool {
+        self.params.is_none()
+    }
+
+    fn vector(&self, op: VectorOp, lanes: u8, args: &[String], signed: bool) -> Option<String> {
+        Some(match (op, args) {
+            (VectorOp::Pack, _) => format!("vec{lanes}<{}>({})", ty(signed), args.join(", ")),
+            (VectorOp::Extract(i), [v]) => format!("{v}[{i}]"),
+            (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
+            (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
+            (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            _ => return None,
+        })
     }
 
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String {

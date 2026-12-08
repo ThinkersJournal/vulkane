@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::fmt::Write;
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{ArithOp, BinaryOp, ReduceOp, RoundMode};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
@@ -74,6 +75,8 @@ pub(crate) struct IntKernel {
     pub(crate) params: Option<ParamsBlock>,
     /// Whether a 32-bit integer kernel has a 64-bit local (an element index).
     pub(crate) index64: bool,
+    /// The lane count of each local of a kernel kept as native vectors; empty otherwise.
+    pub(crate) lanes: Vec<u8>,
 }
 
 /// The Metal type of a 64-bit integer element.
@@ -463,7 +466,10 @@ impl Dialect for IntKernel {
             );
         }
         for i in 0..layout.locals {
-            if let Some(nt) = layout.local_elems.get(i).copied().and_then(narrow_ty) {
+            if let Some(n) = self.lanes.get(i).filter(|n| **n > 1) {
+                let v = ty(layout.signed);
+                let _ = writeln!(s, "    {v}{n} l{i} = {v}{n}(0);");
+            } else if let Some(nt) = layout.local_elems.get(i).copied().and_then(narrow_ty) {
                 let _ = writeln!(s, "    {nt} l{i} = ({nt})0;");
             } else if let Some(lt) = layout
                 .local_elems
@@ -559,6 +565,21 @@ impl Dialect for IntKernel {
             _ => return None,
         };
         Some(format!("({a} {sym} {b})"))
+    }
+
+    fn native_vectors(&self) -> bool {
+        !(self.wide || self.index64 || self.params.is_some())
+    }
+
+    fn vector(&self, op: VectorOp, lanes: u8, args: &[String], signed: bool) -> Option<String> {
+        Some(match (op, args) {
+            (VectorOp::Pack, _) => format!("{}{lanes}({})", ty(signed), args.join(", ")),
+            (VectorOp::Extract(i), [v]) => format!("{v}[{i}]"),
+            (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
+            (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
+            (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            _ => return None,
+        })
     }
 
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String {

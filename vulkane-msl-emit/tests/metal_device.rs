@@ -21,7 +21,7 @@ use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
     atomic_kernel, bf16_kernel, call_kernel, collective_kernel, div_kernel,
     float_collective_kernel, float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel,
-    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, wide_kernel,
+    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel, wide_kernel,
 };
 
 const SENTINEL: u32 = 0xAAAA_AAAA;
@@ -393,9 +393,31 @@ fn call_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// Every lane of the native integer vectors.
+fn int_vector_cases(v: &mut Vec<Case>) {
+    for (elem, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let mut k = vector_kernel::int_vector_kernel(elem, lanes, store);
+                k.name = "vector_case".into();
+                let (a, b, want) = vector_kernel::int_data(lanes, store);
+                v.push(Case {
+                    name: format!("int_vector_{tag}_{lanes}_lane{store}"),
+                    kernel: k,
+                    grid: None,
+                    out_cells: want.len(),
+                    inputs: vec![a, b],
+                    check: eq_words(want),
+                });
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
     call_cases(&mut v);
+    int_vector_cases(&mut v);
     let n = 64u32;
     let input: Vec<u32> = (0..n).map(|i| i * 7 + 1).collect();
     let want: Vec<u32> = input.iter().rev().copied().collect();
