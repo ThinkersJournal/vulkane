@@ -1063,4 +1063,4 @@ jobs:
   portfolio:
     permissions:
       contents: read
-    uses: ciresnave/coderipper/.github/workflows/portfolio.yml@467fd259d6d062cba4c5683d310f1a6f2b66e763 # installs CodeRipper 0.48.1 (CODERIPPER_VERSION at 467fd259)
+    uses: ciresnave/coderipper/.github/workflows/portfolio.yml@9e795ddabd342837ccc9b5786247421a550b6322 # installs CodeRipper 0.48.21 (CODERIPPER_VERSION at 9e795dd)
