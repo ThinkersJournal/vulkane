@@ -67,17 +67,13 @@ pub fn bf16_decode(bits: u16) -> f64 {
     f64::from(f32::from_bits(u32::from(bits) << 16))
 }
 
-fn val(bits: u16) -> f64 {
-    bf16_decode(bits)
-}
-
 /// The expected bfloat16 bits of `case` for one input pair, or (`mutant`) what a wrong lowering gives: a fused
 /// multiply-add, a max/min that ignores NaN, a floor that rounds to nearest.
 fn one(case: Case, a: u16, b: u16, mutant: bool) -> u16 {
-    let (x, y) = (val(a), val(b));
+    let (x, y) = (bf16_decode(a), bf16_decode(b));
     match case {
         Case::MulAdd if mutant => bf16_round(x * y + x),
-        Case::MulAdd => bf16_round(val(bf16_round(x * y)) + x),
+        Case::MulAdd => bf16_round(bf16_decode(bf16_round(x * y)) + x),
         Case::Floor if mutant => bf16_round(x.round_ties_even()),
         Case::Floor => bf16_round(x.floor()),
         Case::Max | Case::Min => {
@@ -141,8 +137,8 @@ pub fn data_subnormal() -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>) {
         .zip(&hb)
         .map(|(&x, &y)| {
             let (x, y) = (flush(x), flush(y));
-            let p = flush(bf16_round(val(x) * val(y)));
-            flush(bf16_round(val(p) + val(x)))
+            let p = flush(bf16_round(bf16_decode(x) * bf16_decode(y)));
+            flush(bf16_round(bf16_decode(p) + bf16_decode(x)))
         })
         .collect();
     (a, b, exact, pack(&flushed))
