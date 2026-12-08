@@ -7,12 +7,13 @@
 
 use std::process::Command;
 
-use vulkane::raw::bindings::{VkBindDescriptorSetsInfo, VkPushConstantsInfo, VkStructureType};
+use vulkane::raw::bindings::*;
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandBufferRecordingSafeExt,
     ComputePipeline, DescriptorPool, DescriptorPoolSize, DescriptorSetLayout,
-    DescriptorSetLayoutBinding, DescriptorType, DeviceFeatures, DeviceMemory, MemoryPropertyFlags,
-    PipelineLayout, PipelineStage, PushConstantRange, ShaderModule, ShaderStageFlags,
+    DescriptorSetLayoutBinding, DescriptorType, DeviceFeatures, DeviceMemory, DeviceSafeExt, Error,
+    MemoryPropertyFlags, PipelineLayout, PipelineStage, PushConstantRange, ShaderModule,
+    ShaderStageFlags,
 };
 use vulkane_test_support::common;
 
@@ -174,6 +175,260 @@ fn bind_descriptor_sets2_and_push_constants2_reach_the_shader() {
     }
     eprintln!(
         "RAN: vulkan14 compute commands on {}",
+        physical.properties().device_name()
+    );
+}
+
+/// A 1.4 device with the given features, or `None` after reporting why the test did not run.
+fn device14(
+    features: &DeviceFeatures,
+    label: &str,
+) -> Option<(
+    vulkane::safe::Instance,
+    vulkane::safe::PhysicalDevice,
+    u32,
+    vulkane::safe::Device,
+)> {
+    let (instance, devices) =
+        match common::instance_and_devices("vulkane-vulkan14", ApiVersion::V1_4) {
+            Ok(v) => v,
+            Err(cause) => {
+                common::skip(cause);
+                return None;
+            }
+        };
+    let (physical, qf) = match common::first_compute(devices) {
+        Ok(v) => v,
+        Err(cause) => {
+            common::skip(cause);
+            return None;
+        }
+    };
+    let api = physical.properties().api_version();
+    if (api.major(), api.minor()) < (1, 4) {
+        common::skipped_unsupported("a Vulkan 1.4 device");
+        return None;
+    }
+    match common::create_device_with(&physical, qf, Some((features, label)), None) {
+        Ok(device) => Some((instance, physical, qf, device)),
+        Err(cause) => {
+            common::skip(cause);
+            None
+        }
+    }
+}
+
+#[test]
+fn push_descriptor_set2_reaches_the_shader() {
+    let features = DeviceFeatures::new()
+        .with_maintenance6()
+        .with_push_descriptor();
+    let Some((_instance, physical, qf, device)) = device14(&features, "pushDescriptor") else {
+        return;
+    };
+    let Some(spv) = spirv() else {
+        return common::skipped_unsupported("glslangValidator on PATH");
+    };
+    let queue = device.get_queue(qf, 0);
+
+    let buffer = Buffer::new(
+        &device,
+        BufferCreateInfo {
+            size: BYTES,
+            usage: BufferUsage::STORAGE_BUFFER,
+        },
+    )
+    .unwrap();
+    let req = buffer.memory_requirements();
+    let memory_type = physical
+        .find_memory_type(
+            req.memory_type_bits,
+            MemoryPropertyFlags::HOST_VISIBLE | MemoryPropertyFlags::HOST_COHERENT,
+        )
+        .unwrap();
+    let mut memory = DeviceMemory::allocate(&device, req.size, memory_type).unwrap();
+    buffer.bind_memory(&memory, 0).unwrap();
+
+    let set_layout = DescriptorSetLayout::new_push_descriptor(
+        &device,
+        &[DescriptorSetLayoutBinding {
+            binding: 0,
+            descriptor_type: DescriptorType::STORAGE_BUFFER,
+            descriptor_count: 1,
+            stage_flags: ShaderStageFlags::COMPUTE,
+        }],
+    )
+    .unwrap();
+    let layout = PipelineLayout::with_push_constants(
+        &device,
+        &[&set_layout],
+        &[PushConstantRange {
+            stage_flags: ShaderStageFlags::COMPUTE,
+            offset: 0,
+            size: 4,
+        }],
+    )
+    .unwrap();
+    let shader = ShaderModule::from_spirv_bytes(&device, &spv).unwrap();
+    let pipeline = ComputePipeline::new(&device, &layout, &shader, "main").unwrap();
+
+    let add = 31u32;
+    let info = VkDescriptorBufferInfo {
+        buffer: buffer.raw(),
+        offset: 0,
+        range: BYTES,
+    };
+    let write = VkWriteDescriptorSet {
+        sType: VkStructureType::STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        descriptorCount: 1,
+        descriptorType: DescriptorType::STORAGE_BUFFER.0,
+        pBufferInfo: &info,
+        ..Default::default()
+    };
+    queue
+        .one_shot(&device, qf, |rec| {
+            rec.bind_compute_pipeline(&pipeline);
+            rec.cmd_push_descriptor_set2(&VkPushDescriptorSetInfo {
+                sType: VkStructureType::STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_INFO,
+                stageFlags: ShaderStageFlags::COMPUTE.0,
+                layout: layout.raw(),
+                descriptorWriteCount: 1,
+                pDescriptorWrites: &write,
+                ..Default::default()
+            });
+            rec.cmd_push_constants2(&VkPushConstantsInfo {
+                sType: VkStructureType::STRUCTURE_TYPE_PUSH_CONSTANTS_INFO,
+                layout: layout.raw(),
+                stageFlags: ShaderStageFlags::COMPUTE.0,
+                size: 4,
+                pValues: (&raw const add).cast(),
+                ..Default::default()
+            });
+            rec.dispatch(1, 1, 1);
+            rec.memory_barrier(
+                PipelineStage::COMPUTE_SHADER,
+                PipelineStage::HOST,
+                AccessFlags::SHADER_WRITE,
+                AccessFlags::HOST_READ,
+            );
+            Ok(())
+        })
+        .unwrap();
+    let mapped = memory.map().unwrap();
+    let got: Vec<u32> = mapped.as_slice()[..BYTES as usize]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    assert_eq!(got, (0..64).map(|i| i + add).collect::<Vec<u32>>());
+    eprintln!(
+        "RAN: vkCmdPushDescriptorSet2 on {}",
+        physical.properties().device_name()
+    );
+}
+
+#[test]
+fn maintenance5_device_reports_an_image_layout_without_an_image() {
+    let features = DeviceFeatures::new().with_maintenance5();
+    let Some((_instance, physical, _qf, device)) = device14(&features, "maintenance5") else {
+        return;
+    };
+    let image = VkImageCreateInfo {
+        sType: VkStructureType::STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        imageType: VkImageType::IMAGE_TYPE_2D,
+        format: VkFormat::FORMAT_R8G8B8A8_UNORM,
+        extent: VkExtent3D {
+            width: 64,
+            height: 32,
+            depth: 1,
+        },
+        mipLevels: 1,
+        arrayLayers: 1,
+        samples: SAMPLE_COUNT_1_BIT,
+        tiling: VkImageTiling::IMAGE_TILING_LINEAR,
+        usage: IMAGE_USAGE_TRANSFER_SRC_BIT,
+        ..Default::default()
+    };
+    let subresource = VkImageSubresource2 {
+        sType: VkStructureType::STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2,
+        pNext: std::ptr::null_mut(),
+        imageSubresource: VkImageSubresource {
+            aspectMask: IMAGE_ASPECT_COLOR_BIT,
+            mipLevel: 0,
+            arrayLayer: 0,
+        },
+    };
+    let out = device.get_device_image_subresource_layout(&VkDeviceImageSubresourceInfo {
+        sType: VkStructureType::STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO,
+        pCreateInfo: &image,
+        pSubresource: &subresource,
+        ..Default::default()
+    });
+    // The wrapper hands the driver a structure that already names itself.
+    assert_eq!(
+        out.sType,
+        VkStructureType::STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2
+    );
+    let layout = out.subresourceLayout;
+    assert!(layout.rowPitch >= 64 * 4, "rowPitch {}", layout.rowPitch);
+    assert!(
+        layout.size >= layout.rowPitch * 31 + 64 * 4,
+        "size {}",
+        layout.size
+    );
+    eprintln!(
+        "RAN: maintenance5 image layout on {}",
+        physical.properties().device_name()
+    );
+}
+
+#[test]
+fn map_range_sees_the_bytes_at_its_offset() {
+    let Some((_instance, physical, _qf, device)) = device14(&DeviceFeatures::new(), "a 1.4 device")
+    else {
+        return;
+    };
+    let buffer = Buffer::new(
+        &device,
+        BufferCreateInfo {
+            size: BYTES,
+            usage: BufferUsage::STORAGE_BUFFER,
+        },
+    )
+    .unwrap();
+    let req = buffer.memory_requirements();
+    let memory_type = physical
+        .find_memory_type(
+            req.memory_type_bits,
+            MemoryPropertyFlags::HOST_VISIBLE | MemoryPropertyFlags::HOST_COHERENT,
+        )
+        .unwrap();
+    let mut memory = DeviceMemory::allocate(&device, req.size, memory_type).unwrap();
+    let end = memory.size();
+    for (offset, size) in [(0, 0), (end, 1), (1, end), (u64::MAX, 2)] {
+        assert!(
+            matches!(
+                memory.map_range(offset, size),
+                Err(Error::InvalidArgument(_))
+            ),
+            "{offset}+{size}"
+        );
+    }
+    {
+        let mut all = memory.map().unwrap();
+        for (i, b) in all.as_slice_mut()[..256].iter_mut().enumerate() {
+            *b = i as u8;
+        }
+    }
+    {
+        let mut part = memory.map_range(100, 8).unwrap();
+        assert_eq!(part.as_slice(), [100, 101, 102, 103, 104, 105, 106, 107]);
+        part.as_slice_mut()[0] = 200;
+    }
+    assert_eq!(memory.map().unwrap().as_slice()[99..102], [99, 200, 101]);
+    eprintln!(
+        "RAN: vkMapMemory2 on {}",
         physical.properties().device_name()
     );
 }

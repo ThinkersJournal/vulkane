@@ -539,3 +539,12 @@ fn an_i64_kernel_is_declined_by_name() {
         other => panic!("wanted a walker decline, got {other:?}"),
     }
 }
+
+/// ROADMAP 8h: WGSL has no 64-bit integer, so a 64-bit element index in a 32-bit kernel is declined, not narrowed.
+#[test]
+fn a_64_bit_index_local_in_a_32_bit_kernel_is_declined() {
+    declined(
+        &vulkane_test_support::paged_kernel::paged_kernel(),
+        "local 3",
+    );
+}

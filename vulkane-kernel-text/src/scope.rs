@@ -20,6 +20,8 @@ pub(crate) struct Scope {
     pub(crate) float: bool,
     /// A viewed kernel ([`crate::view_interface`]) in a dialect that spells one.
     pub(crate) viewed: bool,
+    /// A 32-bit integer kernel with a 64-bit local, in a dialect that spells one.
+    pub(crate) index64: bool,
     pub(crate) block: [u32; 3],
     pub(crate) grid: [u32; 3],
     pub(crate) buffers: Vec<Decl>,
@@ -363,15 +365,22 @@ fn launch<'k>(
     Ok(launch)
 }
 
+/// Whether `elem` is a 64-bit local of a 32-bit integer kernel that `d` spells: an element index wider than the data.
+fn index64_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bool {
+    d.index64_lit(0, false).is_some()
+        && matches!(kernel.compute, ElementKind::I32 | ElementKind::U32)
+        && matches!(elem, ElementKind::I64 | ElementKind::U64)
+}
+
 /// Every local must be a scalar of the compute dtype.
 fn locals(d: &dyn Dialect, kernel: &KernelFn, viewed: bool) -> Result<(), LowerError> {
     // A viewed kernel's counters and extents are 32-bit integers of either signedness.
     let index = |e| viewed && matches!(e, ElementKind::I32 | ElementKind::U32);
-    match kernel
-        .locals
-        .iter()
-        .position(|l| l.lanes != 1 || !(buffer_elem_ok(d, kernel, l.elem) || index(l.elem)))
-    {
+    match kernel.locals.iter().position(|l| {
+        let ok =
+            buffer_elem_ok(d, kernel, l.elem) || index(l.elem) || index64_local(d, kernel, l.elem);
+        l.lanes != 1 || !ok
+    }) {
         Some(i) => Err(refuse(
             d.name(),
             kernel,
@@ -470,7 +479,13 @@ pub(crate) fn check(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, LowerEr
             ElementKind::I8 | ElementKind::U8 | ElementKind::I16 | ElementKind::U16
         )
     };
-    let narrow = buffers.iter().any(|b| is_narrow(b.elem))
+    let index64 = kernel
+        .locals
+        .iter()
+        .any(|l| index64_local(d, kernel, l.elem));
+    // A wide index mixes widths as a narrow kernel does: typed temporaries and casts.
+    let narrow = index64
+        || buffers.iter().any(|b| is_narrow(b.elem))
         || kernel.locals.iter().any(|l| is_narrow(l.elem))
         // An integer viewed kernel mixes `I32` and `U32` as a narrow one does: typed temporaries and casts.
         || (viewed && !float);
@@ -479,6 +494,7 @@ pub(crate) fn check(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, LowerEr
         narrow,
         float,
         viewed,
+        index64,
         block: launch.block,
         grid: launch.grid,
         buffers,

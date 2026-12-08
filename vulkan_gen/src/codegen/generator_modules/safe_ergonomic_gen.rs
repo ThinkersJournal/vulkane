@@ -45,7 +45,7 @@ use std::path::Path;
 
 use super::{GeneratorError, GeneratorResult};
 use crate::codegen::camel_to_snake;
-use crate::parser::vk_types::{CommandParam, VulkanCommand};
+use crate::parser::vk_types::{CommandParam, StructDefinition, VulkanCommand};
 
 /// Stats reported back to lib.rs for build-time logging.
 pub struct SafeErgonomicStats {
@@ -734,6 +734,65 @@ fn emit_file(target: Target, cmds: &[&VulkanCommand]) -> (String, usize, usize) 
 }
 
 /// Generate the ergonomic safe-extension traits (`DeviceSafeExt`, `InstanceSafeExt`, ...) from `functions.json` in `intermediate_dir`, into `output_dir`; commands whose shape it does not recognise are skipped and counted in the returned stats.
+/// Names of the structs that open with a fixed `sType` and `pNext`: the same ones `struct_gen` gives a
+/// `PNextChainable` impl.
+fn chainable_structs<'a>(
+    structs: &'a [StructDefinition],
+    known_structure_types: &HashSet<String>,
+) -> HashSet<&'a str> {
+    structs
+        .iter()
+        .filter(|s| !s.is_alias && s.category != "union")
+        .filter(|s| match s.members.as_slice() {
+            [first, second, ..] => {
+                first.name == "sType"
+                    && second.name == "pNext"
+                    && first.values.as_deref().is_some_and(|v| {
+                        let stype = v.split(',').next().unwrap_or("").trim();
+                        known_structure_types.contains(stype)
+                    })
+            }
+            _ => false,
+        })
+        .map(|s| s.name.as_str())
+        .collect()
+}
+
+/// The driver reads `sType` and `pNext` of a structure it is asked to fill, so an output structure starts with
+/// its own `sType` (and a null `pNext`, from the zeroing), not with all zeroes or uninitialized memory.
+fn set_output_stypes(body: &str, chainable: &HashSet<&str>) -> String {
+    const RAW: &str = "crate::raw::bindings::";
+    let init = |var: &str, ty: &str| {
+        format!("{var}.sType = <{ty} as crate::raw::PNextChainable>::STRUCTURE_TYPE;")
+    };
+    let is_chainable = |ty: &str| ty.strip_prefix(RAW).is_some_and(|n| chainable.contains(n));
+    let mut out = String::with_capacity(body.len());
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let single = trimmed
+            .strip_prefix("let mut ")
+            .and_then(|r| r.strip_suffix(" = unsafe { std::mem::zeroed() };"))
+            .and_then(|r| r.split_once(": "))
+            .filter(|(_, ty)| is_chainable(ty));
+        let array = trimmed
+            .strip_prefix("let mut __enumerate_buf: Vec<")
+            .and_then(|r| r.strip_suffix("> = Vec::with_capacity(__enumerate_count as usize);"))
+            .filter(|ty| is_chainable(ty));
+        if let Some((var, ty)) = single {
+            out.push_str(line);
+            out.push_str(&format!("        {}\n", init(var, ty)));
+        } else if let Some(ty) = array {
+            out.push_str(&format!(
+                "        let mut __enumerate_buf: Vec<{ty}> = (0..__enumerate_count).map(|_| {{ let mut e: {ty} = unsafe {{ std::mem::zeroed() }}; {} e }}).collect();\n",
+                init("e", ty)
+            ));
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
 pub fn generate_safe_ergonomic(
     intermediate_dir: &Path,
     output_dir: &Path,
@@ -743,6 +802,13 @@ pub fn generate_safe_ergonomic(
     let commands: Vec<VulkanCommand> = serde_json::from_str(&content)?;
 
     let uniq = unique_commands(&commands);
+    let structs_json =
+        fs::read_to_string(intermediate_dir.join("structs.json")).map_err(GeneratorError::Io)?;
+    let structs: Vec<StructDefinition> = serde_json::from_str(&structs_json)?;
+    let chainable = chainable_structs(
+        &structs,
+        &super::device_features_gen::load_known_structure_types(intermediate_dir),
+    );
 
     let mut by_target: std::collections::HashMap<&'static str, Vec<&VulkanCommand>> =
         std::collections::HashMap::new();
@@ -791,6 +857,7 @@ pub fn generate_safe_ergonomic(
             .unwrap_or_default();
 
         let (code, emitted, cmd_skipped) = emit_file(target, &cmds);
+        let code = set_output_stypes(&code, &chainable);
         stats.skipped += cmd_skipped;
 
         match target {
@@ -810,6 +877,25 @@ pub fn generate_safe_ergonomic(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chainable_outputs_name_themselves_and_others_are_left_alone() {
+        let body = "        let mut __enumerate_buf: Vec<crate::raw::bindings::VkA> = Vec::with_capacity(__enumerate_count as usize);\n\
+        let mut p: crate::raw::bindings::VkA = unsafe { std::mem::zeroed() };\n\
+        let mut q: crate::raw::bindings::VkB = unsafe { std::mem::zeroed() };\n\
+";
+        let out = set_output_stypes(body, &HashSet::from(["VkA"]));
+        assert!(out.contains("(0..__enumerate_count).map("), "{out}");
+        assert!(
+            out.contains("e.sType = <crate::raw::bindings::VkA as"),
+            "{out}"
+        );
+        assert!(
+            out.contains("p.sType = <crate::raw::bindings::VkA as"),
+            "{out}"
+        );
+        assert!(!out.contains("q.sType"), "{out}");
+    }
 
     fn mk_param(name: &str, type_name: &str, definition: &str) -> CommandParam {
         CommandParam {

@@ -14,6 +14,7 @@ use crate::tests::assert_valid;
 use crate::kernel_tests::reverse_kernel;
 
 use vulkane_test_support::atomic_wide_kernel;
+use vulkane_test_support::paged_kernel;
 use vulkane_test_support::wide_kernel;
 
 #[test]
@@ -113,4 +114,15 @@ fn a_64_bit_atomic_declares_int64_atomics_only_for_a_kernel_that_has_one() {
         .expect("lowers");
     assert!(!plain.source.contains("Int64Atomics"), "{}", plain.source);
     assert!(!plain.source.contains("OpAtomic"), "{}", plain.source);
+}
+
+/// ROADMAP 8h: 64-bit conditions and a 64-bit counter in a `U32` kernel. Each compares against a 64-bit zero or
+/// bound; a 32-bit one is a module no validator accepts.
+#[test]
+fn a_32_bit_kernel_with_64_bit_conditions_and_counter_validates() {
+    let g = SpirV
+        .lower_kernel(&paged_kernel::wide_conditions_kernel())
+        .expect("lowers");
+    assert_valid(&g);
+    assert_eq!(g.source.matches("OpCapability Int64").count(), 1);
 }

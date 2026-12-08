@@ -12,6 +12,7 @@ use unpopped::exec::MemorySpace;
 use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
+use vulkane_test_support::paged_kernel;
 use vulkane_test_support::{
     atomic_kernel, float_kernel, flow_kernel, grid_kernel, masked_kernel, narrow_kernel,
     private_kernel, reverse_kernel, subgroup_kernel, vector_kernel,
@@ -41,6 +42,11 @@ fn kernels() -> Vec<(String, KernelFn)> {
         ("atomic_racy".into(), atomic_kernel::atomic_kernel(true)),
         ("subgroup".into(), subgroup_kernel::subgroup_kernel(1, 128)),
         ("masked".into(), masked_kernel::masked_kernel()),
+        ("paged".into(), paged_kernel::paged_kernel()),
+        (
+            "wide_conditions".into(),
+            paged_kernel::wide_conditions_kernel(),
+        ),
     ];
     for (tag, ty) in [
         ("f32", ElementKind::F32),

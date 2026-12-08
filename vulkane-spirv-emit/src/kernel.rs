@@ -110,6 +110,28 @@ fn no_contraction(m: &mut rspirv::dr::Module) {
     }
 }
 
+/// Declare `Int64` for a module that has a 64-bit integer type but does not declare it yet: a 32-bit kernel reaches
+/// one through a local or a `Cast`.
+fn declare_int64(m: &mut rspirv::dr::Module) {
+    use rspirv::dr::{Instruction, Operand};
+    use rspirv::spirv::{Capability, Op};
+    let wide = m.types_global_values.iter().any(|i| {
+        i.class.opcode == Op::TypeInt && i.operands.first() == Some(&Operand::LiteralBit32(64))
+    });
+    let declared = m
+        .capabilities
+        .iter()
+        .any(|i| i.operands.first() == Some(&Operand::Capability(Capability::Int64)));
+    if wide && !declared {
+        m.capabilities.push(Instruction::new(
+            Op::Capability,
+            None,
+            None,
+            vec![Operand::Capability(Capability::Int64)],
+        ));
+    }
+}
+
 /// A `u32` id value as the compute dtype: a bitcast at 32 bits. At 64 bits it stays the `u32` the IR
 /// types an execution id as; the kernel reaches its dtype through a `Cast`.
 fn widen(e: &mut Em, u32_t: Word, x: Word) -> Result<Word, LowerError> {
@@ -541,7 +563,7 @@ fn begin_body<'k>(
         index: zero_u32,
         temps: HashMap::new(),
         strict: true,
-        int_leaves: m.params.is_some(),
+        int_leaves: m.params.is_some() || check::has_wide_index(kernel, m.fam),
         rte: [false; 3],
     });
     let kc = Kc {
@@ -597,6 +619,7 @@ pub(crate) fn lower(kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
     if fam.is_float() {
         no_contraction(&mut module);
     }
+    declare_int64(&mut module);
     let source = module.disassemble();
     let words = module.assemble();
     let generated = GeneratedKernel::new(kernel.name.clone(), source).with_words(words);

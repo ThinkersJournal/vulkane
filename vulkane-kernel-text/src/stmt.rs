@@ -143,7 +143,7 @@ impl W<'_> {
     /// multiplies and adds are not fused) or an integer leaf (a loop counter, an execution id).
     fn condition(&mut self, cond: &ScalarExpr) -> Result<String, LowerError> {
         let c = self.expr(cond)?;
-        if !self.sc.float && !self.sc.viewed {
+        if !self.sc.float && !self.sc.viewed && !self.sc.index64 {
             return Ok(self.d.truthy(&c, self.sc.signed));
         }
         let elem = self.elem_of(cond)?;
@@ -518,11 +518,11 @@ impl W<'_> {
     /// The counter local's element type and whether it is signed: the compute dtype's own, except in
     /// a float kernel, whose counters are `I32`/`U32` locals.
     fn counter(&self, local: u32) -> (ElementKind, bool) {
-        if !self.sc.float && !self.sc.viewed {
+        if !self.sc.float && !self.sc.viewed && !self.sc.index64 {
             return (self.kernel.compute, self.sc.signed);
         }
         let kind = self.kernel.locals[usize::try_from(local).expect("local id fits usize")].elem;
-        (kind, kind == ElementKind::I32)
+        (kind, matches!(kind, ElementKind::I32 | ElementKind::I64))
     }
 
     fn for_in_scope(
@@ -535,7 +535,7 @@ impl W<'_> {
         let (kind, signed) = self.counter(local);
         let (start, end, step) = (self.expr(start)?, self.expr(end)?, self.expr(step)?);
         let (eb, sb) = (format!("e{n}"), format!("s{n}"));
-        let (end_decl, step_decl) = if self.sc.float || self.sc.viewed {
+        let (end_decl, step_decl) = if self.sc.float || self.sc.viewed || self.sc.index64 {
             let ty = self.d.type_name(kind).unwrap_or_default();
             (
                 self.d.temp_typed(&ty, &eb, &end),
