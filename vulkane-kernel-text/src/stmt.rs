@@ -234,7 +234,12 @@ impl W<'_> {
         args: &[CallArg],
         result: Option<u32>,
     ) -> Result<(), LowerError> {
-        let mut text = Vec::with_capacity(args.len());
+        let mut text: Vec<String> = self
+            .d
+            .call_prefix()
+            .iter()
+            .map(|a| (*a).to_string())
+            .collect();
         for a in args {
             match a {
                 CallArg::Scalar(e) => text.push(self.expr(e)?),

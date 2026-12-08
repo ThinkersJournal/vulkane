@@ -308,6 +308,15 @@ pub trait Dialect {
     ) -> Option<String> {
         None
     }
+    /// The text the device functions are written before: where the entry begins in [`Self::prologue`].
+    fn entry_marker(&self) -> &'static str {
+        "void main()"
+    }
+    /// The arguments every device call passes first, which [`Self::function`] declares: the builtins of a dialect
+    /// whose builtins are entry parameters.
+    fn call_prefix(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// The closing of the entry function.
     fn epilogue(&self) -> &'static str;
     /// An integer literal in the compute dtype.

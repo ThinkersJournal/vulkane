@@ -47,6 +47,17 @@ pub fn lower_module(
         ));
     }
     let order = reached(m, entry);
+    // A typed atomic buffer is declared from the entry's accesses alone, and a callee's accesses would not match.
+    let atomics = |i: usize| scope::uses_atomics(&m.fns[i].body);
+    if dialect.typed_atomics()
+        && (atomics(entry as usize) || order.iter().any(|(i, _)| atomics(*i)))
+    {
+        return Err(refuse(
+            dialect.name(),
+            kernel,
+            "atomics in a module with device calls are not lowered yet",
+        ));
+    }
     let mut functions = String::new();
     for (i, bind) in &order {
         functions.push_str(&function(dialect, m, (*i, bind), kernel.compute, &sc)?);
@@ -54,7 +65,7 @@ pub fn lower_module(
     let mut body = String::new();
     stmt::emit_body(dialect, kernel, &sc, Some(&m.fns), (None, &[]), &mut body)?;
     let mut out = dialect.prologue_for(&sc.layout(kernel), false);
-    let Some(at) = out.find("void main()") else {
+    let Some(at) = out.find(dialect.entry_marker()) else {
         return Err(refuse(
             dialect.name(),
             kernel,

@@ -222,6 +222,38 @@ impl Dialect for WgslKernel {
         s
     }
 
+    fn function(
+        &self,
+        name: &str,
+        params: usize,
+        result: bool,
+        locals: usize,
+        signed: bool,
+    ) -> Option<String> {
+        let t = ty(signed);
+        // The entry's builtins are its parameters, so a function takes them too.
+        let mut args = vec!["lid: vec3<u32>".to_string(), "wid: vec3<u32>".to_string()];
+        args.extend((0..params).map(|a| format!("a{a}: {t}")));
+        let ret = if result {
+            format!(" -> {t}")
+        } else {
+            String::new()
+        };
+        let mut s = format!("fn {name}({}){ret} {{\n", args.join(", "));
+        for i in 0..locals {
+            let _ = writeln!(s, "    var l{i}: {t} = {};", self.lit(0, signed));
+        }
+        Some(s)
+    }
+
+    fn entry_marker(&self) -> &'static str {
+        "@compute"
+    }
+
+    fn call_prefix(&self) -> &'static [&'static str] {
+        &["lid", "wid"]
+    }
+
     fn epilogue(&self) -> &'static str {
         "}\n"
     }

@@ -1,4 +1,4 @@
-kind: device calls in GLSL and SPIR-V (`lower_module`)
+kind: device calls in GLSL, SPIR-V and WGSL (`lower_module`)
 ---
 ROADMAP 8g, first slice. `vulkane_kernel_text::lower_module(dialect, module, entry)` and
 `vulkane_glsl_emit::lower_module(module, entry)` write each function the entry reaches as a shader function, callees first,
@@ -9,5 +9,7 @@ called with. Array and struct
 arguments, `CallTuple`, `ExternCall`, floats and the other targets are typed declines or still `UnsupportedKernel`.
 `vulkane_spirv_emit::lower_module` lowers the same set as `OpFunction`/`OpFunctionCall`; `vulkane_kernel_text` also exports the
 shared callee limits and instance naming (`reached`, `callee_refusal`, `bind_of`, `bound`, `name_of`, `Bind`).
-Verified (GLSL and SPIR-V): a two-deep call with an early `Return` in a callee, and buffers bound through two calls in swapped order,
+`vulkane_wgsl_emit::lower_module` lowers the same set, passing the entry's `lid`/`wid` to each function and declining
+atomics in a module. `Dialect` also gains defaulted `entry_marker` and `call_prefix`.
+Verified (GLSL, SPIR-V and WGSL through naga): a two-deep call with an early `Return` in a callee, and buffers bound through two calls in swapped order,
 `spirv-val` clean and exact on NVIDIA and AMD.

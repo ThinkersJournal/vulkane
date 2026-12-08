@@ -332,6 +332,13 @@ fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
     }
 }
 
+/// Whether any statement (at any depth) applies an atomic.
+pub(crate) fn uses_atomics(block: &unpopped::kernel::Block) -> bool {
+    let mut places = BTreeSet::new();
+    atomic_places(block, &mut places);
+    !places.is_empty()
+}
+
 /// Whether any statement (at any depth) is a subgroup barrier or fence.
 pub(crate) fn uses_subgroup(block: &unpopped::kernel::Block) -> bool {
     use unpopped::exec::Scope as S;
