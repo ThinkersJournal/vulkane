@@ -235,10 +235,11 @@ impl W<'_> {
 
     /// The element `place` names, as an lvalue or rvalue.
     fn element(&mut self, place: &Place) -> Result<String, LowerError> {
-        if let Place::Logical { buffer, coords } = place
-            && self.sc.viewed
-        {
-            return self.viewed_element(*buffer, coords);
+        match place {
+            Place::Logical { buffer, coords } if self.sc.viewed => {
+                return self.viewed_element(*buffer, coords);
+            }
+            _ => {}
         }
         if !place_ok(place) {
             return Err(self.no(format!(
