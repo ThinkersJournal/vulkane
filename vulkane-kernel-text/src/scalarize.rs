@@ -12,13 +12,14 @@
 //! An assignment to a packed local evaluates **every** lane into a fresh temporary before it writes
 //! any lane, so `v = Pack(Extract(v, 1), Extract(v, 0))` swaps the lanes rather than copying one.
 //!
-//! What is not rewritten (a packed `Bitcast`, a `Qualified` packed operation, a packed operand of an
-//! operator that does not apply lane-wise, an `Extract` inside a statement this pass does not walk) is
-//! left alone or refused by name, and the emitter declines it as it did before.
+//! What has no lane-wise rewrite is refused by name: a packed local used whole (a vector load or store, a
+//! packed `Bitcast`, an operand of an operator that does not apply lane-wise), and a statement this pass does
+//! not walk.
 
 use unpopped::backend::LowerError;
 use unpopped::ir::ScalarExpr as E;
-use unpopped::kernel::{Block, KernelFn, LocalDecl, Place, Stmt};
+use unpopped::kernel::{Block, CollectiveKind, KernelFn, LocalDecl, Place, Stmt};
+use unpopped::types::map_children;
 
 fn refuse(kernel: &KernelFn, what: impl std::fmt::Display) -> LowerError {
     LowerError::UnsupportedKernel {
@@ -103,22 +104,27 @@ impl Pass<'_> {
         })
     }
 
-    /// `e` (scalar) with every `Extract` replaced by the lane it names.
+    /// `e` (scalar) with every `Extract` replaced by the lane it names. A packed local anywhere else in
+    /// `e` is refused.
     fn scalar(&self, e: &E) -> Result<E, LowerError> {
-        let b = |x: &E| self.scalar(x).map(Box::new);
-        Ok(match e {
-            E::Extract(x, i) => self.lane(x, usize::from(*i))?,
-            E::Add(x, y) => E::Add(b(x)?, b(y)?),
-            E::Sub(x, y) => E::Sub(b(x)?, b(y)?),
-            E::Mul(x, y) => E::Mul(b(x)?, b(y)?),
-            E::Div(x, y) => E::Div(b(x)?, b(y)?),
-            E::Unary(op, x) => E::Unary(*op, b(x)?),
-            E::Binary(op, x, y) => E::Binary(*op, b(x)?, b(y)?),
-            E::Fma(x, y, z) => E::Fma(b(x)?, b(y)?, b(z)?),
-            E::Select(c, x, y) => E::Select(b(c)?, b(x)?, b(y)?),
-            E::Cast(x, spec) => E::Cast(b(x)?, *spec),
-            other => other.clone(),
-        })
+        match e {
+            E::Extract(x, i) => self.lane(x, usize::from(*i)),
+            E::Local(v) => {
+                self.unpacked(*v)?;
+                Ok(e.clone())
+            }
+            other => map_children(other, &mut |c| self.scalar(c)),
+        }
+    }
+
+    /// Refuse a packed local where one scalar local is named.
+    fn unpacked(&self, local: u32) -> Result<(), LowerError> {
+        if self.lanes.contains_key(&local) {
+            return Err(self.no(format!(
+                "packed local {local} is used whole (a vector load, store or operand), which has no lane-wise lowering"
+            )));
+        }
+        Ok(())
     }
 
     fn place(&self, p: &Place) -> Result<Place, LowerError> {
@@ -134,7 +140,7 @@ impl Pass<'_> {
                 alloc: *alloc,
                 index: self.scalar(index)?,
             },
-            other => other.clone(),
+            _ => return Err(self.no("this kind of place is not lowered beside a packed local")),
         })
     }
 
@@ -185,10 +191,13 @@ impl Pass<'_> {
                 local: *local,
                 value: self.scalar(value)?,
             }),
-            Stmt::Load { local, place } => out.push(Stmt::Load {
-                local: *local,
-                place: self.place(place)?,
-            }),
+            Stmt::Load { local, place } => {
+                self.unpacked(*local)?;
+                out.push(Stmt::Load {
+                    local: *local,
+                    place: self.place(place)?,
+                });
+            }
             Stmt::Store { place, value } => out.push(Stmt::Store {
                 place: self.place(place)?,
                 value: self.scalar(value)?,
@@ -217,7 +226,101 @@ impl Pass<'_> {
                 unroll: *unroll,
                 body: self.block(body)?,
             }),
-            other => out.push(other.clone()),
+            Stmt::MaskedLoad {
+                local,
+                place,
+                mask,
+                fill,
+            } => {
+                self.unpacked(*local)?;
+                out.push(Stmt::MaskedLoad {
+                    local: *local,
+                    place: self.place(place)?,
+                    mask: self.scalar(mask)?,
+                    fill: self.scalar(fill)?,
+                });
+            }
+            Stmt::MaskedStore { place, value, mask } => out.push(Stmt::MaskedStore {
+                place: self.place(place)?,
+                value: self.scalar(value)?,
+                mask: self.scalar(mask)?,
+            }),
+            Stmt::AtomicRmw {
+                op,
+                place,
+                value,
+                old,
+                order,
+                scope,
+            } => {
+                old.map_or(Ok(()), |l| self.unpacked(l))?;
+                out.push(Stmt::AtomicRmw {
+                    op: *op,
+                    place: self.place(place)?,
+                    value: self.scalar(value)?,
+                    old: *old,
+                    order: *order,
+                    scope: *scope,
+                });
+            }
+            Stmt::AtomicCas {
+                place,
+                expected,
+                desired,
+                old,
+                order,
+                scope,
+            } => {
+                old.map_or(Ok(()), |l| self.unpacked(l))?;
+                out.push(Stmt::AtomicCas {
+                    place: self.place(place)?,
+                    expected: self.scalar(expected)?,
+                    desired: self.scalar(desired)?,
+                    old: *old,
+                    order: *order,
+                    scope: *scope,
+                });
+            }
+            Stmt::Collective {
+                kind,
+                value,
+                result,
+                scope,
+            } => {
+                self.unpacked(*result)?;
+                let kind = match kind {
+                    CollectiveKind::Shuffle { mode, operand } => CollectiveKind::Shuffle {
+                        mode: *mode,
+                        operand: self.scalar(operand)?,
+                    },
+                    CollectiveKind::Broadcast { lane } => CollectiveKind::Broadcast {
+                        lane: self.scalar(lane)?,
+                    },
+                    other => other.clone(),
+                };
+                out.push(Stmt::Collective {
+                    kind,
+                    value: self.scalar(value)?,
+                    result: *result,
+                    scope: *scope,
+                });
+            }
+            Stmt::Assume { cond } => out.push(Stmt::Assume {
+                cond: self.scalar(cond)?,
+            }),
+            Stmt::Break
+            | Stmt::Continue
+            | Stmt::Return
+            | Stmt::Barrier { .. }
+            | Stmt::Fence { .. }
+            | Stmt::ScheduleHint { .. } => out.push(s.clone()),
+            other => {
+                let name = format!("{other:?}");
+                let name = name.split([' ', '(', '{']).next().unwrap_or("a statement");
+                return Err(self.no(format!(
+                    "`Stmt::{name}` is not lowered in a kernel with packed locals"
+                )));
+            }
         }
         Ok(())
     }
