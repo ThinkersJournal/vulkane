@@ -518,29 +518,36 @@ impl Em {
     }
 
     /// The integer type of `kind` and its zero: the compute dtype's own when `kind` is it, else a
-    /// 32-bit integer (the counters and execution ids of a float kernel).
+    /// 64-bit integer for a 64-bit `kind` (a wide index) and a 32-bit one otherwise (the counters and
+    /// execution ids of a float kernel).
     pub(crate) fn int_zero(&mut self, kind: ElementKind) -> (Word, Word) {
         if Family::of(kind) == Some(self.fam) {
             return (self.t, self.iconst(0));
         }
         let signed = Family::of(kind).is_some_and(Family::is_signed);
+        if Family::of(kind).is_some_and(Family::is_wide) {
+            let ty = self.b.type_int(64, u32::from(signed));
+            return (ty, self.b.constant_bit64(ty, 0));
+        }
         let ty = self.b.type_int(32, u32::from(signed));
         (ty, self.b.constant_bit32(ty, 0))
     }
 
-    /// Wrapping `+`, `-` or `*` of two 32-bit integers that are not the compute dtype (a viewed kernel's indices).
+    /// Wrapping `+`, `-` or `*` of two 32- or 64-bit integers that are not the compute dtype (indices).
     pub(crate) fn index_arith(
         &mut self,
         op: IntOp,
         t: ElementKind,
         args: &[Word],
     ) -> Result<Spelling, LowerError> {
-        let signed = match t {
-            ElementKind::I32 => 1,
-            ElementKind::U32 => 0,
+        let (bits, signed) = match t {
+            ElementKind::I32 => (32, 1),
+            ElementKind::U32 => (32, 0),
+            ElementKind::I64 => (64, 1),
+            ElementKind::U64 => (64, 0),
             _ => return Ok(decline_index(op, t)),
         };
-        let ty = self.b.type_int(32, signed);
+        let ty = self.b.type_int(bits, signed);
         let r = match (op, args) {
             (IntOp::Add, &[a, b]) => self.b.i_add(ty, None, a, b),
             (IntOp::Sub, &[a, b]) => self.b.i_sub(ty, None, a, b),
@@ -683,7 +690,11 @@ impl Em {
     pub(crate) fn select(&mut self, c: Word, a: Word, b: Word) -> Result<Spelling, LowerError> {
         if !self.fam.is_float() {
             // `c != 0`, the integer twin of the float form below (an integer has no NaN).
-            let zero = self.iconst(0);
+            let zero = if self.is_wide_value(c) && !self.fam.is_wide() {
+                self.int_zero(ElementKind::U64).1
+            } else {
+                self.iconst(0)
+            };
             let cond = lo(self.b.i_not_equal(self.boolean, None, c, zero))?;
             return Ok(sp(lo(self.b.select(self.t, None, cond, a, b))?));
         }
@@ -742,6 +753,13 @@ impl Em {
     /// another type, or a value the dtype cannot hold exactly, is declined, not truncated.
     pub(crate) fn constant_int(&mut self, v: i64, t: ElementKind) -> Spelling {
         let other = self.int_leaves && t != self.dtype;
+        if other && matches!(t, ElementKind::I64 | ElementKind::U64) {
+            let signed = t == ElementKind::I64;
+            if signed || v >= 0 {
+                let ty = self.b.type_int(64, u32::from(signed));
+                return sp(self.b.constant_bit64(ty, v as u64));
+            }
+        }
         if (self.fam.is_float() || other) && matches!(t, ElementKind::I32 | ElementKind::U32) {
             // A float kernel's integers are its loop counters and indices: 32-bit leaves.
             let signed = t == ElementKind::I32;

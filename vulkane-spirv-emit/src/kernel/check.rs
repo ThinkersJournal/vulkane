@@ -247,7 +247,18 @@ fn check_param(kernel: &KernelFn, p: &Param, fam: Family) -> Result<(), LowerErr
     }
 }
 
-/// Every parameter must be a buffer of the compute dtype or an extent scalar, every local a scalar of the dtype.
+/// Whether `elem` is a 64-bit local of a 32-bit integer kernel: an element index wider than the data (ROADMAP 8h).
+fn wide_index(fam: Family, elem: ElementKind) -> bool {
+    matches!(fam, Family::I32 | Family::U32) && Family::of(elem).is_some_and(Family::is_wide)
+}
+
+/// Whether `kernel` has such a local, so its 64-bit index arithmetic is lowered.
+pub(super) fn has_wide_index(kernel: &KernelFn, fam: Family) -> bool {
+    kernel.locals.iter().any(|l| wide_index(fam, l.elem))
+}
+
+/// Every parameter must be a buffer of the compute dtype or an extent scalar, every local a scalar of the dtype
+/// (or a [`wide_index`]).
 pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<(), LowerError> {
     let viewed = viewed(kernel);
     if viewed {
@@ -260,7 +271,7 @@ pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<
     for (i, l) in kernel.locals.iter().enumerate() {
         // A viewed integer kernel's loop counters and extents are 32-bit integers of either sign.
         let counter = viewed && matches!(l.elem, ElementKind::I32 | ElementKind::U32);
-        let fits = counter || storage_ok(fam, l.elem);
+        let fits = counter || wide_index(fam, l.elem) || storage_ok(fam, l.elem);
         if l.lanes != 1 || !fits {
             return Err(refuse(
                 kernel,

@@ -4,8 +4,10 @@
 //! stay declined, and 64-bit atomics are a decline by name until their own slice.
 
 use unpopped::backend::{Backend, DtypeSupport, LowerError};
-use unpopped::kernel::{Block, BufferRole, Param};
-use unpopped_vocab::ElementKind::{Fp8E5M2, I64, U64};
+use unpopped::exec::LaunchShape;
+use unpopped::ir::ScalarExpr as E;
+use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
+use unpopped_vocab::ElementKind::{Fp8E5M2, I64, U32, U64};
 use unpopped_vocab::{ArchSku, TargetId};
 
 use crate::SpirV;
@@ -113,4 +115,53 @@ fn a_64_bit_atomic_declares_int64_atomics_only_for_a_kernel_that_has_one() {
         .expect("lowers");
     assert!(!plain.source.contains("Int64Atomics"), "{}", plain.source);
     assert!(!plain.source.contains("OpAtomic"), "{}", plain.source);
+}
+
+/// ROADMAP 8h: a `U32` kernel whose `U64` values are an `If` condition, a `For` counter and a `Select` condition.
+/// Each compares against a 64-bit zero or bound; a 32-bit one is a module no validator accepts.
+#[test]
+fn a_32_bit_kernel_with_64_bit_conditions_and_counter_validates() {
+    let wide = |v: i128| E::ConstInt(v, U64);
+    let narrow = |v: i128| E::ConstInt(v, U32);
+    let store = |value| Stmt::Store {
+        place: Place::Logical {
+            buffer: 0,
+            coords: vec![narrow(0)],
+        },
+        value,
+    };
+    let body = vec![
+        Stmt::For {
+            local: 0,
+            start: wide(0),
+            end: wide(4),
+            step: wide(1),
+            body: Block(vec![Stmt::If {
+                cond: E::Local(0),
+                then: Block(vec![store(narrow(1))]),
+                els: Block(vec![]),
+            }]),
+            unroll: Default::default(),
+        },
+        Stmt::Let {
+            local: 1,
+            init: wide(1),
+        },
+        store(E::Select(
+            Box::new(E::Local(1)),
+            Box::new(narrow(2)),
+            Box::new(narrow(3)),
+        )),
+    ];
+    let mut k = KernelFn::new(
+        "wide_conditions",
+        U32,
+        vec![Param::buffer("out", U32, BufferRole::Write, Some(1))],
+        vec![LocalDecl::scalar(U64); 2],
+        Block(body),
+    );
+    k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+    let g = SpirV.lower_kernel(&k).expect("lowers");
+    assert_valid(&g);
+    assert_eq!(g.source.matches("OpCapability Int64").count(), 1);
 }

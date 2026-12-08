@@ -6,3 +6,6 @@ kind: typed wrappers pass initialised output structures; push-descriptor set lay
 - Added: `DescriptorSetLayout::new_push_descriptor`, and `DeviceMemory::map_range` (`vkMapMemory2`).
 - Tests: `vkCmdPushDescriptorSet2` and a `maintenance5` device, run on AMD Radeon 610M and NVIDIA RTX 4070 Laptop; with the
   fix removed the `maintenance5` test fails on the returned `sType`.
+- Added (`vulkane-spirv-emit`): a 32-bit integer kernel may hold `I64`/`U64` locals as element indices (wrapping add,
+  subtract and multiply; other 64-bit operators still decline). `Int64` is declared for any module with a 64-bit type,
+  including one reached only through a `Cast`. A paged gather is tested on a device (indices below 2^32).

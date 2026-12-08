@@ -32,6 +32,16 @@ impl Em {
             .any(|i| i.result_id == Some(ty) && i.class.opcode == Op::TypeFloat)
     }
 
+    /// Whether the value `id` is a 64-bit integer.
+    pub(crate) fn is_wide_value(&self, id: Word) -> bool {
+        let ty = self.type_of(id);
+        self.b.module_ref().types_global_values.iter().any(|i| {
+            i.result_id == ty
+                && i.class.opcode == Op::TypeInt
+                && i.operands.first() == Some(&rspirv::dr::Operand::LiteralBit32(64))
+        })
+    }
+
     fn refusal(&self) -> Spelling {
         Spelling::Declined(Decline::UnsupportedDtypeForOp {
             op: DeclinedOp::Kernel,

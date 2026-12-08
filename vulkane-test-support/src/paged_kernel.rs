@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! ROADMAP row 8h: a paged gather. Thread `t` reads its page's physical number from `table`, forms the element
+//! index in `U64`, and copies `data[index]` to `out[t]`:
+//!
+//! `index = u64(table[t >> SHIFT]) * PAGE + u64(t & (PAGE - 1))`, `out[t] = data[index]`.
+//!
+//! The pages are stored in reverse order, so a gather that skips the table reads other cells. The index stays small
+//! (the buffers are small): this proves the 64-bit index path lowers and runs, not an index beyond 2^32.
+
+use unpopped::exec::{ExecId, LaunchShape};
+use unpopped::ir::BinaryOp::{BitAnd, Shr};
+use unpopped::ir::{CastSpec, RoundMode, Saturation, ScalarExpr as E};
+use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
+use unpopped_vocab::ElementKind::{U32, U64};
+
+/// Threads launched (one block) and the cells of each buffer.
+pub const THREADS: u32 = 256;
+/// log2 of the page size.
+pub const SHIFT: u32 = 4;
+/// Cells per page.
+pub const PAGE: u32 = 1 << SHIFT;
+
+fn c(v: u32) -> E {
+    E::ConstInt(i128::from(v), U32)
+}
+
+fn wide(e: E) -> E {
+    E::Cast(
+        Box::new(e),
+        CastSpec {
+            to: U64,
+            round: RoundMode::NearestEven,
+            sat: Saturation::Wrap,
+        },
+    )
+}
+
+fn at(buffer: u32, local: u32) -> Place {
+    Place::Logical {
+        buffer,
+        coords: vec![E::Local(local)],
+    }
+}
+
+/// The kernel. Buffers: `table`, `data`, `out`.
+pub fn paged_kernel() -> KernelFn {
+    let bin = |op, a, b| E::Binary(op, Box::new(a), Box::new(b));
+    let body = vec![
+        Stmt::Let {
+            local: 0,
+            init: E::Exec(ExecId::ThreadIdx(0)),
+        },
+        Stmt::Let {
+            local: 1,
+            init: bin(Shr, E::Local(0), c(SHIFT)),
+        },
+        Stmt::Load {
+            local: 2,
+            place: at(0, 1),
+        },
+        Stmt::Let {
+            local: 3,
+            init: E::Add(
+                Box::new(E::Mul(
+                    Box::new(wide(E::Local(2))),
+                    Box::new(E::ConstInt(i128::from(PAGE), U64)),
+                )),
+                Box::new(wide(bin(BitAnd, E::Local(0), c(PAGE - 1)))),
+            ),
+        },
+        Stmt::Load {
+            local: 4,
+            place: at(1, 3),
+        },
+        Stmt::Store {
+            place: at(2, 0),
+            value: E::Local(4),
+        },
+    ];
+    let mut locals = vec![LocalDecl::scalar(U32); 5];
+    locals[3] = LocalDecl::scalar(U64);
+    let mut k = KernelFn::new(
+        "paged",
+        U32,
+        vec![
+            Param::buffer("table", U32, BufferRole::Read, Some(1)),
+            Param::buffer("data", U32, BufferRole::Read, Some(1)),
+            Param::buffer("out", U32, BufferRole::Write, Some(1)),
+        ],
+        locals,
+        Block(body),
+    );
+    k.launch = Some(LaunchShape::new([THREADS, 1, 1], [1, 1, 1]));
+    k
+}
+
+/// The page table: logical page `p` lives at physical page `pages - 1 - p`.
+pub fn table() -> Vec<u32> {
+    let pages = THREADS / PAGE;
+    (0..THREADS)
+        .map(|p| (pages - 1).saturating_sub(p))
+        .collect()
+}
+
+/// The paged data cells, each distinct.
+pub fn data() -> Vec<u32> {
+    (0..THREADS).map(|i| 1000 + 3 * i).collect()
+}
+
+/// What `out[t]` must hold.
+pub fn expected(t: u32) -> u32 {
+    let phys = THREADS / PAGE - 1 - t / PAGE;
+    1000 + 3 * (phys * PAGE + t % PAGE)
+}
