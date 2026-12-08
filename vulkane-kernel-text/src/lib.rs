@@ -31,6 +31,7 @@ mod coverage;
 mod decline;
 mod dialect;
 mod expr;
+mod module;
 mod scalarize;
 mod scope;
 mod stmt;
@@ -42,6 +43,7 @@ pub use decline::{
     declined_by_name, declined_by_name_with,
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
+pub use module::lower_module;
 pub use scalarize::scalarize;
 pub use views::view_interface;
 
@@ -67,7 +69,7 @@ pub fn lower_kernel(
     let sc = scope::check(dialect, kernel)?;
     // The body first: a rounding conversion in it adds a declaration to the prologue.
     let mut body = String::new();
-    stmt::emit_body(dialect, kernel, &sc, &mut body)?;
+    stmt::emit_body(dialect, kernel, &sc, None, None, &mut body)?;
     let mut out = dialect.prologue_for(&sc.layout(kernel), stmt::uses_collective(&kernel.body));
     out.push_str(&body);
     out.push_str(dialect.epilogue());

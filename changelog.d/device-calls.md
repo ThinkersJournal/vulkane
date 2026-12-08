@@ -1,0 +1,8 @@
+kind: device calls in GLSL (`vulkane_glsl_emit::lower_module`)
+---
+ROADMAP 8g, first slice. `vulkane_kernel_text::lower_module(dialect, module, entry)` and
+`vulkane_glsl_emit::lower_module(module, entry)` write each function the entry reaches as a shader function, callees first,
+mirroring `unpopped-cpu-c`'s `lower_module`. `Dialect` gains a defaulted `function` method; a dialect without it declines.
+v1 is `I32`/`U32` without views: a callee takes scalars only and returns at most one value. Buffer, array and struct
+arguments, `CallTuple`, `ExternCall`, floats and the other targets are typed declines or still `UnsupportedKernel`.
+Verified: a two-deep call with an early `Return` in a callee, `spirv-val` clean and exact on NVIDIA and AMD.

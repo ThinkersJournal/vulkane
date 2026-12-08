@@ -296,6 +296,18 @@ pub trait Dialect {
     /// The header, buffer and shared declarations and the opening of the entry function, with the
     /// locals declared (one line each) at the top of the entry.
     fn prologue(&self, layout: &Layout) -> String;
+    /// The opening of a device function `name` of the compute dtype (ROADMAP 8g): `params` arguments `a0..`,
+    /// a result when `result`, and its `locals` declared; `None` where the dialect lowers no call.
+    fn function(
+        &self,
+        _name: &str,
+        _params: usize,
+        _result: bool,
+        _locals: usize,
+        _signed: bool,
+    ) -> Option<String> {
+        None
+    }
     /// The closing of the entry function.
     fn epilogue(&self) -> &'static str;
     /// An integer literal in the compute dtype.
