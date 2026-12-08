@@ -233,6 +233,44 @@ impl W<'_> {
         Ok(self.d.index(&format!("b{buffer}"), &at, true))
     }
 
+    /// The element a `Load` or `Store` reaches: [`Self::element`], or a byte-addressed place (ROADMAP 8h). Atomics call
+    /// `element` directly, so a raw atomic stays declined.
+    fn accessed(&mut self, place: &Place) -> Result<String, LowerError> {
+        let (name, offset, elem, base, is_buffer) = match place {
+            Place::Raw {
+                buffer,
+                byte_offset,
+                elem,
+            } if !self.sc.viewed => {
+                let slot = usize::try_from(*buffer).expect("buffer id fits usize");
+                let ParamKind::Buffer { elem: base, .. } = self.kernel.params[slot].kind else {
+                    return Err(self.no("a Raw place over a non-buffer"));
+                };
+                (format!("b{buffer}"), byte_offset, *elem, base, true)
+            }
+            Place::AllocRaw {
+                alloc,
+                byte_offset,
+                elem,
+            } => {
+                let slot = usize::try_from(*alloc).expect("alloc id fits usize");
+                let base = self.kernel.allocs[slot].elem;
+                (format!("a{alloc}"), byte_offset, *elem, base, false)
+            }
+            _ => return self.element(place),
+        };
+        let offset = self.expr(offset)?;
+        let four_bytes = matches!(elem, ElementKind::I32 | ElementKind::U32 | ElementKind::F32);
+        let index = self
+            .d
+            .raw_index(&offset)
+            .filter(|_| four_bytes && elem == base && elem == self.kernel.compute);
+        let Some(index) = index else {
+            return Err(self.no(format!("place {place:?} is not lowered")));
+        };
+        Ok(self.d.index(&name, &index, is_buffer))
+    }
+
     /// The element `place` names, as an lvalue or rvalue.
     fn element(&mut self, place: &Place) -> Result<String, LowerError> {
         match place {
@@ -300,7 +338,7 @@ impl W<'_> {
                 self.emit(&format!("l{local} = {v};"))
             }
             Stmt::Load { local, place } => {
-                let e = self.element(place)?;
+                let e = self.accessed(place)?;
                 let mut e = self.read_of(place, e)?;
                 if let Some(elem) = self.buffer_elem(place) {
                     e = self.d.buffer_read(elem, e);
@@ -308,7 +346,7 @@ impl W<'_> {
                 self.emit(&format!("l{local} = {e};"))
             }
             Stmt::Store { place, value } => {
-                let e = self.element(place)?;
+                let e = self.accessed(place)?;
                 let v = self.expr(value)?;
                 let mut v = self.pinned(v, place)?;
                 if let Some(elem) = self.buffer_elem(place) {

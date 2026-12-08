@@ -282,6 +282,10 @@ impl Dialect for Text {
         "glsl"
     }
 
+    fn raw_index(&self, byte_offset: &str) -> Option<String> {
+        Some(format!("(({byte_offset}) >> 2)"))
+    }
+
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
         self.params.as_ref()?;
         let mut at = format!("params.b{buffer}_base");
