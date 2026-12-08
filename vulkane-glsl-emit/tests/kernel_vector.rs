@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Packed values (`vec2`, `vec4`) in an `F32` kernel through GLSL (the kernel of `vulkane-spirv-emit`'s
 //! `vector_kernel` support): `Pack`, lane-wise `Add`/`Mul`/`Max` and `Extract`, with a lane swap that
-//! reads the lanes it overwrites. A float kernel's packed values are scalarized before lowering,
-//! so its source has no `vec` type; the integer tests at the end keep native vectors. One device run per lane, bit-exact against
+//! reads the lanes it overwrites. The two-lane float kernel keeps a native `vec2`; those with `Max` or three lanes are
+//! scalarized. One device run per lane, bit-exact against
 //! native `f32`; the fused, unswapped and swap-in-place mutants each differ from the reference.
 
 use vulkane_test_support::common;
@@ -72,23 +72,27 @@ fn the_fused_the_unswapped_and_the_in_place_kernels_would_fail_the_check() {
     }
 }
 
-/// The source is scalar (no `vec` type): each lane is a local, and the swap goes through temporaries
-/// (each lane evaluated before any is written). A control kernel with no packed local is untouched.
+/// A two-lane float kernel (`Pack`, `Mul`, `Add`, `Extract`) keeps a `precise vec2`; the kernels with a
+/// float `Max` or three lanes are scalarized and declare no vector.
 #[test]
-fn packed_values_become_scalar_lanes_with_the_swap_through_temporaries() {
+fn float_packed_values_are_precise_vectors_unless_the_kernel_is_scalarized() {
     let g = Glsl.lower_kernel(&vector_kernel(2, 0)).expect("lowers");
     assert!(
-        !g.source.contains("vec2") && !g.source.contains("vec4"),
+        g.source.contains("precise vec2 l2 = vec2(0.0);"),
         "{}",
         g.source
     );
-    // Lane locals plus two temporaries for each of the two assignments.
-    assert!(
-        g.source.matches("precise float l").count() >= 7,
-        "{}",
-        g.source
-    );
-    assert!(g.source.contains("const float"), "{}", g.source);
+    assert!(!g.source.contains("l3"), "{}", g.source);
+    for lanes in [3u8, 4] {
+        let g = Glsl.lower_kernel(&vector_kernel(lanes, 0)).expect("lowers");
+        assert!(!g.source.contains("vec3 l"), "{}", g.source);
+        assert!(!g.source.contains("vec4 l"), "{}", g.source);
+        assert!(
+            g.source.matches("precise float l").count() >= 7,
+            "{}",
+            g.source
+        );
+    }
 }
 
 /// A packed operand of an operator that is not lane-wise has no rewrite: a typed decline naming it.

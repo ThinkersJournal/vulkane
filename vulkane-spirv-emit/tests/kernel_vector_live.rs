@@ -69,6 +69,34 @@ fn the_fused_the_unswapped_and_the_in_place_kernels_would_fail_the_check() {
     }
 }
 
+/// The two-lane float kernel keeps a vector, and both its multiply and add are `NoContraction`.
+#[test]
+fn float_packed_values_are_native_vectors_with_no_contraction() {
+    let g = SpirV.lower_kernel(&vector_kernel(2, 0)).expect("lowers");
+    let text = &g.source;
+    // The multiply's result type is a two-lane vector type.
+    let words = |op: &str| -> Vec<&str> {
+        let line = text.lines().find(|l| l.contains(op)).unwrap_or_else(|| {
+            panic!(
+                "{op}:
+{text}"
+            )
+        });
+        line.split_whitespace().collect()
+    };
+    let ty = words("= OpFMul")[3];
+    let decl = words(&format!("{ty} = OpTypeVector"));
+    assert_eq!(
+        decl.last(),
+        Some(&"2"),
+        "{decl:?}
+{text}"
+    );
+    assert_eq!(text.matches("OpFMul").count(), 1, "{text}");
+    assert_eq!(text.matches("OpFAdd").count(), 1, "{text}");
+    assert_eq!(text.matches("NoContraction").count(), 2, "{text}");
+}
+
 /// An integer kernel keeps its packed values as `OpTypeVector` values.
 #[test]
 fn integer_packed_values_stay_native_vectors() {

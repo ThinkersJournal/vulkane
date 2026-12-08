@@ -538,7 +538,7 @@ impl Dialect for Text {
     fn temp_typed(&self, ty: &str, name: &str, rhs: &str) -> String {
         // A float temporary is `precise`: glslang then decorates every operation contributing to it
         // `NoContraction`, so a driver cannot fuse `a * b + c` into an FMA the source does not ask for.
-        let precise = if matches!(ty, "float" | "double" | "float16_t") {
+        let precise = if matches!(ty, "float" | "double" | "float16_t" | "vec2" | "vec4") {
             "precise "
         } else {
             ""
@@ -617,6 +617,10 @@ impl Dialect for Text {
         s.push_str(&crate::fp8::helpers(layout));
         s.push_str("void main()\n{\n");
         for i in 0..layout.locals {
+            if let Some(n) = self.lanes.get(i).filter(|n| self.float && **n > 1) {
+                let _ = writeln!(s, "    precise vec{n} l{i} = vec{n}(0.0);");
+                continue;
+            }
             if self.float {
                 let (ty, zero) = layout
                     .local_elems
@@ -757,11 +761,20 @@ impl Dialect for Text {
     }
 
     fn native_vectors(&self) -> bool {
-        !(self.float || self.wide || self.index64 || self.params.is_some())
+        !(self.double
+            || self.half
+            || self.bf16
+            || self.wide
+            || self.index64
+            || self.params.is_some())
     }
 
     fn vector(&self, op: VectorOp, lanes: u8, args: &[String], signed: bool) -> Option<String> {
-        let ty = if signed { "ivec" } else { "uvec" };
+        let ty = match (self.float, signed) {
+            (true, _) => "vec",
+            (false, true) => "ivec",
+            (false, false) => "uvec",
+        };
         Some(match (op, args) {
             (VectorOp::Pack, _) => format!("{ty}{lanes}({})", args.join(", ")),
             (VectorOp::Extract(i), [v]) => format!("{v}[{i}]"),

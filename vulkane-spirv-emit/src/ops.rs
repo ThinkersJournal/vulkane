@@ -833,11 +833,15 @@ impl Em {
         let t = self.t;
         let v = self.b.type_vector(t, u32::from(lanes));
         let (min, max) = (self.int_minmax(false), self.int_minmax(true));
+        let float = self.dtype == ElementKind::F32;
         let id = match (op, args) {
             (VectorOp::Pack, _) => self.b.composite_construct(v, None, args.iter().copied()),
             (VectorOp::Extract(i), &[x]) => self.b.composite_extract(t, None, x, [u32::from(i)]),
+            (VectorOp::Add, &[a, b]) if float => self.b.f_add(v, None, a, b),
             (VectorOp::Add, &[a, b]) => self.b.i_add(v, None, a, b),
+            (VectorOp::Sub, &[a, b]) if float => self.b.f_sub(v, None, a, b),
             (VectorOp::Sub, &[a, b]) => self.b.i_sub(v, None, a, b),
+            (VectorOp::Mul, &[a, b]) if float => self.b.f_mul(v, None, a, b),
             (VectorOp::Mul, &[a, b]) => self.b.i_mul(v, None, a, b),
             (VectorOp::Min, &[a, b]) => Ok(self.gl_on(v, min, &[a, b])?),
             (VectorOp::Max, &[a, b]) => Ok(self.gl_on(v, max, &[a, b])?),

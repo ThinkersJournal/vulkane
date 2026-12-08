@@ -12,13 +12,15 @@ pub(crate) fn native(d: &dyn Dialect, kernel: &KernelFn) -> bool {
     d.native_vectors() && native_vector_kernel(kernel)
 }
 
-/// An `I32`/`U32` kernel whose every local and buffer has the compute dtype, whose packed locals have
+/// An `I32`/`U32`/`F32` kernel whose every local and buffer has the compute dtype, whose packed locals have
 /// 2 or 4 lanes, and whose packed values are built and used only by `Pack`, `Add`, `Sub`, `Mul`, `Min`,
-/// `Max` and `Extract`: an emitter with native vector types can lower it without [`crate::scalarize`].
+/// `Max` (`Min`/`Max` for integers only: a float one is a NaN-propagating composition) and `Extract`: an emitter with native vector types can lower it without [`crate::scalarize`].
 #[must_use]
 pub fn native_vector_kernel(kernel: &KernelFn) -> bool {
-    matches!(kernel.compute, ElementKind::I32 | ElementKind::U32)
-        && kernel.locals.iter().any(|l| l.lanes > 1)
+    matches!(
+        kernel.compute,
+        ElementKind::I32 | ElementKind::U32 | ElementKind::F32
+    ) && kernel.locals.iter().any(|l| l.lanes > 1)
         && kernel
             .locals
             .iter()
@@ -41,10 +43,10 @@ fn packed(kernel: &KernelFn, e: &E) -> bool {
     match e {
         E::Local(v) => is_packed(kernel, *v),
         E::Pack(xs) => xs.iter().all(|x| scalar(kernel, x)),
-        E::Add(a, b)
-        | E::Sub(a, b)
-        | E::Mul(a, b)
-        | E::Binary(BinaryOp::Min | BinaryOp::Max, a, b) => packed(kernel, a) && packed(kernel, b),
+        E::Add(a, b) | E::Sub(a, b) | E::Mul(a, b) => packed(kernel, a) && packed(kernel, b),
+        E::Binary(BinaryOp::Min | BinaryOp::Max, a, b) => {
+            kernel.compute != ElementKind::F32 && packed(kernel, a) && packed(kernel, b)
+        }
         _ => false,
     }
 }
