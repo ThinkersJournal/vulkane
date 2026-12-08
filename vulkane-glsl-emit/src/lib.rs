@@ -98,6 +98,8 @@ fn has_atomic(block: &Block) -> bool {
 /// [`LowerError::UnsupportedKernel`] naming what is not lowered.
 pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerError> {
     let text = dialect::Text {
+        // A module function declines packed locals, so there are none to declare.
+        lanes: Vec::new(),
         index64: false,
         wide: false,
         signed: false,
