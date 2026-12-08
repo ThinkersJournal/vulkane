@@ -98,6 +98,7 @@ fn has_atomic(block: &Block) -> bool {
 /// [`LowerError::UnsupportedKernel`] naming what is not lowered.
 pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerError> {
     let text = dialect::Text {
+        index64: false,
         wide: false,
         signed: false,
         float: false,

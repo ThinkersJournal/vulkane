@@ -4,7 +4,8 @@
 
 use unpopped::backend::LowerError;
 use unpopped::exec::{AllocDecl, Extent, MemorySpace};
-use unpopped_vocab::ElementKind::U32;
+use unpopped::kernel::LocalDecl;
+use unpopped_vocab::ElementKind::{I64, U32};
 use vulkane_test_support::call_kernel::{
     buffer_module, module, struct_module, struct_want, tuple_module, tuple_want,
 };
@@ -67,6 +68,18 @@ fn an_allocation_in_a_callee_is_declined_by_name() {
     match vulkane_glsl_emit::lower_module(&m, 0) {
         Err(LowerError::UnsupportedKernel { detail }) => {
             assert!(detail.contains("an allocation in a callee"), "{detail}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_64_bit_index_local_in_a_module_is_declined_by_name() {
+    let mut m = module();
+    m.fns[0].locals.push(LocalDecl::scalar(I64));
+    match vulkane_glsl_emit::lower_module(&m, 0) {
+        Err(LowerError::UnsupportedKernel { detail }) => {
+            assert!(detail.contains("64-bit index locals"), "{detail}")
         }
         other => panic!("{other:?}"),
     }

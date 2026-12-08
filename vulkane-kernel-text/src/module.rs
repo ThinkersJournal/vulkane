@@ -52,6 +52,13 @@ pub fn lower_module(
             "device calls are lowered in I32 and U32 kernels without views only",
         ));
     }
+    if sc.index64 {
+        return Err(refuse(
+            dialect.name(),
+            kernel,
+            "64-bit index locals in a module with device calls are not lowered yet",
+        ));
+    }
     let order = reached(m, entry);
     if dialect.typed_atomics() {
         // A typed atomic buffer is declared once, so an atomic anywhere in the module types it. A dialect that
@@ -291,6 +298,7 @@ fn function(
         narrow: false,
         float: false,
         viewed: false,
+        index64: false,
         block: entry.block,
         grid: entry.grid,
         buffers: Vec::new(),
