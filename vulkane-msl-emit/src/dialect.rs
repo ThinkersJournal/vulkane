@@ -72,6 +72,17 @@ pub(crate) struct IntKernel {
     pub(crate) signed: bool,
     /// The params block of a viewed kernel.
     pub(crate) params: Option<ParamsBlock>,
+    /// Whether a 32-bit integer kernel has a 64-bit local (an element index).
+    pub(crate) index64: bool,
+}
+
+/// The Metal type of a 64-bit integer element.
+fn long_ty(elem: ElementKind) -> Option<&'static str> {
+    match elem {
+        ElementKind::I64 => Some("long"),
+        ElementKind::U64 => Some("ulong"),
+        _ => None,
+    }
 }
 
 fn ty(signed: bool) -> &'static str {
@@ -282,6 +293,18 @@ impl Dialect for IntKernel {
         self.wide
     }
 
+    fn index64_lit(&self, v: i64, signed: bool) -> Option<String> {
+        // The bit pattern as an unsigned literal, so `i64::MIN` needs no negation.
+        let bits = v as u64;
+        self.index64.then(|| {
+            if signed {
+                format!("((long){bits}ul)")
+            } else {
+                format!("{bits}ul")
+            }
+        })
+    }
+
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
         self.params.as_ref().map(|_| view_offset(buffer, coords))
     }
@@ -295,7 +318,7 @@ impl Dialect for IntKernel {
         let name = match t {
             ElementKind::I32 => "int",
             ElementKind::U32 => "uint",
-            other => narrow_ty(other)?,
+            other => narrow_ty(other).or_else(|| long_ty(other).filter(|_| self.index64))?,
         };
         (!self.wide).then(|| name.to_string())
     }
@@ -322,7 +345,7 @@ impl Dialect for IntKernel {
         let target = match to {
             ElementKind::I32 => "int",
             ElementKind::U32 => "uint",
-            other => narrow_ty(other)?,
+            other => narrow_ty(other).or_else(|| long_ty(other).filter(|_| self.index64))?,
         };
         Some(format!("(({target})({x}))"))
     }
@@ -376,6 +399,14 @@ impl Dialect for IntKernel {
         for i in 0..layout.locals {
             if let Some(nt) = layout.local_elems.get(i).copied().and_then(narrow_ty) {
                 let _ = writeln!(s, "    {nt} l{i} = ({nt})0;");
+            } else if let Some(lt) = layout
+                .local_elems
+                .get(i)
+                .copied()
+                .and_then(long_ty)
+                .filter(|_| self.index64)
+            {
+                let _ = writeln!(s, "    {lt} l{i} = ({lt})0;");
             } else if let Some(e) = layout.local_elems.get(i).filter(|_| self.params.is_some()) {
                 // A viewed kernel's counters and extents keep their own signedness.
                 let signed = *e == ElementKind::I32;

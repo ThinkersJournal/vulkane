@@ -36,6 +36,9 @@
 //! `shaderInt64`, and for atomics `shaderBufferInt64Atomics` (buffers) or `shaderSharedInt64Atomics`
 //! (`groupshared`): the host's check. A scalar parameter keeps the Slang decline.
 //!
+//! And a 32-bit integer kernel with `I64`/`U64` index locals (add, subtract, multiply), which the Slang emitter
+//! declines; the device needs `shaderInt64`.
+//!
 //! The scope and the declined set are otherwise the Slang emitter's: scalar elementwise, no params, no
 //! f16/bf16, no polyfilled ops. A decline from `Slang` is returned unchanged except that its text
 //! still says `slang backend`; the variant is what callers match on.
@@ -230,6 +233,10 @@ impl Backend for Hlsl {
         if matches!(kernel.compute, ElementKind::I64 | ElementKind::U64) {
             // What Slang declines at 64 bits (`U64`, 64-bit atomics, ...) this crate's dialect may spell.
             return slang.or_else(|e| kernel_dialect::lower_wide(kernel).ok_or(e));
+        }
+        if kernel_dialect::has_index64(kernel) {
+            // Likewise 64-bit element indices in a 32-bit kernel (ROADMAP row 8h).
+            return slang.or_else(|e| kernel_dialect::lower_index64(kernel).ok_or(e));
         }
         slang
     }

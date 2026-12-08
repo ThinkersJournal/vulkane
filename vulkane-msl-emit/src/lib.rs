@@ -24,6 +24,9 @@
 //! is `atomic_thread_fence` at threadgroup or device scope with `memory_order_seq_cst`: **every
 //! `MemoryOrder` collapses to the strongest**, stronger than asked, never weaker.
 //!
+//! `I64`/`U64` locals in an `I32`/`U32` kernel (element indices: add, subtract, multiply; ROADMAP row 8h) are
+//! `long`/`ulong`.
+//!
 //! `F32` and `F16` kernels lower through `float.rs` (`half` buffers, locals and literals `1.5h`; half to or from `F32` is
 //! `static_cast`, round to nearest even per MSL 2.23; half to or from an integer is declined, not guessed): `#pragma METAL fp math_mode(safe)` and `contract(off)` (Metal 3.2;
 //! fast math is Metal's default: no NaN, INF or signed zeros, reassociation and fusion allowed; `safe` leaves FP
@@ -243,7 +246,13 @@ impl Backend for Msl {
                     ),
                 });
             }
+            let index64 = !wide
+                && kernel
+                    .locals
+                    .iter()
+                    .any(|l| matches!(l.elem, ElementKind::I64 | ElementKind::U64));
             let d = dialect::IntKernel {
+                index64,
                 wide,
                 signed,
                 params,

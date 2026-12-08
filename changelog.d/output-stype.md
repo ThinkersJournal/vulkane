@@ -11,3 +11,5 @@ kind: typed wrappers pass initialised output structures; push-descriptor set lay
   including one reached only through a `Cast`. A paged gather is tested on a device (indices below 2^32).
 - Added (`vulkane-glsl-emit`, `vulkane-kernel-text`): the same 64-bit index locals through GLSL, with the paged gather
   on a device. `vulkane_kernel_text::Dialect` gains `index64_lit` (default `None`, so other dialects still decline).
+- Added (`vulkane-hlsl-emit`, `vulkane-msl-emit`): the same 64-bit index locals. HLSL is tested on a device; the MSL
+  text is compiled by the Metal CI job and not run. WGSL still declines them.
