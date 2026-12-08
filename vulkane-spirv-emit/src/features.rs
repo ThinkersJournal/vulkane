@@ -12,7 +12,7 @@
 //! check before it creates the pipeline.
 
 use rspirv::dr::{Operand, load_words};
-use rspirv::spirv::{Capability, ExecutionMode};
+use rspirv::spirv::{Capability, ExecutionMode, Op};
 
 /// What a module requires of the device it runs on, read from its `OpCapability` list.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -57,6 +57,12 @@ pub struct RequiredFeatures {
     pub rounding_mode_rte_f32: bool,
     /// `RoundingModeRTE 64`: `shaderRoundingModeRTEFloat64`.
     pub rounding_mode_rte_f64: bool,
+    /// `FMAKHR` over a 16-bit float: `VK_KHR_shader_fma` with `shaderFmaFloat16`.
+    pub shader_fma_f16: bool,
+    /// `FMAKHR` over `f32`: `shaderFmaFloat32`.
+    pub shader_fma_f32: bool,
+    /// `FMAKHR` over `f64`: `shaderFmaFloat64`.
+    pub shader_fma_f64: bool,
 }
 
 /// The device features `words` (a SPIR-V module) requires, or why it could not be read.
@@ -109,6 +115,32 @@ pub fn required_features(words: &[u32]) -> Result<RequiredFeatures, String> {
                 }
                 _ => {}
             }
+        }
+    }
+    // `FMAKHR` names no width: read the result type of each `OpFmaKHR` (a float, or a vector of one).
+    let types = &module.types_global_values;
+    let find = |id| types.iter().find(|t| t.result_id == Some(id));
+    for inst in module
+        .functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.instructions)
+    {
+        if inst.class.opcode != Op::FmaKHR {
+            continue;
+        }
+        let mut ty = inst.result_type.and_then(find);
+        if let Some(v) = ty.filter(|t| t.class.opcode == Op::TypeVector) {
+            ty = match v.operands.first() {
+                Some(&Operand::IdRef(lane)) => find(lane),
+                _ => None,
+            };
+        }
+        match ty.and_then(|t| t.operands.first()) {
+            Some(Operand::LiteralBit32(16)) => need.shader_fma_f16 = true,
+            Some(Operand::LiteralBit32(32)) => need.shader_fma_f32 = true,
+            Some(Operand::LiteralBit32(64)) => need.shader_fma_f64 = true,
+            _ => return Err("an OpFmaKHR whose result type is not a float".to_string()),
         }
     }
     Ok(need)

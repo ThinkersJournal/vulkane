@@ -156,6 +156,17 @@ pub fn arith_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     (a, b, want)
 }
 
+/// [`vector_kernel`] with `v = fma(x, x, y)` in every lane, `x` and `y` splatted.
+pub fn fma_kernel(lanes: u8, store: u8) -> KernelFn {
+    let mut k = vector_kernel(lanes, store);
+    let splat = |local: u32| Box::new(E::Pack(vec![E::Local(local); usize::from(lanes)]));
+    k.body.0[3] = Stmt::Assign {
+        local: 2,
+        value: E::Fma(splat(0), splat(0), splat(1)),
+    };
+    k
+}
+
 /// [`arith_kernel`] with `v = Min(v * v, v)` or `Max(v * v, v)`: `v * v` ties `v` at the zeros and at
 /// one, so `-0.0` shows which operand a tie takes, and the data's NaN shows propagation.
 pub fn minmax_kernel(lanes: u8, store: u8, is_max: bool) -> KernelFn {

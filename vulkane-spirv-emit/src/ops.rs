@@ -835,6 +835,28 @@ impl Em {
 }
 
 impl Em {
+    /// `a * b + c` with one rounding: `OpFmaKHR` (`SPV_KHR_fma`) over scalars or vectors of type `ty`. GLSL.std.450 `Fma`
+    /// is not used: Vulkan lets it round twice. A `Bf16` kernel declines, as does an integer one.
+    pub(crate) fn fma(
+        &mut self,
+        ty: Word,
+        a: Word,
+        b: Word,
+        c: Word,
+    ) -> Result<Spelling, LowerError> {
+        if !matches!(
+            self.dtype,
+            ElementKind::F16 | ElementKind::F32 | ElementKind::F64
+        ) {
+            return Ok(Spelling::Declined(Decline::UnsupportedDtypeForOp {
+                op: DeclinedOp::Fma,
+                dtype: self.dtype,
+                why: "OpFmaKHR is lowered for F16, F32 and F64 kernels only".to_string(),
+            }));
+        }
+        Ok(sp(lo(self.b.fma_khr(ty, None, a, b, c))?))
+    }
+
     /// `Pack`, `Extract`, `Add`, `Sub`, `Mul`, `Min` or `Max` on an `OpTypeVector` of `lanes` compute-dtype lanes.
     pub(crate) fn vector(
         &mut self,
@@ -863,6 +885,7 @@ impl Em {
                 Ok(self.nan_minmax_on(v, bl, op == VectorOp::Max, a, b)?)
             }
             (VectorOp::Min, &[a, b]) => Ok(self.gl_on(v, min, &[a, b])?),
+            (VectorOp::Fma, &[a, b, c]) => return self.fma(v, a, b, c),
             (VectorOp::Max, &[a, b]) => Ok(self.gl_on(v, max, &[a, b])?),
             _ => {
                 return Ok(Spelling::Declined(Decline::UnsupportedOp {

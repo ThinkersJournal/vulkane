@@ -149,7 +149,9 @@
 //! - Schedule: `Scalar` only, single output, no runtime `Param`s.
 //! - The same declined set as `unpopped-slang`: `Erf`, `Erfc`, `Gelu`, `Lgamma`, `Cbrt`, `Asinh`,
 //!   `Acosh`, `Atanh`, `Copysign`, `Nextafter`, `Fma`, `Cast`, `Bitcast`, so the emitters can be
-//!   checked against each other on the same ops.
+//!   checked against each other on the same ops. The kernel path lowers `Fma` in `F16`, `F32` and `F64`
+//!   kernels as `OpFmaKHR`; the host enables `VK_KHR_shader_fma` and the width's `shaderFmaFloat*`
+//!   (see [`required_features`]).
 
 mod accuracy;
 mod bf16;
@@ -382,6 +384,15 @@ pub(crate) fn lower_body(
         }
         e.select(c, a, b)
     };
+    let fma = |a: String, b: String, c: String| {
+        let mut e = em.borrow_mut();
+        let (a, b, c) = (e.resolve(&a), e.resolve(&b), e.resolve(&c));
+        if let Some(no) = e.refuse_operands(&[a, b, c]) {
+            return Ok(no);
+        }
+        let t = e.t;
+        e.fma(t, a, b, c)
+    };
     let constant = |v: f64| Ok(em.borrow_mut().constant(v));
     let const_int = |v: i128, t: ElementKind| match i64::try_from(v) {
         Ok(v) => Ok(em.borrow_mut().constant_int(v, t)),
@@ -431,7 +442,7 @@ pub(crate) fn lower_body(
     // Spelling a hoisted temporary needs no type name here (the `temp` seam emits no text).
     let type_name = |_t: ElementKind| Some(String::new());
     let lowering = match kernel {
-        Some(k) => with_kernel_seams(lowering.cast(&cast).type_name(&type_name), k),
+        Some(k) => with_kernel_seams(lowering.cast(&cast).fma(&fma).type_name(&type_name), k),
         None => lowering,
     };
     let (prelude, root) = lower_dag(&ExprDag::from_expr(body), "spirv", &lowering.build())?;
