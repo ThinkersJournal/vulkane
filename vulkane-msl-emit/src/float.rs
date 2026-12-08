@@ -15,6 +15,7 @@
 
 use std::fmt::Write;
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::ReduceOp;
 use unpopped::ir::{BinaryOp, RoundMode, UnaryOp};
@@ -36,6 +37,8 @@ pub(crate) struct MslFloat {
     pub(crate) ids: Ids,
     /// The params block of a viewed kernel.
     pub(crate) params: Option<ParamsBlock>,
+    /// The lane count of each local of a kernel kept as native vectors; empty otherwise.
+    pub(crate) lanes: Vec<u8>,
 }
 
 fn elem(t: ElementKind) -> Option<(&'static str, &'static str)> {
@@ -109,6 +112,11 @@ fn spell_float_collective(c: &SubgroupCollective<'_>) -> Result<String, String> 
             "the float subgroup collective {other:?} is declined: only Sum, Max and Min of an F32 kernel are lowered (Prod, Mean, shuffles, votes, broadcasts and half or bfloat are unmeasured or outside the board 506 A ruling)"
         )),
     }
+}
+
+/// The lane-wise NaN-propagating pick, `a` on ties (`select(f, t, c)` takes `t` where `c` holds).
+fn nan_pick(a: &str, b: &str, cmp: &str) -> String {
+    format!("select(select(select({b}, {a}, {a} {cmp} {b}), {b}, isnan({b})), {a}, isnan({a}))")
 }
 
 impl Dialect for MslFloat {
@@ -283,7 +291,11 @@ impl Dialect for MslFloat {
                 .copied()
                 .and_then(elem)
                 .unwrap_or(("float", "0.0f"));
-            let _ = writeln!(s, "    {t} l{i} = {zero};");
+            if let Some(n) = self.lanes.get(i).filter(|n| **n > 1) {
+                let _ = writeln!(s, "    {t}{n} l{i} = {t}{n}({zero});");
+            } else {
+                let _ = writeln!(s, "    {t} l{i} = {zero};");
+            }
         }
         s
     }
@@ -311,6 +323,23 @@ impl Dialect for MslFloat {
             return Some(format!("({a} {sym} {b} ? {one} : {zero})"));
         }
         operator(BIT_OPS, op).map(|sym| format!("({a} {sym} {b})"))
+    }
+
+    fn native_vectors(&self) -> bool {
+        !(self.half || self.bf16 || self.params.is_some())
+    }
+
+    fn vector(&self, op: VectorOp, lanes: u8, args: &[String], _signed: bool) -> Option<String> {
+        Some(match (op, args) {
+            (VectorOp::Pack, _) => format!("float{lanes}({})", args.join(", ")),
+            (VectorOp::Extract(i), [v]) => format!("{v}[{i}]"),
+            (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
+            (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
+            (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Min, [a, b]) => nan_pick(a, b, "<="),
+            (VectorOp::Max, [a, b]) => nan_pick(a, b, ">="),
+            _ => return None,
+        })
     }
 
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String {

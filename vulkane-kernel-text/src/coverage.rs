@@ -68,9 +68,12 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         Stmt::SetPtr { .. } => Coverage::Row(
             "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
         ),
-        Stmt::Call { .. } | Stmt::CallTuple { .. } | Stmt::ExternCall { .. } => {
-            Coverage::Row("ROADMAP row 8g: device function calls are not lowered yet")
+        Stmt::Call { .. } | Stmt::CallTuple { .. } => {
+            Coverage::Row("ROADMAP row 8g: device function calls are lowered by `lower_module` only")
         }
+        Stmt::ExternCall { .. } => Coverage::Row(
+            "ROADMAP row 8g: declined (see `declined_extern`); no target of this repository has its inline asm or linked symbol",
+        ),
         Stmt::Mma { .. } | Stmt::MatrixLoad { .. } | Stmt::MatrixStore { .. } => Coverage::Row(
             "ROADMAP row 8j: matrix multiply-accumulate waits on a device with the extension (SPIR-V, GLSL) and on Unpopped's tile statements (Metal)",
         ),

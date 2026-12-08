@@ -4,8 +4,9 @@
 use unpopped::exec::{AllocDecl, ExecId, Extent, LaunchShape, MemorySpace, Scope};
 use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{
-    AtomicOp, Block, BufferRole, CallArg, GroupKind, KernelFn, LocalDecl, LocalGroup, MemoryOrder,
-    Module, Param, ParamKind, Place, Stmt, StructField,
+    AtomicOp, Block, BodyText, BufferRole, CallArg, Effects, ExternDecl, GroupKind, KernelFn,
+    LocalDecl, LocalGroup, MemoryOrder, Module, Param, ParamKind, Place, Stmt, StructField,
+    TargetBody,
 };
 use unpopped_vocab::ElementKind::U32;
 
@@ -474,4 +475,48 @@ pub fn array_atomic_module() -> Module {
         scope: Scope::Block,
     });
     m
+}
+
+/// `b[t] = a[t] + 11`, `d[t] = b[t] + 11`: [`buffer_module`] with `bump` adding 10 to `dst[i]` atomically after storing
+/// it, so `b` and `d` are atomic through the callee alone.
+pub fn buffer_atomic_module() -> Module {
+    let mut m = buffer_module();
+    // The checker wants an atomic's buffer `ReadWrite` all the way up the calls.
+    for (f, p) in [(0, 2), (1, 0), (2, 1)] {
+        m.fns[f].params[p] = Param::buffer("rw", U32, BufferRole::ReadWrite, None);
+    }
+    m.fns[2].body.0.push(Stmt::AtomicRmw {
+        op: AtomicOp::Add,
+        place: Place::Logical {
+            buffer: 1,
+            coords: vec![E::Local(0)],
+        },
+        value: c(10),
+        old: None,
+        order: MemoryOrder::Relaxed,
+        scope: Scope::Device,
+    });
+    m
+}
+
+/// [`module`] with an `ExternCall` of a linked symbol in `double`, two calls below the entry.
+pub fn extern_module() -> Module {
+    let decl = ExternDecl::new("fast_inc", vec![U32], vec![U32], Effects::pure()).with_body(
+        TargetBody::new(
+            "cuda-ptx",
+            BodyText::Symbol {
+                library: "libdevice".into(),
+                symbol: "__nv_inc".into(),
+            },
+        ),
+    );
+    let mut m = module();
+    let f = &mut m.fns[2];
+    f.locals.push(LocalDecl::scalar(U32));
+    f.body.0.push(Stmt::ExternCall {
+        decl: 0,
+        args: vec![E::Local(0)],
+        results: vec![2],
+    });
+    m.with_externs(vec![decl])
 }

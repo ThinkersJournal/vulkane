@@ -3,6 +3,7 @@
 
 use std::fmt::Write;
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{ArithOp, BinaryOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder};
@@ -39,6 +40,8 @@ pub(crate) struct Text {
     pub(crate) params: Option<ParamsBlock>,
     /// Whether a 32-bit integer kernel has a 64-bit local (an element index).
     pub(crate) index64: bool,
+    /// The lane count of each kernel local (`1` for a scalar).
+    pub(crate) lanes: Vec<u8>,
 }
 
 impl Text {
@@ -274,6 +277,22 @@ impl Text {
             s.push_str("#extension GL_EXT_shader_16bit_storage : require\n");
         }
         s
+    }
+}
+
+/// The lane-wise NaN-propagating pick, `a` on ties: `mix` with a boolean vector selects, bit for bit.
+fn nan_pick(a: &str, b: &str, cmp: &str) -> String {
+    format!("mix(mix(mix({b}, {a}, {cmp}({a}, {b})), {b}, isnan({b})), {a}, isnan({a}))")
+}
+
+impl Text {
+    /// The vector type prefix and zero literal of a float kernel's packed values.
+    fn float_vector(&self) -> (&'static str, &'static str) {
+        match (self.double, self.half) {
+            (true, _) => ("dvec", "0.0lf"),
+            (_, true) => ("f16vec", "0.0hf"),
+            _ => ("vec", "0.0"),
+        }
     }
 }
 
@@ -535,7 +554,18 @@ impl Dialect for Text {
     fn temp_typed(&self, ty: &str, name: &str, rhs: &str) -> String {
         // A float temporary is `precise`: glslang then decorates every operation contributing to it
         // `NoContraction`, so a driver cannot fuse `a * b + c` into an FMA the source does not ask for.
-        let precise = if matches!(ty, "float" | "double" | "float16_t") {
+        let precise = if matches!(
+            ty,
+            "float"
+                | "double"
+                | "float16_t"
+                | "vec2"
+                | "vec4"
+                | "dvec2"
+                | "dvec4"
+                | "f16vec2"
+                | "f16vec4"
+        ) {
             "precise "
         } else {
             ""
@@ -614,6 +644,11 @@ impl Dialect for Text {
         s.push_str(&crate::fp8::helpers(layout));
         s.push_str("void main()\n{\n");
         for i in 0..layout.locals {
+            if let Some(n) = self.lanes.get(i).filter(|n| self.float && **n > 1) {
+                let (v, zero) = self.float_vector();
+                let _ = writeln!(s, "    precise {v}{n} l{i} = {v}{n}({zero});");
+                continue;
+            }
             if self.float {
                 let (ty, zero) = layout
                     .local_elems
@@ -651,6 +686,11 @@ impl Dialect for Text {
             if let Some(signed) = own {
                 let (ty, zero) = if signed { ("int", "0") } else { ("uint", "0u") };
                 let _ = writeln!(s, "    {ty} l{i} = {zero};");
+                continue;
+            }
+            if let Some(n) = self.lanes.get(i).filter(|n| **n > 1) {
+                let v = if layout.signed { "ivec" } else { "uvec" };
+                let _ = writeln!(s, "    {v}{n} l{i} = {v}{n}(0);");
                 continue;
             }
             let init = layout
@@ -738,12 +778,38 @@ impl Dialect for Text {
             return Some(format!("({a} {sym} {b})"));
         }
         let sym = match op {
+            BinaryOp::Min if !self.wide => return Some(format!("min({a}, {b})")),
+            BinaryOp::Max if !self.wide => return Some(format!("max({a}, {b})")),
             BinaryOp::Shl => "<<",
             BinaryOp::Shr => ">>",
             _ => return None,
         };
         let mask = if self.wide { 63 } else { 31 };
         Some(format!("({a} {sym} ({b} & {}))", self.lit(mask, signed)))
+    }
+
+    fn native_vectors(&self) -> bool {
+        !(self.bf16 || self.wide || self.index64 || self.params.is_some())
+    }
+
+    fn vector(&self, op: VectorOp, lanes: u8, args: &[String], signed: bool) -> Option<String> {
+        let ty = match (self.float, signed) {
+            (true, _) => self.float_vector().0,
+            (false, true) => "ivec",
+            (false, false) => "uvec",
+        };
+        Some(match (op, args) {
+            (VectorOp::Pack, _) => format!("{ty}{lanes}({})", args.join(", ")),
+            (VectorOp::Extract(i), [v]) => format!("{v}[{i}]"),
+            (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
+            (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
+            (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Min, [a, b]) if self.float => nan_pick(a, b, "lessThanEqual"),
+            (VectorOp::Max, [a, b]) if self.float => nan_pick(a, b, "greaterThanEqual"),
+            (VectorOp::Min, [a, b]) => format!("min({a}, {b})"),
+            (VectorOp::Max, [a, b]) => format!("max({a}, {b})"),
+            _ => return None,
+        })
     }
 
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String {

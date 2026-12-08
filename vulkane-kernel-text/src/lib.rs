@@ -35,6 +35,7 @@ mod module;
 mod scalarize;
 mod scope;
 mod stmt;
+mod vector;
 mod views;
 
 pub use coverage::{Coverage, coverage, coverage_in, not_lowered_note};
@@ -44,10 +45,11 @@ pub use decline::{
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
 pub use module::{
-    Bind, Target, bind_of, bound, callee_refusal, instance, lower_module, name_of, reached,
-    value_args, value_params,
+    Bind, Target, bind_of, bound, callee_refusal, declined_extern, instance, lower_module, name_of,
+    reached, value_args, value_params,
 };
 pub use scalarize::scalarize;
+pub use vector::native_vector_kernel;
 pub use views::view_interface;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
@@ -66,8 +68,13 @@ pub fn lower_kernel(
     if let Some(e) = declined_by_name_with(dialect.subgroup_collectives(), dialect.name(), kernel) {
         return Err(e);
     }
-    // Packed values (vectors) become scalars first: `lower_dag` has no seam for them.
-    let scalarized = scalarize(kernel)?;
+    // Packed values stay vectors where the dialect spells every use of them; otherwise they become
+    // scalars first.
+    let scalarized = if vector::native(dialect, kernel) {
+        None
+    } else {
+        scalarize(kernel)?
+    };
     let kernel = scalarized.as_ref().unwrap_or(kernel);
     let sc = scope::check(dialect, kernel)?;
     // The body first: a rounding conversion in it adds a declaration to the prologue.

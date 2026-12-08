@@ -21,7 +21,7 @@ use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
     atomic_kernel, bf16_kernel, call_kernel, collective_kernel, div_kernel,
     float_collective_kernel, float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel,
-    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, wide_kernel,
+    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel, wide_kernel,
 };
 
 const SENTINEL: u32 = 0xAAAA_AAAA;
@@ -343,6 +343,8 @@ fn module_of(name: &str) -> Option<unpopped::kernel::Module> {
         "calls_tuple" => Some(call_kernel::tuple_module()),
         "calls_struct" => Some(call_kernel::struct_module()),
         "calls_arrays" => Some(call_kernel::array_module()),
+        "calls_atomic_buffers" => Some(call_kernel::buffer_atomic_module()),
+        "calls_atomic_arrays" => Some(call_kernel::array_atomic_module()),
         _ => None,
     }
 }
@@ -356,6 +358,16 @@ fn call_cases(v: &mut Vec<Case>) {
     let arrays: Vec<u32> = a.iter().map(|x| x + 3).collect();
     for (name, inputs, want) in [
         ("calls_arrays", vec![a.clone()], arrays),
+        (
+            "calls_atomic_arrays",
+            vec![a.clone()],
+            a.iter().map(|x| x + 11).collect(),
+        ),
+        (
+            "calls_atomic_buffers",
+            vec![a.clone(), vec![0u32; 256]],
+            a.iter().map(|x| x + 22).collect(),
+        ),
         ("calls_two_deep", vec![vec![0u32; 256]], two),
         ("calls_buffers", vec![a, vec![0u32; 256]], buffers),
         (
@@ -381,9 +393,73 @@ fn call_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// Every lane of the native integer vectors.
+fn int_vector_cases(v: &mut Vec<Case>) {
+    for (elem, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let mut k = vector_kernel::int_vector_kernel(elem, lanes, store);
+                k.name = "vector_case".into();
+                let (a, b, want) = vector_kernel::int_data(elem, lanes, store);
+                v.push(Case {
+                    name: format!("int_vector_{tag}_{lanes}_lane{store}"),
+                    kernel: k,
+                    grid: None,
+                    out_cells: want.len(),
+                    inputs: vec![a, b],
+                    check: eq_words(want),
+                });
+            }
+        }
+    }
+}
+
+/// Every lane of the native `float2` and `float4` kernels.
+fn float_vector_cases(v: &mut Vec<Case>) {
+    for lanes in [2u8, 4] {
+        for store in 0..lanes {
+            let mut k = vector_kernel::arith_kernel(lanes, store);
+            k.name = "vector_case".into();
+            let (a, b, want) = vector_kernel::arith_data(lanes, store);
+            v.push(Case {
+                name: format!("float_vector_{lanes}_lane{store}"),
+                kernel: k,
+                grid: None,
+                out_cells: want.len(),
+                inputs: vec![a, b],
+                check: Box::new(move |o| vector_kernel::same_or_flushed(&o.words, &want)),
+            });
+        }
+    }
+}
+
+/// Every lane of the native float `Min` and `Max` kernels.
+fn float_vector_minmax_cases(v: &mut Vec<Case>) {
+    for (is_max, tag) in [(false, "min"), (true, "max")] {
+        for lanes in [2u8, 4] {
+            for store in 0..lanes {
+                let mut k = vector_kernel::minmax_kernel(lanes, store, is_max);
+                k.name = "vector_case".into();
+                let (a, b, want) = vector_kernel::minmax_data(lanes, store, is_max);
+                v.push(Case {
+                    name: format!("float_vector_{tag}_{lanes}_lane{store}"),
+                    kernel: k,
+                    grid: None,
+                    out_cells: want.len(),
+                    inputs: vec![a, b],
+                    check: Box::new(move |o| vector_kernel::same_or_flushed(&o.words, &want)),
+                });
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
     call_cases(&mut v);
+    float_vector_cases(&mut v);
+    float_vector_minmax_cases(&mut v);
+    int_vector_cases(&mut v);
     let n = 64u32;
     let input: Vec<u32> = (0..n).map(|i| i * 7 + 1).collect();
     let want: Vec<u32> = input.iter().rev().copied().collect();

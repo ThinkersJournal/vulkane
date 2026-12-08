@@ -188,6 +188,9 @@ pub(crate) fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, Lo
     check_module(m, entry).map_err(|e| LowerError::UnsupportedKernel {
         detail: format!("check_module refused the module: {e:?}"),
     })?;
+    if let Some(e) = vulkane_kernel_text::declined_extern("spirv", m, entry) {
+        return Err(e);
+    }
     let kernel = &m.fns[entry as usize];
     let (fam, block, grid) = checked_scope(kernel)?;
     if viewed(kernel) || !matches!(kernel.compute, ElementKind::I32 | ElementKind::U32) {

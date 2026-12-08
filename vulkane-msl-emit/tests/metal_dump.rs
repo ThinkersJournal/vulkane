@@ -63,10 +63,27 @@ fn kernels() -> Vec<(String, KernelFn)> {
             v.push((format!("float_{tag}_{c}"), float_k(ty, case)));
         }
     }
-    for lanes in [2, 4] {
+    for lanes in [2, 3, 4] {
         let mut k = vector_kernel::vector_kernel(lanes, 0);
         k.name = "vector_case".to_string();
         v.push((format!("vector_{lanes}"), k));
+    }
+    for lanes in [2, 4] {
+        let mut k = vector_kernel::arith_kernel(lanes, 0);
+        k.name = "vector_case".to_string();
+        v.push((format!("vector_f32_{lanes}"), k));
+        for (is_max, tag) in [(false, "min"), (true, "max")] {
+            let mut k = vector_kernel::minmax_kernel(lanes, 0, is_max);
+            k.name = "vector_case".to_string();
+            v.push((format!("vector_f32_{tag}_{lanes}"), k));
+        }
+    }
+    for (elem, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+        for lanes in [2, 4] {
+            let mut k = vector_kernel::int_vector_kernel(elem, lanes, 0);
+            k.name = "vector_case".to_string();
+            v.push((format!("vector_{tag}_{lanes}"), k));
+        }
     }
     for (elem, tag) in [
         (ElementKind::I8, "i8"),

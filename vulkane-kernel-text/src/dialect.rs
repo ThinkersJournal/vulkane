@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! What a target language supplies to the walker.
 
+use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::{ArithOp, BinaryOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder};
@@ -321,6 +322,15 @@ pub trait Dialect {
     fn array_argument(&self, _name: &str, _private: bool, _signed: bool) -> Option<String> {
         None
     }
+    /// As [`Self::buffer_argument`], for a buffer some function of the module applies an atomic to, in a dialect with
+    /// [`Self::typed_atomics`]. A dialect that passes buffers and returns `None` declines atomics in a module.
+    fn atomic_buffer_argument(&self, _name: &str, _signed: bool) -> Option<String> {
+        None
+    }
+    /// As [`Self::atomic_buffer_argument`], for a shared array.
+    fn atomic_array_argument(&self, _name: &str, _signed: bool) -> Option<String> {
+        None
+    }
     /// In a device function, write local `local` to out-parameter `o{i}`.
     fn out_store(&self, i: usize, local: u32) -> String {
         format!("o{i} = l{local};")
@@ -361,6 +371,17 @@ pub trait Dialect {
             _ => return None,
         };
         Some(format!("({a} {sym} {b})"))
+    }
+    /// Whether this instance spells native 2- and 4-lane integer vectors. Then a kernel whose packed
+    /// values are used only through [`Self::vector`]'s operations reaches the dialect with its packed
+    /// locals intact (declare them in the prologue); any other kernel is scalarized first.
+    fn native_vectors(&self) -> bool {
+        false
+    }
+    /// `Pack`, `Extract`, `Add`, `Sub`, `Mul`, `Min` or `Max` on a vector of `lanes` lanes of the compute dtype, or
+    /// `None` when not spelled.
+    fn vector(&self, _op: VectorOp, _lanes: u8, _args: &[String], _signed: bool) -> Option<String> {
+        None
     }
     /// `cond != 0 ? a : b`.
     fn select(&self, cond: &str, a: &str, b: &str, signed: bool) -> String;

@@ -65,8 +65,9 @@
 //! `float` nor `half` converts implicitly to it); the unary ops go through `float` because the math functions of MSL 6.6 take
 //! `half` and `float` only (the widening and the exact result make that exact); `isnan` and the comparisons are defined on
 //! `bfloat` (6.5). Whether a device rounds a bfloat add or multiply once is the device's (see the float caveat above).
-//! Packed (vector) locals reach the dialect already scalarized by the walker, so a `vec2`/`vec4` kernel lowers lane by lane
-//! with the same bits; `float2`, `half4` and `uchar4` are not spelled. FP8 is declined by name: MSL 4.1 2.21 has the FP8
+//! An `I32`/`U32` kernel that [`vulkane_kernel_text::native_vector_kernel`] accepts is written with `int2`/`int4` or
+//! `uint2`/`uint4`, and such an `F32` kernel with `float2`/`float4`. Other packed (vector) locals reach the dialect already scalarized by the walker, so a `vec2`/`vec4` kernel lowers lane by lane
+//! with the same bits; `half4` and `uchar4` are not spelled. FP8 is declined by name: MSL 4.1 2.21 has the FP8
 //! formats only as `packed_numeric_type` and tensor format tags.
 //!
 //! A **viewed** kernel (`I32`/`U32`/`F32`, ranked buffers, an `I32`/`U32` scalar parameter that sizes no array) reads its
@@ -76,8 +77,9 @@
 //! ## Device calls
 //!
 //! [`lower_module`] writes each function the entry reaches as an MSL function, callees first. `I32`/`U32` only: a callee
-//! takes scalars and flat buffers, and receives the buffers it is called on and `tid`/`gid` as parameters. Atomics, views
-//! and subgroup ids in a callee are declines.
+//! takes scalars and flat buffers, and receives the buffers it is called on and `tid`/`gid` as parameters. A buffer or
+//! array that any function applies an atomic to is an `atomic_*` pointer in every signature. Views and subgroup ids in a
+//! callee are declines.
 //!
 //! ## SIMD-group functions: not lowered, on a ruling
 //!
@@ -234,12 +236,17 @@ impl Backend for Msl {
             kernel.compute,
             ElementKind::F32 | ElementKind::F16 | ElementKind::Bf16
         ) {
-            let d = float::MslFloat {
+            let mut d = float::MslFloat {
                 half: kernel.compute == ElementKind::F16,
                 bf16: kernel.compute == ElementKind::Bf16,
                 params,
                 ..Default::default()
             };
+            if vulkane_kernel_text::Dialect::native_vectors(&d)
+                && vulkane_kernel_text::native_vector_kernel(kernel)
+            {
+                d.lanes = kernel.locals.iter().map(|l| l.lanes).collect();
+            }
             vulkane_kernel_text::lower_kernel(&d, kernel)?
         } else {
             let wide = matches!(kernel.compute, ElementKind::I64 | ElementKind::U64);
@@ -257,13 +264,19 @@ impl Backend for Msl {
                     .locals
                     .iter()
                     .any(|l| matches!(l.elem, ElementKind::I64 | ElementKind::U64));
-            let d = dialect::IntKernel {
+            let mut d = dialect::IntKernel {
                 index64,
                 wide,
                 signed,
                 params,
                 ..Default::default()
             };
+            // Only a kernel the walker keeps as vectors declares them; a scalarized one is all scalars.
+            if vulkane_kernel_text::Dialect::native_vectors(&d)
+                && vulkane_kernel_text::native_vector_kernel(kernel)
+            {
+                d.lanes = kernel.locals.iter().map(|l| l.lanes).collect();
+            }
             vulkane_kernel_text::lower_kernel(&d, kernel)?
         };
         Ok(with_subgroup_note(kernel, generated))

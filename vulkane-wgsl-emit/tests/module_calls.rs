@@ -2,10 +2,9 @@
 //! ROADMAP 8g, device calls in WGSL: `vulkane_wgsl_emit::lower_module`, validated by naga, compiled to SPIR-V by
 //! naga and run on a device.
 
-use unpopped::exec::{ExecId, Scope};
+use unpopped::exec::ExecId;
 use unpopped::ir::ScalarExpr as E;
-use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder, Module, Param, Place, Stmt};
-use unpopped_vocab::ElementKind::U32;
+use unpopped::kernel::{Module, Stmt};
 use vulkane_test_support::call_kernel::{
     buffer_module, module, struct_module, struct_want, tuple_module, tuple_want,
 };
@@ -79,22 +78,7 @@ fn buffer_arguments_match_the_host_on_a_device() {
 #[test]
 fn an_atomic_in_a_callee_matches_the_host_on_a_device() {
     common::require_serialization_lock();
-    let mut m = buffer_module();
-    // The checker wants an atomic's buffer `ReadWrite` all the way up the calls.
-    for (f, p) in [(0, 2), (1, 0), (2, 1)] {
-        m.fns[f].params[p] = Param::buffer("rw", U32, BufferRole::ReadWrite, None);
-    }
-    m.fns[2].body.0.push(Stmt::AtomicRmw {
-        op: AtomicOp::Add,
-        place: Place::Logical {
-            buffer: 1,
-            coords: vec![E::Local(0)],
-        },
-        value: E::ConstInt(10, U32),
-        old: None,
-        order: MemoryOrder::Relaxed,
-        scope: Scope::Device,
-    });
+    let m = vulkane_test_support::call_kernel::buffer_atomic_module();
     let k = vulkane_wgsl_emit::lower_module(&m, 0).expect("lowers");
     for decl in ["b1: array<atomic<u32>>", "b2: array<atomic<u32>>"] {
         assert!(
@@ -191,5 +175,19 @@ fn an_atomic_on_an_array_argument_matches_the_host_on_a_device() {
     let got = gpu.run(&k.name, &words, &[&a]);
     for (t, &g) in got.iter().enumerate() {
         assert_eq!(g, a[t] + 11, "thread {t}\n{}", k.source);
+    }
+}
+
+#[test]
+fn an_extern_call_below_the_entry_is_declined_by_name() {
+    let m = vulkane_test_support::call_kernel::extern_module();
+    unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
+    match vulkane_wgsl_emit::lower_module(&m, 0) {
+        Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => assert!(
+            detail.contains("ExternCall of `fast_inc`")
+                && detail.contains("symbol `__nv_inc` of `libdevice`"),
+            "{detail}"
+        ),
+        other => panic!("wanted a typed refusal, got {other:?}"),
     }
 }

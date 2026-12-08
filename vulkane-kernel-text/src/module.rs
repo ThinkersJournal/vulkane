@@ -16,13 +16,61 @@ use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::exec::MemorySpace;
 use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{
-    Block, BufferRole, CallArg, KernelFn, Module, Param, ParamKind, Place, Stmt, check_module,
+    Block, BodyText, BufferRole, CallArg, KernelFn, Module, Param, ParamKind, Place, Stmt,
+    check_module,
 };
 use unpopped_vocab::ElementKind;
 
 use crate::dialect::Dialect;
 use crate::scope::{Scope, refuse};
 use crate::{declined_by_name_with, scope, stmt};
+
+/// The refusal of the first `Stmt::ExternCall` that function `entry` of `m` reaches, naming the declaration and the
+/// bodies it has (ROADMAP 8g): no target of this repository has its inline asm or its linked symbol. The `reference`
+/// kernel is not substituted, because a call of it would not carry the declared `sync` or `volatile` effects. `m` must
+/// pass `check_module`.
+pub fn declined_extern(backend: &str, m: &Module, entry: u32) -> Option<LowerError> {
+    let callees = reached(m, entry);
+    let mut fns = std::iter::once(entry as usize).chain(callees.iter().map(|(i, _)| *i));
+    fns.find_map(|i| {
+        let f = &m.fns[i];
+        let decl = &m.externs[first_extern(&f.body)? as usize];
+        let bodies: Vec<String> = decl
+            .bodies
+            .iter()
+            .map(|b| match &b.body {
+                BodyText::Symbol { library, symbol } => {
+                    format!("{}: symbol `{symbol}` of `{library}`", b.target)
+                }
+                BodyText::Asm { .. } => format!("{}: inline asm", b.target),
+                _ => format!("{}: a body of an unknown kind", b.target),
+            })
+            .collect();
+        let has = if bodies.is_empty() {
+            "no body".to_string()
+        } else {
+            bodies.join(", ")
+        };
+        Some(refuse(
+            backend,
+            f,
+            format!(
+                "an ExternCall of `{}` is not lowered: no equivalent of its body ({has})",
+                decl.name
+            ),
+        ))
+    })
+}
+
+/// The declaration of the first `Stmt::ExternCall` in `b`.
+fn first_extern(b: &Block) -> Option<u32> {
+    b.0.iter().find_map(|s| match s {
+        Stmt::ExternCall { decl, .. } => Some(*decl),
+        Stmt::If { then, els, .. } => first_extern(then).or_else(|| first_extern(els)),
+        Stmt::For { body, .. } | Stmt::While { body, .. } => first_extern(body),
+        _ => None,
+    })
+}
 
 /// Lower function `entry` of `m`, and every function it calls, to one source.
 ///
@@ -43,6 +91,9 @@ pub fn lower_module(
     check_module(m, entry).map_err(|e| LowerError::UnsupportedKernel {
         detail: format!("check_module refused the module: {e:?}"),
     })?;
+    if let Some(e) = declined_extern(dialect.name(), m, entry) {
+        return Err(e);
+    }
     let kernel = &m.fns[entry as usize];
     let mut sc = scope::checked(dialect, kernel)?;
     if sc.float || sc.viewed || !matches!(kernel.compute, ElementKind::I32 | ElementKind::U32) {
@@ -62,12 +113,14 @@ pub fn lower_module(
     let order = reached(m, entry);
     if dialect.typed_atomics() {
         // A typed atomic buffer is declared once, so an atomic anywhere in the module types it. A dialect that
-        // passes buffers to its functions would have to type the parameters too, which is not written yet.
+        // passes buffers to its functions types those parameters too, and one with no spelling for that declines.
         let passes_buffers = dialect.buffer_argument("b0", false, sc.signed).is_some();
         let in_callee = order
             .iter()
             .any(|(i, _)| scope::uses_atomics(&m.fns[*i].body));
-        if passes_buffers && (in_callee || scope::uses_atomics(&kernel.body)) {
+        let untyped = dialect.atomic_buffer_argument("b0", sc.signed).is_none()
+            || dialect.atomic_array_argument("a0", sc.signed).is_none();
+        if passes_buffers && untyped && (in_callee || scope::uses_atomics(&kernel.body)) {
             return Err(refuse(
                 dialect.name(),
                 kernel,
@@ -319,11 +372,16 @@ fn function(
     let buffers: Vec<String> = targets_of(bind)
         .into_iter()
         .filter_map(|t| {
+            let atomic = entry.atomic.contains(&t.name());
             let b = match t {
                 Target::Buffer(b) => b,
                 Target::Alloc(a) => {
                     let private = kernel.allocs.get(a as usize)?.space == MemorySpace::Private;
-                    return d.array_argument(&t.name(), private, entry.signed);
+                    return if atomic {
+                        d.atomic_array_argument(&t.name(), entry.signed)
+                    } else {
+                        d.array_argument(&t.name(), private, entry.signed)
+                    };
                 }
             };
             let read_only = matches!(
@@ -333,7 +391,11 @@ fn function(
                     ..
                 })
             );
-            d.buffer_argument(&format!("b{b}"), read_only, entry.signed)
+            if atomic {
+                d.atomic_buffer_argument(&format!("b{b}"), entry.signed)
+            } else {
+                d.buffer_argument(&format!("b{b}"), read_only, entry.signed)
+            }
         })
         .collect();
     let Some(mut out) = d.function(

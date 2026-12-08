@@ -219,8 +219,13 @@ impl Backend for SpirV {
         if patent_decline::is_declined(kernel) {
             return Err(patent_decline::refuse_kernel(self.name(), kernel));
         }
-        // Packed values (vectors) become scalars first (`lower_dag` has no seam for them).
-        let scalarized = vulkane_kernel_text::scalarize(kernel)?;
+        // Integer and `F32` packed values stay `OpTypeVector` values where every use is spelled; any other
+        // kernel's become scalars first.
+        let scalarized = if vulkane_kernel_text::native_vector_kernel(kernel) {
+            None
+        } else {
+            vulkane_kernel_text::scalarize(kernel)?
+        };
         kernel::lower(scalarized.as_ref().unwrap_or(kernel))
     }
     fn provider(&self) -> &str {
@@ -395,7 +400,13 @@ pub(crate) fn lower_body(
         e.temps.insert(name.to_string(), w);
         String::new()
     };
+    let vector = |op, _: ElementKind, lanes: u8, args: Vec<String>| {
+        let mut e = em.borrow_mut();
+        let args: Vec<Word> = args.iter().map(|a| e.resolve(a)).collect();
+        e.vector(op, lanes, &args)
+    };
     let lowering = Lowering::builder(&acc, &unary, &binary)
+        .vector(&vector)
         .arith(&arith)
         .select(&select)
         .constant(&constant)

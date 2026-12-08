@@ -273,11 +273,12 @@ pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<
             check_param(kernel, p, fam)?;
         }
     }
+    let vectors = vulkane_kernel_text::native_vector_kernel(kernel);
     for (i, l) in kernel.locals.iter().enumerate() {
         // A viewed integer kernel's loop counters and extents are 32-bit integers of either sign.
         let counter = viewed && matches!(l.elem, ElementKind::I32 | ElementKind::U32);
         let fits = counter || wide_index(fam, l.elem) || storage_ok(fam, l.elem);
-        if l.lanes != 1 || !fits {
+        if (l.lanes != 1 && !vectors) || !fits {
             return Err(refuse(
                 kernel,
                 format!("local {i} is not a scalar of the compute dtype"),

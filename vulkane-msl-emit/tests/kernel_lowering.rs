@@ -325,20 +325,18 @@ fn a_bf16_kernel_is_spelled_bfloat_with_explicit_casts_and_exact_unary_ops_throu
     assert!(max.contains("isnan("), "{max}");
 }
 
+/// Two- and four-lane float kernels keep `float2`/`float4`; a three-lane one is scalarized before any
+/// dialect sees it, and declares no vector.
 #[test]
-fn packed_vector_locals_lower_as_scalars_lane_by_lane_with_the_same_bits() {
-    // The walker scalarizes `Pack`/`Extract` before any dialect sees them, so a `vec2`/`vec4` kernel lowers through the
-    // scalar float arm: no `float2`/`float4` is spelled (a native vector would give the same bits).
-    for lanes in [2, 4] {
+fn only_the_three_lane_float_kernel_is_scalarized() {
+    for lanes in [2, 3, 4] {
         let mut k = vector_kernel::vector_kernel(lanes, 0);
         k.name = "vector_case".to_string();
         let src = text(&k);
-        assert!(!src.contains("float2") && !src.contains("float4"), "{src}");
+        assert_eq!(src.contains("float2 l2"), lanes == 2, "{src}");
+        assert_eq!(src.contains("float4 l2"), lanes == 4, "{src}");
+        assert!(!src.contains("float3"), "{src}");
         assert!(src.contains("device const float* b0"), "{src}");
-        assert!(
-            src.contains("const float p"),
-            "one pinned temp per lane op: {src}"
-        );
     }
 }
 
@@ -627,4 +625,43 @@ fn a_cluster_scope_fence_is_declined_by_the_dialect() {
         d.contains("Fence") && !d.contains("check_kernel refused"),
         "{d}"
     );
+}
+
+#[test]
+fn integer_packed_values_are_native_vectors() {
+    for (elem, ty) in [(ElementKind::I32, "int"), (ElementKind::U32, "uint")] {
+        for lanes in [2u8, 3, 4] {
+            let mut k = vector_kernel::int_vector_kernel(elem, lanes, 0);
+            k.name = "vector_case".to_string();
+            let src = text(&k);
+            let decl = format!("{ty}{lanes} l2 = {ty}{lanes}(0);");
+            assert_eq!(src.contains(&decl), lanes != 3, "{src}");
+        }
+    }
+}
+
+#[test]
+fn float_packed_values_are_native_vectors() {
+    for lanes in [2u8, 4] {
+        let mut k = vector_kernel::arith_kernel(lanes, 0);
+        k.name = "vector_case".to_string();
+        let src = text(&k);
+        let decl = format!("float{lanes} l2 = float{lanes}(0.0f);");
+        assert!(src.contains(&decl), "{src}");
+        assert!(src.contains("#pragma METAL fp contract(off)"), "{src}");
+        assert!(!src.contains("fma"), "{src}");
+    }
+}
+
+#[test]
+fn float_vector_min_and_max_are_lane_wise_nan_propagating_selects() {
+    for (is_max, cmp) in [(false, "<="), (true, ">=")] {
+        let mut k = vector_kernel::minmax_kernel(4, 0, is_max);
+        k.name = "vector_case".to_string();
+        let src = text(&k);
+        assert!(src.contains("float4 l2"), "{src}");
+        assert!(src.contains("select(select(select("), "{src}");
+        assert!(src.contains(cmp) && src.contains("isnan("), "{src}");
+        assert!(!src.contains("max(") && !src.contains("min("), "{src}");
+    }
 }

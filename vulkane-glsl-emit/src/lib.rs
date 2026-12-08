@@ -98,6 +98,8 @@ fn has_atomic(block: &Block) -> bool {
 /// [`LowerError::UnsupportedKernel`] naming what is not lowered.
 pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerError> {
     let text = dialect::Text {
+        // A module function declines packed locals, so there are none to declare.
+        lanes: Vec::new(),
         index64: false,
         wide: false,
         signed: false,
@@ -152,7 +154,8 @@ impl Backend for Glsl {
                 .locals
                 .iter()
                 .any(|l| matches!(l.elem, ElementKind::I64 | ElementKind::U64));
-        let text = dialect::Text {
+        let mut text = dialect::Text {
+            lanes: Vec::new(),
             index64,
             wide,
             signed,
@@ -165,6 +168,12 @@ impl Backend for Glsl {
                 && has_atomic(&kernel.body),
             params: vulkane_kernel_text::view_interface(kernel).and_then(|i| i.params_block),
         };
+        // Only a kernel the walker keeps as vectors declares them; a scalarized one is all scalars.
+        if vulkane_kernel_text::Dialect::native_vectors(&text)
+            && vulkane_kernel_text::native_vector_kernel(kernel)
+        {
+            text.lanes = kernel.locals.iter().map(|l| l.lanes).collect();
+        }
         vulkane_kernel_text::lower_kernel(&text, kernel)
     }
 }

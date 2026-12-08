@@ -383,10 +383,11 @@ fn index64_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bool 
 fn locals(d: &dyn Dialect, kernel: &KernelFn, viewed: bool) -> Result<(), LowerError> {
     // A viewed kernel's counters and extents are 32-bit integers of either signedness.
     let index = |e| viewed && matches!(e, ElementKind::I32 | ElementKind::U32);
+    let vectors = crate::vector::native(d, kernel);
     match kernel.locals.iter().position(|l| {
         let ok =
             buffer_elem_ok(d, kernel, l.elem) || index(l.elem) || index64_local(d, kernel, l.elem);
-        l.lanes != 1 || !ok
+        (l.lanes != 1 && !vectors) || !ok
     }) {
         Some(i) => Err(refuse(
             d.name(),

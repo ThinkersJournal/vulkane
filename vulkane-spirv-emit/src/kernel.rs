@@ -573,6 +573,7 @@ fn begin_body<'k>(
         .locals
         .iter()
         .map(|l| match Family::of(l.elem) {
+            _ if l.lanes > 1 => m.b.type_vector(m.t, u32::from(l.lanes)),
             Some(f) if f != m.fam => crate::skeleton::element_type(&mut m.b, f, m.u32_t),
             _ => m.t,
         })
