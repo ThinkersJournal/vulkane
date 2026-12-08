@@ -109,6 +109,7 @@ fn the_lowered_kernels_are_dumped_for_the_metal_compiler() {
         ("calls_two_deep", call_kernel::module()),
         ("calls_buffers", call_kernel::buffer_module()),
         ("calls_tuple", call_kernel::tuple_module()),
+        ("calls_struct", call_kernel::struct_module()),
     ] {
         let g = vulkane_msl_emit::lower_module(&m, 0).expect("lowers");
         if let Some(d) = &dir {

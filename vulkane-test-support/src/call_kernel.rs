@@ -4,7 +4,8 @@
 use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{
-    Block, BufferRole, CallArg, KernelFn, LocalDecl, Module, Param, Place, Stmt,
+    Block, BufferRole, CallArg, GroupKind, KernelFn, LocalDecl, LocalGroup, Module, Param, Place,
+    Stmt, StructField,
 };
 use unpopped_vocab::ElementKind::U32;
 
@@ -278,4 +279,94 @@ pub fn tuple_module() -> Module {
 pub fn tuple_want(t: u32) -> u32 {
     let (p, q) = if t < 100 { (t, 100) } else { (t + 100, t + t) };
     p + 1000 * q + 1_000_000 * p
+}
+
+/// `mix(k, {a, b}) = a + 1000 b + k`, the middle two values arriving as one struct parameter.
+fn mix() -> KernelFn {
+    KernelFn::new(
+        "mix",
+        U32,
+        vec![
+            Param::scalar("k", U32, 0),
+            Param::structure(
+                "pair",
+                vec![StructField::new("a", U32, 1), StructField::new("b", U32, 2)],
+            ),
+        ],
+        vec![LocalDecl::scalar(U32); 4],
+        Block(vec![Stmt::Let {
+            local: 3,
+            init: add(
+                add(
+                    E::Local(1),
+                    E::Mul(Box::new(E::Local(2)), Box::new(c(1000))),
+                ),
+                E::Local(0),
+            ),
+        }]),
+    )
+    .with_result(3)
+}
+
+/// Thread `t` calls `mix` with a struct written out, `{t, 100}`, and with a local group whose members are
+/// `(100, t)`, in that order, and stores `first + 1000003 second` (see [`struct_want`]).
+pub fn struct_module() -> Module {
+    let mut entry = KernelFn::new(
+        "struct_calls",
+        U32,
+        vec![
+            Param::buffer("input", U32, BufferRole::Read, None),
+            Param::buffer("output", U32, BufferRole::Write, None),
+        ],
+        vec![LocalDecl::scalar(U32); 4],
+        Block(vec![
+            Stmt::Let {
+                local: 0,
+                init: E::Exec(ExecId::ThreadIdx(0)),
+            },
+            Stmt::Let {
+                local: 1,
+                init: c(100),
+            },
+            Stmt::Call {
+                callee: 1,
+                args: vec![
+                    CallArg::Scalar(c(7)),
+                    CallArg::Struct(vec![E::Local(0), c(100)]),
+                ],
+                result: Some(2),
+            },
+            Stmt::Call {
+                callee: 1,
+                args: vec![CallArg::Scalar(c(3)), CallArg::Group(0)],
+                result: Some(3),
+            },
+            Stmt::Store {
+                place: Place::Logical {
+                    buffer: 1,
+                    coords: vec![E::Local(0)],
+                },
+                value: add(
+                    E::Local(2),
+                    E::Mul(Box::new(E::Local(3)), Box::new(c(1_000_003))),
+                ),
+            },
+        ]),
+    )
+    .with_group(LocalGroup::new(
+        "swapped",
+        GroupKind::Struct {
+            field_names: vec!["a".into(), "b".into()],
+        },
+        vec![1, 0],
+    ));
+    entry.launch = Some(LaunchShape::new([256, 1, 1], [1, 1, 1]));
+    Module::new(vec![entry, mix()])
+}
+
+/// What thread `t` of [`struct_module`] stores.
+pub fn struct_want(t: u32) -> u32 {
+    let first = t + 100_000 + 7;
+    let second = 100 + 1000 * t + 3;
+    first.wrapping_add(second.wrapping_mul(1_000_003))
 }

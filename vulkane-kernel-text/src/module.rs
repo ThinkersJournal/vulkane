@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
+use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{
     Block, BufferRole, CallArg, KernelFn, Module, Param, ParamKind, Stmt, check_module,
 };
@@ -147,16 +148,50 @@ pub fn callee_refusal(f: &KernelFn, compute: ElementKind) -> Option<&'static str
         return Some("a subgroup id in a callee is not lowered yet");
     }
     let flat = |p: &Param| match p.kind {
-        ParamKind::Scalar { .. } => true,
+        // A struct's fields are scalar parameters of their own; the local check above holds them to `compute`.
+        ParamKind::Scalar { .. } | ParamKind::Struct { .. } => true,
         ParamKind::Buffer { elem, rank, .. } => elem == compute && rank.is_none_or(|r| r == 1),
         _ => false,
     };
     if !f.params.iter().all(flat) {
         return Some(
-            "a callee parameter that is not a scalar or a flat buffer of the compute dtype is not lowered yet",
+            "a callee parameter that is not a scalar, a struct or a flat buffer of the compute dtype is not lowered yet",
         );
     }
     None
+}
+
+/// The locals a call of `f` passes by value, in order: each scalar parameter's, and each field's of a struct
+/// parameter (a struct is flattened, as `unpopped`'s U23 allows).
+pub fn value_params(f: &KernelFn) -> Vec<u32> {
+    let mut out = Vec::new();
+    for p in &f.params {
+        match &p.kind {
+            ParamKind::Scalar { local, .. } => out.push(*local),
+            ParamKind::Struct { fields } => out.extend(fields.iter().map(|f| f.local)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The expressions `args`, made in `caller`, pass by value, matching [`value_params`] of the callee. `None` for an
+/// argument that is not lowered.
+pub fn value_args(caller: &KernelFn, args: &[CallArg]) -> Option<Vec<ScalarExpr>> {
+    let mut out = Vec::new();
+    for a in args {
+        match a {
+            CallArg::Scalar(e) => out.push(e.clone()),
+            CallArg::Struct(values) => out.extend(values.iter().cloned()),
+            CallArg::Group(g) => {
+                let group = caller.groups.get(*g as usize)?;
+                out.extend(group.locals.iter().map(|&l| ScalarExpr::Local(l)));
+            }
+            CallArg::Buffer(_) => {}
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
 /// Function `i` of `m` on the buffers of `bind` as a shader function.
@@ -173,14 +208,7 @@ fn function(
     if let Some(why) = callee_refusal(f, compute) {
         return Err(no(why));
     }
-    let params: Vec<u32> = f
-        .params
-        .iter()
-        .filter_map(|p| match p.kind {
-            ParamKind::Scalar { local, .. } => Some(local),
-            _ => None,
-        })
-        .collect();
+    let params = value_params(f);
     let sc = Scope {
         signed: entry.signed,
         narrow: false,

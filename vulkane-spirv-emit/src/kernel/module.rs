@@ -11,7 +11,9 @@ use rspirv::spirv::{FunctionControl, Word};
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::kernel::{CallArg, KernelFn, Module, ParamKind, check_module};
 use unpopped_vocab::ElementKind;
-use vulkane_kernel_text::{Bind, bind_of, bound, callee_refusal, name_of, reached};
+use vulkane_kernel_text::{
+    Bind, bind_of, bound, callee_refusal, name_of, reached, value_args, value_params,
+};
 
 use super::check::{checked_scope, viewed};
 use super::declare::declare;
@@ -66,18 +68,15 @@ impl Kc<'_> {
         dests: &[u32],
     ) -> Result<(), LowerError> {
         let calls = self.calls.as_ref().expect("`stmt` checked");
-        let mut values = Vec::with_capacity(args.len());
-        for a in args {
-            match a {
-                CallArg::Scalar(e) => values.push(self.expr(e)?),
-                CallArg::Buffer(_) => {}
-                _ => {
-                    return Err(refuse(
-                        self.kernel,
-                        "a call argument that is not a scalar or a buffer is not lowered yet",
-                    ));
-                }
-            }
+        let Some(by_value) = value_args(self.kernel, args) else {
+            return Err(refuse(
+                self.kernel,
+                "an array argument to a device call is not lowered yet",
+            ));
+        };
+        let mut values = Vec::with_capacity(by_value.len());
+        for e in &by_value {
+            values.push(self.expr(e)?);
         }
         let key = (callee as usize, bind_of(&calls.bind, args));
         let id = calls.ids[&key];
@@ -128,14 +127,7 @@ fn function<'k>(
     kc.bufs = remap(entry_bufs);
     kc.buf_elem = remap(entry_elem);
     let t = kc.t();
-    let scalars: Vec<u32> = f
-        .params
-        .iter()
-        .filter_map(|p| match p.kind {
-            ParamKind::Scalar { local, .. } => Some(local),
-            _ => None,
-        })
-        .collect();
+    let scalars = value_params(f);
     {
         let mut e = kc.em.borrow_mut();
         let ret = match f.all_results().count() {

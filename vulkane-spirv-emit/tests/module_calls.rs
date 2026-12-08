@@ -5,7 +5,9 @@
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::exec::{AllocDecl, Extent, MemorySpace};
 use unpopped_vocab::ElementKind::U32;
-use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module, tuple_want};
+use vulkane_test_support::call_kernel::{
+    buffer_module, module, struct_module, struct_want, tuple_module, tuple_want,
+};
 use vulkane_test_support::{common, glslang, gpu};
 
 /// The words of `k`, validated where `spirv-val` is present.
@@ -94,6 +96,26 @@ fn a_call_tuple_matches_the_host_on_a_device() {
         assert_eq!(
             g,
             tuple_want(t as u32),
+            "thread {t}
+{}",
+            k.source
+        );
+    }
+}
+
+#[test]
+fn a_struct_argument_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let k = vulkane_spirv_emit::lower_module(&struct_module(), 0).expect("lowers");
+    let words = words(&k);
+    let Some(gpu) = gpu::Gpu::open("spirv_module_struct") else {
+        return;
+    };
+    let got = gpu.run(&k.name, &words, &[&[0u32; 256]]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(
+            g,
+            struct_want(t as u32),
             "thread {t}
 {}",
             k.source

@@ -254,16 +254,11 @@ impl W<'_> {
                 text.push(name);
             }
         }
-        for a in args {
-            match a {
-                CallArg::Scalar(e) => text.push(self.expr(e)?),
-                CallArg::Buffer(_) => {}
-                _ => {
-                    return Err(self.no(
-                        "a call argument that is not a scalar or a buffer is not lowered yet",
-                    ));
-                }
-            }
+        let Some(by_value) = module::value_args(self.kernel, args) else {
+            return Err(self.no("an array argument to a device call is not lowered yet"));
+        };
+        for e in &by_value {
+            text.push(self.expr(e)?);
         }
         let mut scratch = Vec::new();
         for i in 1..values {

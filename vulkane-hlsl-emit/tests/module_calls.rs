@@ -10,7 +10,9 @@ use unpopped::exec::ExecId;
 use unpopped::ir::ScalarExpr as E;
 use unpopped::kernel::{LocalDecl, Module, Stmt};
 use unpopped_vocab::ElementKind::{F32, U16};
-use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module, tuple_want};
+use vulkane_test_support::call_kernel::{
+    buffer_module, module, struct_module, struct_want, tuple_module, tuple_want,
+};
 use vulkane_test_support::{common, gpu};
 
 /// `dxc` to SPIR-V, then `spirv-val`; `None` when `dxc` is absent and not required.
@@ -165,6 +167,28 @@ fn a_call_tuple_matches_the_host_on_a_device() {
         assert_eq!(
             g,
             tuple_want(t as u32),
+            "thread {t}
+{}",
+            k.source
+        );
+    }
+}
+
+#[test]
+fn a_struct_argument_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let k = vulkane_hlsl_emit::lower_module(&struct_module(), 0).expect("lowers");
+    let Some(words) = words(&k) else {
+        return;
+    };
+    let Some(gpu) = gpu::Gpu::open("hlsl_module_struct") else {
+        return;
+    };
+    let got = gpu.run(&k.name, &words, &[&[0u32; 256]]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(
+            g,
+            struct_want(t as u32),
             "thread {t}
 {}",
             k.source

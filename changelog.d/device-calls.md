@@ -5,8 +5,8 @@ ROADMAP 8g, first slice. `vulkane_kernel_text::lower_module(dialect, module, ent
 mirroring `unpopped-cpu-c`'s `lower_module`. `Dialect` gains a defaulted `function` method; a dialect without it declines.
 v1 is `I32`/`U32` without views: a callee takes scalars and flat buffers of the compute dtype, has no allocation. A callee
 may return several values (`CallTuple`: the first is returned, the rest go to out-parameters; a struct in SPIR-V). A shader function cannot take a storage buffer, so a callee is written once for each set of buffers it is
-called with. Array and struct
-arguments, `ExternCall`, floats and the other targets are typed declines or still `UnsupportedKernel`.
+called with. A struct
+argument (written out or a local group) is passed as its fields. Array arguments, `ExternCall`, floats and the other targets are typed declines or still `UnsupportedKernel`.
 `vulkane_spirv_emit::lower_module` lowers the same set as `OpFunction`/`OpFunctionCall`; `vulkane_kernel_text` also exports the
 shared callee limits and instance naming (`reached`, `callee_refusal`, `bind_of`, `bound`, `name_of`, `Bind`).
 `vulkane_wgsl_emit::lower_module` lowers the same set, passing the entry's `lid`/`wid` to each function. An atomic in any of the functions

@@ -341,6 +341,7 @@ fn module_of(name: &str) -> Option<unpopped::kernel::Module> {
         "calls_two_deep" => Some(call_kernel::module()),
         "calls_buffers" => Some(call_kernel::buffer_module()),
         "calls_tuple" => Some(call_kernel::tuple_module()),
+        "calls_struct" => Some(call_kernel::struct_module()),
         _ => None,
     }
 }
@@ -358,6 +359,11 @@ fn call_cases(v: &mut Vec<Case>) {
             "calls_tuple",
             vec![vec![0u32; 256]],
             (0..256).map(call_kernel::tuple_want).collect(),
+        ),
+        (
+            "calls_struct",
+            vec![vec![0u32; 256]],
+            (0..256).map(call_kernel::struct_want).collect(),
         ),
     ] {
         let mut m = module_of(name).expect("a module case");

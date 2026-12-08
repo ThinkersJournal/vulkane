@@ -6,7 +6,7 @@ use unpopped::backend::LowerError;
 use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::ScalarExpr as E;
 use unpopped::kernel::Stmt;
-use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module};
+use vulkane_test_support::call_kernel::{buffer_module, module, struct_module, tuple_module};
 
 #[test]
 fn a_function_takes_the_builtins_and_is_written_before_the_kernel() {
@@ -94,5 +94,23 @@ fn an_atomic_in_a_module_is_declined_by_name() {
             assert!(detail.contains("atomics in a module"), "{detail}")
         }
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_struct_argument_is_passed_as_its_fields() {
+    let t = vulkane_msl_emit::lower_module(&struct_module(), 0)
+        .expect("lowers")
+        .source;
+    for s in [
+        "uint fn1(uint3 tid, uint3 gid, uint a0, uint a1, uint a2)",
+        "l2 = fn1(tid, gid, 7u, l0, 100u);",
+        "l3 = fn1(tid, gid, 3u, l1, l0);",
+    ] {
+        assert!(
+            t.contains(s),
+            "{s}
+{t}"
+        );
     }
 }

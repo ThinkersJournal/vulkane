@@ -6,7 +6,9 @@ use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::ScalarExpr as E;
 use unpopped::kernel::{AtomicOp, BufferRole, MemoryOrder, Module, Param, Place, Stmt};
 use unpopped_vocab::ElementKind::U32;
-use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module, tuple_want};
+use vulkane_test_support::call_kernel::{
+    buffer_module, module, struct_module, struct_want, tuple_module, tuple_want,
+};
 use vulkane_test_support::{common, gpu};
 
 fn words(source: &str) -> Vec<u32> {
@@ -133,6 +135,26 @@ fn a_call_tuple_matches_the_host_on_a_device() {
         assert_eq!(
             g,
             tuple_want(t as u32),
+            "thread {t}
+{}",
+            k.source
+        );
+    }
+}
+
+#[test]
+fn a_struct_argument_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let k = vulkane_wgsl_emit::lower_module(&struct_module(), 0).expect("lowers");
+    let words = words(&k.source);
+    let Some(gpu) = gpu::Gpu::open("wgsl_module_struct") else {
+        return;
+    };
+    let got = gpu.run(&k.name, &words, &[&[0u32; 256]]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(
+            g,
+            struct_want(t as u32),
             "thread {t}
 {}",
             k.source
