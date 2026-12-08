@@ -556,7 +556,7 @@ impl Dialect for Text {
         &self,
         name: &str,
         params: usize,
-        result: bool,
+        results: usize,
         locals: usize,
         signed: bool,
         _buffers: &[String],
@@ -565,14 +565,19 @@ impl Dialect for Text {
         let zero = if signed { "0" } else { "0u" };
         let args = (0..params)
             .map(|a| format!("{t} a{a}"))
+            .chain((1..results).map(|i| format!("out {t} o{i}")))
             .collect::<Vec<_>>()
             .join(", ");
-        let ret = if result { t } else { "void" };
+        let ret = if results > 0 { t } else { "void" };
         let mut s = format!("{ret} {name}({args})\n{{\n");
         for i in 0..locals {
             let _ = writeln!(s, "    {t} l{i} = {zero};");
         }
         Some(s)
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("{} {name};", self.ty(signed))
     }
 
     fn prologue(&self, layout: &Layout) -> String {

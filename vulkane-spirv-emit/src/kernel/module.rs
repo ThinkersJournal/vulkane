@@ -26,29 +26,44 @@ pub(super) struct Calls {
     order: Vec<(usize, Bind)>,
     /// The binding of the function being written.
     bind: Bind,
-    /// In a function with a result, the local it returns.
-    ret: Option<u32>,
+    /// In a function with values, the locals holding them.
+    ret: Vec<u32>,
+    /// How many values each function of the module returns.
+    counts: Vec<usize>,
+    /// The struct a function of `n > 1` values returns.
+    tuples: HashMap<usize, Word>,
 }
 
 impl Kc<'_> {
-    /// `OpReturn`, or `OpReturnValue` of the result local.
+    /// `OpReturn`, or `OpReturnValue` of the value local (of a struct of them when there are several).
     pub(super) fn leave(&self) -> Result<(), LowerError> {
-        let Some(local) = self.calls.as_ref().and_then(|c| c.ret) else {
+        let Some(calls) = self.calls.as_ref().filter(|c| !c.ret.is_empty()) else {
             return lo(self.em.borrow_mut().b.ret());
         };
-        let slot = usize::try_from(local).expect("local id fits usize");
-        let (t, var) = (self.local_ty[slot], self.locals[slot]);
         let mut e = self.em.borrow_mut();
-        let v = lo(e.b.load(t, None, var, None, []))?;
+        let mut values = Vec::with_capacity(calls.ret.len());
+        for &local in &calls.ret {
+            let slot = usize::try_from(local).expect("local id fits usize");
+            let (t, var) = (self.local_ty[slot], self.locals[slot]);
+            values.push(lo(e.b.load(t, None, var, None, []))?);
+        }
+        let v = match values[..] {
+            [v] => v,
+            _ => {
+                let ty = calls.tuples[&values.len()];
+                lo(e.b.composite_construct(ty, None, values))?
+            }
+        };
         lo(e.b.ret_value(v))
     }
 
-    /// `OpFunctionCall` of the instance of `callee` that the buffer arguments name.
+    /// `OpFunctionCall` of the instance of `callee` that the buffer arguments name. `dests` takes its values in
+    /// order; a `Call` of a callee with several takes the first.
     pub(super) fn call(
         &self,
         callee: u32,
         args: &[CallArg],
-        result: Option<u32>,
+        dests: &[u32],
     ) -> Result<(), LowerError> {
         let calls = self.calls.as_ref().expect("`stmt` checked");
         let mut values = Vec::with_capacity(args.len());
@@ -66,18 +81,27 @@ impl Kc<'_> {
         }
         let key = (callee as usize, bind_of(&calls.bind, args));
         let id = calls.ids[&key];
+        let count = calls.counts[key.0];
         let ret = {
             let mut e = self.em.borrow_mut();
-            let ty = match result {
-                Some(_) => e.t,
-                None => e.b.type_void(),
+            let ty = match count {
+                0 => e.b.type_void(),
+                1 => e.t,
+                n => calls.tuples[&n],
             };
             lo(e.b.function_call(ty, None, id, values))?
         };
-        match result {
-            Some(local) => self.store_local(local, ret),
-            None => Ok(()),
+        for (i, &local) in (0u32..).zip(dests) {
+            let v = if count > 1 {
+                let mut e = self.em.borrow_mut();
+                let t = e.t;
+                lo(e.b.composite_extract(t, None, ret, [i]))?
+            } else {
+                ret
+            };
+            self.store_local(local, v)?;
         }
+        Ok(())
     }
 }
 
@@ -114,9 +138,10 @@ fn function<'k>(
         .collect();
     {
         let mut e = kc.em.borrow_mut();
-        let ret = match f.result {
-            Some(_) => t,
-            None => e.b.type_void(),
+        let ret = match f.all_results().count() {
+            0 => e.b.type_void(),
+            1 => t,
+            n => kc.calls.as_ref().expect("a module").tuples[&n],
         };
         let ty = e.b.type_function(ret, vec![t; scalars.len()]);
         lo(e.b.begin_function(ret, Some(id), FunctionControl::NONE, ty))?;
@@ -134,7 +159,7 @@ fn function<'k>(
     }
     if let Some(c) = kc.calls.as_mut() {
         c.bind.clone_from(bind);
-        c.ret = f.result;
+        c.ret = f.all_results().collect();
     }
     if !kc.block(&f.body)? {
         kc.leave()?;
@@ -182,19 +207,29 @@ pub(crate) fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, Lo
     }
     let (mut kc, main) = begin_body(kernel, declare(kernel, fam), block, grid)?;
     let mut ids = HashMap::new();
+    let mut tuples = HashMap::new();
     {
         let mut e = kc.em.borrow_mut();
         for key in &order {
             let id = e.b.id();
             e.b.name(id, name_of(key.0, &key.1));
             ids.insert(key.clone(), id);
+            let n = m.fns[key.0].all_results().count();
+            if n > 1 {
+                let t = e.t;
+                tuples
+                    .entry(n)
+                    .or_insert_with(|| e.b.type_struct(vec![t; n]));
+            }
         }
     }
     kc.calls = Some(Calls {
         ids,
         order,
         bind: Vec::new(),
-        ret: None,
+        ret: Vec::new(),
+        counts: m.fns.iter().map(|f| f.all_results().count()).collect(),
+        tuples,
     });
     finish(kernel, kc, main, block, Some(m))
 }

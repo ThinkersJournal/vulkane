@@ -297,13 +297,14 @@ pub trait Dialect {
     /// locals declared (one line each) at the top of the entry.
     fn prologue(&self, layout: &Layout) -> String;
     /// The opening of a device function `name` of the compute dtype (ROADMAP 8g): `params` arguments `a0..`,
-    /// a result when `result`, and its `locals` declared; `None` where the dialect lowers no call. `buffers` are the
-    /// declarations [`Self::buffer_argument`] gave for the buffers this function is called on.
+    /// a return value when `results > 0`, an out-parameter `o1..` for each value after the first, and its `locals`
+    /// declared; `None` where the dialect lowers no call. `buffers` are the declarations [`Self::buffer_argument`] gave
+    /// for the buffers this function is called on.
     fn function(
         &self,
         _name: &str,
         _params: usize,
-        _result: bool,
+        _results: usize,
         _locals: usize,
         _signed: bool,
         _buffers: &[String],
@@ -314,6 +315,18 @@ pub trait Dialect {
     /// (MSL); a call then passes the buffer by that name. `None` (the default): buffers are globals.
     fn buffer_argument(&self, _name: &str, _read_only: bool, _signed: bool) -> Option<String> {
         None
+    }
+    /// In a device function, write local `local` to out-parameter `o{i}`.
+    fn out_store(&self, i: usize, local: u32) -> String {
+        format!("o{i} = l{local};")
+    }
+    /// The argument that passes the variable `var` to an out-parameter.
+    fn out_argument(&self, var: &str) -> String {
+        var.to_string()
+    }
+    /// A variable `name` of the compute dtype, for a value a `Call` does not take.
+    fn scratch(&self, _name: &str, _signed: bool) -> String {
+        String::new()
     }
     /// The text the device functions are written before: where the entry begins in [`Self::prologue`].
     fn entry_marker(&self) -> &'static str {

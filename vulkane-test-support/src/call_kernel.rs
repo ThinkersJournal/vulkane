@@ -190,3 +190,89 @@ pub fn buffer_module() -> Module {
     entry.launch = Some(LaunchShape::new([256, 1, 1], [1, 1, 1]));
     Module::new(vec![entry, twice(), bump()])
 }
+
+/// `pair(a, b) -> (p, q)`: `(a, b)` when `a < b` (returned early), else `(a + b, a + a)`.
+fn pair() -> KernelFn {
+    let set = |local, value| Stmt::Assign { local, value };
+    KernelFn::new(
+        "pair",
+        U32,
+        vec![Param::scalar("a", U32, 0), Param::scalar("b", U32, 1)],
+        vec![LocalDecl::scalar(U32); 4],
+        Block(vec![
+            Stmt::Let {
+                local: 2,
+                init: E::Local(0),
+            },
+            Stmt::Let {
+                local: 3,
+                init: E::Local(1),
+            },
+            Stmt::If {
+                cond: E::Binary(
+                    BinaryOp::CmpLt,
+                    Box::new(E::Local(0)),
+                    Box::new(E::Local(1)),
+                ),
+                then: Block(vec![Stmt::Return]),
+                els: Block(vec![]),
+            },
+            set(2, add(E::Local(0), E::Local(1))),
+            set(3, add(E::Local(0), E::Local(0))),
+        ]),
+    )
+    .with_result(2)
+    .with_results([3])
+}
+
+/// Thread `t` takes both values of `pair(t, 100)`, then the first alone by a `Call`, then calls it for nothing, and
+/// stores `p + 1000 q + 1000000 first` (see [`tuple_want`]).
+pub fn tuple_module() -> Module {
+    let args = || vec![CallArg::Scalar(E::Local(0)), CallArg::Scalar(c(100))];
+    let times = |a, k| E::Mul(Box::new(a), Box::new(c(k)));
+    let mut entry = KernelFn::new(
+        "tuple_calls",
+        U32,
+        vec![Param::buffer("output", U32, BufferRole::Write, None)],
+        vec![LocalDecl::scalar(U32); 4],
+        Block(vec![
+            Stmt::Let {
+                local: 0,
+                init: E::Exec(ExecId::ThreadIdx(0)),
+            },
+            Stmt::CallTuple {
+                callee: 1,
+                args: args(),
+                results: vec![1, 2],
+            },
+            Stmt::Call {
+                callee: 1,
+                args: args(),
+                result: Some(3),
+            },
+            Stmt::Call {
+                callee: 1,
+                args: args(),
+                result: None,
+            },
+            Stmt::Store {
+                place: Place::Logical {
+                    buffer: 0,
+                    coords: vec![E::Local(0)],
+                },
+                value: add(
+                    add(E::Local(1), times(E::Local(2), 1000)),
+                    times(E::Local(3), 1_000_000),
+                ),
+            },
+        ]),
+    );
+    entry.launch = Some(LaunchShape::new([256, 1, 1], [1, 1, 1]));
+    Module::new(vec![entry, pair()])
+}
+
+/// What thread `t` of [`tuple_module`] stores.
+pub fn tuple_want(t: u32) -> u32 {
+    let (p, q) = if t < 100 { (t, 100) } else { (t + 100, t + t) };
+    p + 1000 * q + 1_000_000 * p
+}

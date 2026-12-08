@@ -294,7 +294,7 @@ impl Dialect for HlslKernel {
         &self,
         name: &str,
         params: usize,
-        result: bool,
+        results: usize,
         locals: usize,
         signed: bool,
         _buffers: &[String],
@@ -303,12 +303,17 @@ impl Dialect for HlslKernel {
         // The execution ids are entry parameters, so a function takes them too.
         let mut args = vec!["uint3 gtid".to_string(), "uint3 gid".to_string()];
         args.extend((0..params).map(|a| format!("{t} a{a}")));
-        let ret = if result { t } else { "void" };
+        args.extend((1..results).map(|i| format!("out {t} o{i}")));
+        let ret = if results > 0 { t } else { "void" };
         let mut s = format!("{ret} {name}({})\n{{\n", args.join(", "));
         for i in 0..locals {
             let _ = writeln!(s, "    {t} l{i} = {};", self.lit(0, signed));
         }
         Some(s)
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("{} {name};", self.ty(signed))
     }
 
     fn entry_marker(&self) -> &'static str {

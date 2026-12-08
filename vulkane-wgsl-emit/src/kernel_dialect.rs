@@ -226,7 +226,7 @@ impl Dialect for WgslKernel {
         &self,
         name: &str,
         params: usize,
-        result: bool,
+        results: usize,
         locals: usize,
         signed: bool,
         _buffers: &[String],
@@ -235,7 +235,8 @@ impl Dialect for WgslKernel {
         // The entry's builtins are its parameters, so a function takes them too.
         let mut args = vec!["lid: vec3<u32>".to_string(), "wid: vec3<u32>".to_string()];
         args.extend((0..params).map(|a| format!("a{a}: {t}")));
-        let ret = if result {
+        args.extend((1..results).map(|i| format!("o{i}: ptr<function, {t}>")));
+        let ret = if results > 0 {
             format!(" -> {t}")
         } else {
             String::new()
@@ -245,6 +246,18 @@ impl Dialect for WgslKernel {
             let _ = writeln!(s, "    var l{i}: {t} = {};", self.lit(0, signed));
         }
         Some(s)
+    }
+
+    fn out_store(&self, i: usize, local: u32) -> String {
+        format!("*o{i} = l{local};")
+    }
+
+    fn out_argument(&self, var: &str) -> String {
+        format!("&{var}")
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("var {name}: {};", ty(signed))
     }
 
     fn entry_marker(&self) -> &'static str {

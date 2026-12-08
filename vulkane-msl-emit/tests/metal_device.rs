@@ -335,11 +335,12 @@ fn narrow_cases(v: &mut Vec<Case>) {
     }
 }
 
-/// The two device-call modules (ROADMAP 8g), by case name: lowered with `lower_module`, not `lower_kernel`.
+/// The device-call modules (ROADMAP 8g), by case name: lowered with `lower_module`, not `lower_kernel`.
 fn module_of(name: &str) -> Option<unpopped::kernel::Module> {
     match name {
         "calls_two_deep" => Some(call_kernel::module()),
         "calls_buffers" => Some(call_kernel::buffer_module()),
+        "calls_tuple" => Some(call_kernel::tuple_module()),
         _ => None,
     }
 }
@@ -353,6 +354,11 @@ fn call_cases(v: &mut Vec<Case>) {
     for (name, inputs, want) in [
         ("calls_two_deep", vec![vec![0u32; 256]], two),
         ("calls_buffers", vec![a, vec![0u32; 256]], buffers),
+        (
+            "calls_tuple",
+            vec![vec![0u32; 256]],
+            (0..256).map(call_kernel::tuple_want).collect(),
+        ),
     ] {
         let mut m = module_of(name).expect("a module case");
         v.push(Case {

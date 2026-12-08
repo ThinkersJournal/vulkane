@@ -390,7 +390,12 @@ impl Kc<'_> {
                 callee,
                 args,
                 result,
-            } if self.calls.is_some() => self.call(*callee, args, *result),
+            } if self.calls.is_some() => self.call(*callee, args, result.as_slice()),
+            Stmt::CallTuple {
+                callee,
+                args,
+                results,
+            } if self.calls.is_some() => self.call(*callee, args, results),
             // U50 (unpopped 0.64): omitted, as in the shared walker. `OpAssumeTrueKHR` needs `SPV_KHR_expect_assume`, which
             // this emitter does not enable; a hint is a later row, after the extension's documented use is read.
             Stmt::Assume { .. } => Ok(()),

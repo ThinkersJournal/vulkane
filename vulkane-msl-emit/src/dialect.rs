@@ -358,7 +358,7 @@ impl Dialect for IntKernel {
         &self,
         name: &str,
         params: usize,
-        result: bool,
+        results: usize,
         locals: usize,
         signed: bool,
         buffers: &[String],
@@ -368,7 +368,8 @@ impl Dialect for IntKernel {
         let mut args = vec!["uint3 tid".to_string(), "uint3 gid".to_string()];
         args.extend_from_slice(buffers);
         args.extend((0..params).map(|a| format!("{t} a{a}")));
-        let ret = if result { t } else { "void" };
+        args.extend((1..results).map(|i| format!("thread {t}& o{i}")));
+        let ret = if results > 0 { t } else { "void" };
         let mut s = format!("{ret} {name}({})\n{{\n", args.join(", "));
         for i in 0..locals {
             let _ = writeln!(s, "    {t} l{i} = {};", self.lit(0, signed));
@@ -379,6 +380,10 @@ impl Dialect for IntKernel {
     fn buffer_argument(&self, name: &str, read_only: bool, signed: bool) -> Option<String> {
         let access = if read_only { "const " } else { "" };
         Some(format!("device {access}{}* {name}", cty(self.wide, signed)))
+    }
+
+    fn scratch(&self, name: &str, signed: bool) -> String {
+        format!("{} {name};", cty(self.wide, signed))
     }
 
     fn entry_marker(&self) -> &'static str {

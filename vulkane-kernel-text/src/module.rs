@@ -2,8 +2,9 @@
 //! A [`Module`] with device calls (ROADMAP 8g), mirroring `unpopped-cpu-c`'s `lower_module`: each function the
 //! entry reaches is written as a shader function before the entry, callees first.
 //!
-//! v1: integer (`I32`/`U32`) modules; a callee takes scalars and flat buffers of the entry's compute dtype, has no
-//! allocation and at most one result. Everything else is a typed refusal.
+//! v1: integer (`I32`/`U32`) modules; a callee takes scalars and flat buffers of the entry's compute dtype and has no
+//! allocation. Everything else is a typed refusal. A callee with several values (`CallTuple`) returns the first and
+//! writes the rest to out-parameters where it returns.
 //!
 //! A shader function cannot take a storage buffer, so a callee is written once for each set of the entry's buffers
 //! it is called with (`fn1_0_1`: function 1 on buffers `b0` and `b1`).
@@ -65,7 +66,7 @@ pub fn lower_module(
         functions.push_str(&function(dialect, m, (*i, bind), kernel, &sc)?);
     }
     let mut body = String::new();
-    stmt::emit_body(dialect, kernel, &sc, Some(&m.fns), (None, &[]), &mut body)?;
+    stmt::emit_body(dialect, kernel, &sc, Some(&m.fns), (&[], &[]), &mut body)?;
     let mut out = dialect.prologue_for(&sc.layout(kernel), false);
     let Some(at) = out.find(dialect.entry_marker()) else {
         return Err(refuse(
@@ -126,9 +127,6 @@ pub fn callee_refusal(f: &KernelFn, compute: ElementKind) -> Option<&'static str
     if !f.allocs.is_empty() {
         return Some("an allocation in a callee is not lowered yet");
     }
-    if !f.results.is_empty() {
-        return Some("a callee with several results is not lowered yet");
-    }
     if scope::uses_subgroup(&f.body) {
         return Some("a subgroup id in a callee is not lowered yet");
     }
@@ -182,6 +180,7 @@ fn function(
         backend: entry.backend,
     };
     let name = name_of(i, bind);
+    let values: Vec<u32> = f.all_results().collect();
     let buffers: Vec<String> = buffers_of(bind)
         .into_iter()
         .filter_map(|b| {
@@ -198,7 +197,7 @@ fn function(
     let Some(mut out) = d.function(
         &name,
         params.len(),
-        f.result.is_some(),
+        values.len(),
         f.locals.len(),
         sc.signed,
         &buffers,
@@ -208,12 +207,27 @@ fn function(
     for (a, local) in params.iter().enumerate() {
         out.push_str(&format!("    l{local} = a{a};\n"));
     }
-    stmt::emit_body(d, f, &sc, Some(&m.fns), (f.result, bind), &mut out)?;
-    if let Some(l) = f.result {
-        out.push_str(&format!("    return l{l};\n"));
+    stmt::emit_body(d, f, &sc, Some(&m.fns), (&values, bind), &mut out)?;
+    // The closing brace returns from a function with no value.
+    if !values.is_empty() {
+        for line in leave(d, &values) {
+            out.push_str(&format!("    {line}\n"));
+        }
     }
     out.push_str("}\n\n");
     Ok(out)
+}
+
+/// The statements that return from a function whose values are in the locals `values`.
+pub(crate) fn leave(d: &dyn Dialect, values: &[u32]) -> Vec<String> {
+    let Some((first, rest)) = values.split_first() else {
+        return vec!["return;".to_string()];
+    };
+    (1..)
+        .zip(rest)
+        .map(|(i, &l)| d.out_store(i, l))
+        .chain([format!("return l{first};")])
+        .collect()
 }
 
 /// The functions `f` (bound by `bind`) reaches, each with its binding, callees before callers (`check_module`
@@ -239,7 +253,9 @@ fn instances(
 fn collect_calls<'m>(b: &'m Block, out: &mut Vec<(usize, &'m [CallArg])>) {
     for s in &b.0 {
         match s {
-            Stmt::Call { callee, args, .. } => out.push((*callee as usize, args)),
+            Stmt::Call { callee, args, .. } | Stmt::CallTuple { callee, args, .. } => {
+                out.push((*callee as usize, args));
+            }
             Stmt::If { then, els, .. } => {
                 collect_calls(then, out);
                 collect_calls(els, out);

@@ -33,8 +33,8 @@ struct W<'a> {
     pins: u32,
     /// The module's functions when a `Call` can be lowered.
     fns: Option<&'a [KernelFn]>,
-    /// In a device function with a result, the local it returns.
-    ret: Option<u32>,
+    /// In a device function, the locals holding its values: the first is returned, the rest go to out-parameters.
+    ret: &'a [u32],
     /// In a device function, the entry buffer bound to each parameter (see [`module::Bind`]).
     bind: &'a [Option<u32>],
 }
@@ -55,7 +55,7 @@ pub(crate) fn emit_body(
     kernel: &KernelFn,
     sc: &Scope,
     fns: Option<&[KernelFn]>,
-    (ret, bind): (Option<u32>, &[Option<u32>]),
+    (ret, bind): (&[u32], &[Option<u32>]),
     out: &mut String,
 ) -> Result<(), LowerError> {
     let mut w = W {
@@ -203,15 +203,22 @@ impl W<'_> {
             Stmt::If { .. } | Stmt::For { .. } | Stmt::While { .. } => self.control(s),
             Stmt::Break => self.emit("break;"),
             Stmt::Continue => self.emit("continue;"),
-            Stmt::Return => match self.ret {
-                Some(l) => self.emit(&format!("return l{l};")),
-                None => self.emit("return;"),
-            },
+            Stmt::Return => {
+                for line in module::leave(self.d, self.ret) {
+                    self.emit(&line)?;
+                }
+                Ok(())
+            }
             Stmt::Call {
                 callee,
                 args,
                 result,
-            } if self.fns.is_some() => self.call(*callee, args, *result),
+            } if self.fns.is_some() => self.call(*callee, args, result.as_slice()),
+            Stmt::CallTuple {
+                callee,
+                args,
+                results,
+            } if self.fns.is_some() => self.call(*callee, args, results),
             // U50 (unpopped 0.64): `Assume` is a pure value fact (undefined behaviour on a device when false, so omitting it
             // cannot change defined behaviour) and the migration note lets an emitter ignore it. Emitting nothing keeps every
             // kernel a front end gives a `multiple_of` fact; a hint is a later row, after the target's documented hint is read.
@@ -227,13 +234,13 @@ impl W<'_> {
         }
     }
 
-    /// `lR = fnC(args);` (ROADMAP 8g): a buffer argument is not passed, it names the instance called.
-    fn call(
-        &mut self,
-        callee: u32,
-        args: &[CallArg],
-        result: Option<u32>,
-    ) -> Result<(), LowerError> {
+    /// `lR = fnC(args, outs);` (ROADMAP 8g): a buffer argument is not passed, it names the instance called. `dests`
+    /// takes the callee's values in order; a `Call` of a callee with several takes the first.
+    fn call(&mut self, callee: u32, args: &[CallArg], dests: &[u32]) -> Result<(), LowerError> {
+        let values = self
+            .fns
+            .and_then(|f| f.get(callee as usize))
+            .map_or(0, |f| f.all_results().count());
         let mut text: Vec<String> = self
             .d
             .call_prefix()
@@ -258,9 +265,25 @@ impl W<'_> {
                 }
             }
         }
+        let mut scratch = Vec::new();
+        for i in 1..values {
+            let var = match dests.get(i) {
+                Some(l) => format!("l{l}"),
+                None => {
+                    self.pins += 1;
+                    let var = format!("d{}", self.pins);
+                    scratch.push(self.d.scratch(&var, self.sc.signed));
+                    var
+                }
+            };
+            text.push(self.d.out_argument(&var));
+        }
+        for line in scratch {
+            self.emit(&line)?;
+        }
         let name = module::name_of(callee as usize, &bind);
         let call = format!("{name}({});", text.join(", "));
-        match result {
+        match dests.first() {
             Some(l) => self.emit(&format!("l{l} = {call}")),
             None => self.emit(&call),
         }

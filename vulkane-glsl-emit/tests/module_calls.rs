@@ -5,7 +5,7 @@
 use unpopped::backend::LowerError;
 use unpopped::exec::{AllocDecl, Extent, MemorySpace};
 use unpopped_vocab::ElementKind::U32;
-use vulkane_test_support::call_kernel::{buffer_module, module};
+use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module, tuple_want};
 use vulkane_test_support::{common, glslang, gpu};
 
 #[test]
@@ -88,5 +88,35 @@ fn a_two_deep_call_with_an_early_return_matches_the_host_on_a_device() {
         let t = t as u32;
         let want = if t < 100 { t } else { t + t + 100 };
         assert_eq!(g, want, "thread {t}\n{}", k.source);
+    }
+}
+
+#[test]
+fn a_call_tuple_matches_the_host_on_a_device() {
+    common::require_serialization_lock();
+    let k = vulkane_glsl_emit::lower_module(&tuple_module(), 0).expect("lowers");
+    let Some(words) = glslang::glslang_words(&k) else {
+        return;
+    };
+    if let Some((ok, err)) = glslang::validates(&words) {
+        assert!(
+            ok,
+            "{err}
+{}",
+            k.source
+        );
+    }
+    let Some(gpu) = gpu::Gpu::open("glsl_module_tuple") else {
+        return;
+    };
+    let got = gpu.run("main", &words, &[&[0u32; 256]]);
+    for (t, &g) in got.iter().enumerate() {
+        assert_eq!(
+            g,
+            tuple_want(t as u32),
+            "thread {t}
+{}",
+            k.source
+        );
     }
 }

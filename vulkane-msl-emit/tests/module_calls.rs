@@ -6,7 +6,7 @@ use unpopped::backend::LowerError;
 use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::ScalarExpr as E;
 use unpopped::kernel::Stmt;
-use vulkane_test_support::call_kernel::{buffer_module, module};
+use vulkane_test_support::call_kernel::{buffer_module, module, tuple_module};
 
 #[test]
 fn a_function_takes_the_builtins_and_is_written_before_the_kernel() {
@@ -49,5 +49,23 @@ fn a_subgroup_id_in_a_callee_is_declined_by_name() {
             assert!(detail.contains("subgroup id in a callee"), "{detail}")
         }
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn further_values_go_to_thread_references() {
+    let t = vulkane_msl_emit::lower_module(&tuple_module(), 0)
+        .expect("lowers")
+        .source;
+    for s in [
+        "uint fn1(uint3 tid, uint3 gid, uint a0, uint a1, thread uint& o1)",
+        "o1 = l3;",
+        "l1 = fn1(tid, gid, l0, 100u, l2);",
+    ] {
+        assert!(
+            t.contains(s),
+            "{s}
+{t}"
+        );
     }
 }
