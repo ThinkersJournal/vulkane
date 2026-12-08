@@ -38,6 +38,12 @@
 //! `shaderBufferInt64Atomics` for a buffer and `shaderSharedInt64Atomics` for a workgroup array: the
 //! host's check, not the module's.
 //!
+//! ## Scalar parameters and strided views
+//!
+//! A 32-bit kernel (`I32`, `U32`, `F32`) with an `I32`/`U32` scalar parameter that sizes no array reads its ranked
+//! buffers through strides and a base offset from a uniform block `params`, after the buffers' dense bindings; the
+//! layout is in `GeneratedKernel::interface`. No bounds check is emitted and the device needs `shaderInt64`.
+//!
 //! ## Floats
 //!
 //! An `F32` kernel is spelled `float`, an `F64` kernel `double` (`#extension GL_ARB_gpu_shader_fp64 :
@@ -49,8 +55,8 @@
 //! NaN-propagating `Max`/`Min`, `Neg`/`Abs`/`Sqr`/`Floor`/`Ceil`/`Trunc`/`Round` and `Select`, over
 //! buffers and workgroup arrays of `float`; indices are the `u32` execution ids. Declined by name: `Div`,
 //! `Sqrt`, `Recip`, `Rsqrt` and the transcendentals (their Vulkan bound is looser than the contract
-//! tier, the table of `vulkane-spirv-emit`), a `Cast` outside `I32`/`U32`/`F32`/`F64` (and `F32`<->`F64`, one float width per kernel), control flow (its test is an integer one), a
-//! scalar parameter, atomics other than those below, and `F16` kernels.
+//! tier, the table of `vulkane-spirv-emit`), a `Cast` outside `I32`/`U32`/`F32`/`F64` (and `F32`<->`F64`, one float width per kernel), control flow (its test is an integer one),
+//! atomics other than those below, and `F16` kernels.
 //!
 //! Float atomics: an `F32` or `F64` kernel lowers `AtomicRmw` `Add` and
 //! `Exchange` (`GL_EXT_shader_atomic_float`, relaxed only). The device needs
@@ -129,6 +135,7 @@ impl Backend for Glsl {
             atomics64: wide && has_atomic(&kernel.body),
             float_atomics: matches!(kernel.compute, ElementKind::F32 | ElementKind::F64)
                 && has_atomic(&kernel.body),
+            params: vulkane_kernel_text::view_interface(kernel).and_then(|i| i.params_block),
         };
         vulkane_kernel_text::lower_kernel(&text, kernel)
     }

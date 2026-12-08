@@ -19,10 +19,11 @@ use unpopped::exec::{ExecId, Scope};
 use unpopped::ir::ReduceOp;
 use unpopped::ir::{BinaryOp, RoundMode, UnaryOp};
 use unpopped::kernel::{BufferRole, CollectiveKind, MemoryOrder};
+use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, SubgroupCollective, operator};
 
-use crate::dialect::{Ids, barrier, fence};
+use crate::dialect::{Ids, barrier, fence, params_struct, view_offset};
 
 /// The MSL dialect of an `F32`, `F16` or `Bf16` kernel; the integer one is [`crate::Msl`].
 #[derive(Debug, Default)]
@@ -33,6 +34,8 @@ pub(crate) struct MslFloat {
     pub(crate) bf16: bool,
     /// The built-in ids the body read.
     pub(crate) ids: Ids,
+    /// The params block of a viewed kernel.
+    pub(crate) params: Option<ParamsBlock>,
 }
 
 fn elem(t: ElementKind) -> Option<(&'static str, &'static str)> {
@@ -124,6 +127,14 @@ impl Dialect for MslFloat {
 
     fn subgroup_collective(&self, c: &SubgroupCollective<'_>) -> Result<String, String> {
         spell_float_collective(c)
+    }
+
+    fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
+        self.params.as_ref().map(|_| view_offset(buffer, coords))
+    }
+
+    fn scalar_param(&self, param: usize) -> Option<String> {
+        self.params.as_ref().map(|_| format!("params.p{param}"))
     }
 
     fn half(&self) -> bool {
@@ -232,6 +243,9 @@ impl Dialect for MslFloat {
         );
         let [x, y, z] = layout.block;
         let _ = writeln!(s, "// threadsPerThreadgroup: {x} x {y} x {z}");
+        if let Some(p) = &self.params {
+            s.push_str(&params_struct(p));
+        }
         let _ = writeln!(s, "kernel void {}(", layout.name);
         for b in &layout.buffers {
             let access = if b.role == BufferRole::Read {
@@ -244,6 +258,13 @@ impl Dialect for MslFloat {
                 s,
                 "    device {access}{t}* {} [[buffer({})]],",
                 b.name, b.binding
+            );
+        }
+        if self.params.is_some() {
+            let _ = writeln!(
+                s,
+                "    constant Params& params [[buffer({})]],",
+                layout.buffers.len()
             );
         }
         s.push_str("    uint3 tid [[thread_position_in_threadgroup]],\n");

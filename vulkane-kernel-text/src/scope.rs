@@ -18,6 +18,8 @@ pub(crate) struct Scope {
     pub(crate) narrow: bool,
     /// An `F32` or `F64` kernel (`signed` is then false and only used for the execution ids).
     pub(crate) float: bool,
+    /// A viewed kernel ([`crate::view_interface`]) in a dialect that spells one.
+    pub(crate) viewed: bool,
     pub(crate) block: [u32; 3],
     pub(crate) grid: [u32; 3],
     pub(crate) buffers: Vec<Decl>,
@@ -132,11 +134,11 @@ fn narrow_reason(d: &dyn Dialect, elem: ElementKind) -> Option<String> {
 }
 
 /// One buffer parameter, or a decline.
-fn buffer(d: &dyn Dialect, kernel: &KernelFn, i: usize) -> Result<Decl, LowerError> {
+fn buffer(d: &dyn Dialect, kernel: &KernelFn, i: usize, viewed: bool) -> Result<Decl, LowerError> {
     let p = &kernel.params[i];
     match &p.kind {
         ParamKind::Buffer { elem, role, rank }
-            if buffer_elem_ok(d, kernel, *elem) && rank.is_none_or(|r| r == 1) =>
+            if buffer_elem_ok(d, kernel, *elem) && (viewed || rank.is_none_or(|r| r == 1)) =>
         {
             Ok(Decl {
                 name: format!("b{i}"),
@@ -362,11 +364,13 @@ fn launch<'k>(
 }
 
 /// Every local must be a scalar of the compute dtype.
-fn locals(d: &dyn Dialect, kernel: &KernelFn) -> Result<(), LowerError> {
+fn locals(d: &dyn Dialect, kernel: &KernelFn, viewed: bool) -> Result<(), LowerError> {
+    // A viewed kernel's counters and extents are 32-bit integers of either signedness.
+    let index = |e| viewed && matches!(e, ElementKind::I32 | ElementKind::U32);
     match kernel
         .locals
         .iter()
-        .position(|l| l.lanes != 1 || !buffer_elem_ok(d, kernel, l.elem))
+        .position(|l| l.lanes != 1 || !(buffer_elem_ok(d, kernel, l.elem) || index(l.elem)))
     {
         Some(i) => Err(refuse(
             d.name(),
@@ -437,11 +441,18 @@ pub(crate) fn check(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, LowerEr
     })?;
     let (signed, float) = dtype(d, kernel)?;
     let launch = launch(d, kernel)?;
-    locals(d, kernel)?;
+    let viewed = d.view_offset(0, &[]).is_some() && crate::view_interface(kernel).is_some();
+    locals(d, kernel, viewed)?;
     subgroup_range(d, kernel, launch)?;
     let mut buffers = (0..kernel.params.len())
-        .map(|i| buffer(d, kernel, i))
+        .filter(|&i| !(viewed && matches!(kernel.params[i].kind, ParamKind::Scalar { .. })))
+        .map(|i| buffer(d, kernel, i, viewed))
         .collect::<Result<Vec<_>, _>>()?;
+    if viewed {
+        for (slot, b) in (0u32..).zip(buffers.iter_mut()) {
+            b.binding = slot;
+        }
+    }
     let mut shared = (0..kernel.allocs.len())
         .map(|i| shared(d, kernel, i))
         .collect::<Result<Vec<_>, _>>()?;
@@ -460,11 +471,14 @@ pub(crate) fn check(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, LowerEr
         )
     };
     let narrow = buffers.iter().any(|b| is_narrow(b.elem))
-        || kernel.locals.iter().any(|l| is_narrow(l.elem));
+        || kernel.locals.iter().any(|l| is_narrow(l.elem))
+        // An integer viewed kernel mixes `I32` and `U32` as a narrow one does: typed temporaries and casts.
+        || (viewed && !float);
     Ok(Scope {
         signed,
         narrow,
         float,
+        viewed,
         block: launch.block,
         grid: launch.grid,
         buffers,

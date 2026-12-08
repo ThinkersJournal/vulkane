@@ -133,6 +133,17 @@ pub trait Dialect {
     fn wide(&self) -> bool {
         false
     }
+    /// The element index of a **viewed** access to buffer parameter `buffer`: `base + sum(coord_d * stride_d)` in
+    /// `i64` from the params block of [`crate::view_interface`], narrowed to what [`Self::index`] takes. `None` (the
+    /// default) means the dialect lowers no strided view and no free scalar parameter: both stay typed declines. A
+    /// dialect that says yes declares the block and spells [`Self::scalar_param`] too.
+    fn view_offset(&self, _buffer: u32, _coords: &[String]) -> Option<String> {
+        None
+    }
+    /// The value of the scalar parameter `param`, read from that params block.
+    fn scalar_param(&self, _param: usize) -> Option<String> {
+        None
+    }
     /// Why this dialect cannot lower a float kernel at all, named in the decline of one (`None`: no
     /// reason beyond the generic one). Only asked of a dialect whose [`Self::float`] is false.
     fn float_refusal(&self) -> Option<&'static str> {

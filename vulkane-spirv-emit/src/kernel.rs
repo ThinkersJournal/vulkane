@@ -9,7 +9,9 @@
 //!   and a float kernel needs casts this slice does not spell).
 //! - **Parameters**: `Buffer`, one storage buffer per parameter at set 0, binding = the
 //!   parameter's index (a `Read` buffer is decorated `NonWritable`), and the extent scalar above.
-//!   Other `Scalar` parameters, `Struct` parameters, multi-coordinate places and peer/multicast
+//!   Any other `I32`/`U32` scalar parameter makes the kernel **viewed** (see the `views` module):
+//!   ranked buffers read through strides and a base offset from a params block, at dense bindings.
+//!   `Struct` parameters, peer/multicast places and (outside a viewed kernel) multi-coordinate
 //!   places are declined.
 //! - **Launch**: the kernel must name a [`LaunchShape`](unpopped::exec::LaunchShape); its `block`
 //!   is the `LocalSize`, `BlockDim`/`GridDim` are constants from it. `grid_dims` that depend on a
@@ -19,7 +21,7 @@
 //!   which is lowered as an `OpSpecConstant` (default 1) whose `SpecId` is **the parameter's index**;
 //!   the array length is that constant and the parameter's local takes its value at entry. **The
 //!   extent is therefore fixed per pipeline, not per dispatch**: the host sets it when it creates the
-//!   pipeline. A scalar parameter that does not size a shared array is a typed decline.
+//!   pipeline.
 //! - **Statements**: `Let`, `Load`, `Assign`, `Store`, `Barrier`, `Fence` and the structured control
 //!   flow of row 8g (`If`, `For`, `While`, `Break`, `Continue`, `Return`; see the `flow` module). Atomics,
 //!   collectives and everything else is declined naming the statement.
@@ -42,6 +44,7 @@ mod atomic;
 mod check;
 mod declare;
 mod flow;
+mod views;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -128,6 +131,8 @@ struct Kc<'k> {
     group_id: Word,
     /// `[SubgroupLocalInvocationId, SubgroupId, SubgroupSize]` when the launch names a subgroup range.
     subgroup: Option<[Word; 3]>,
+    /// The params block of a viewed kernel.
+    params: Option<views::Params>,
     /// One storage-buffer variable per parameter.
     bufs: Vec<Word>,
     /// The SPIR-V element type of each parameter's buffer.
@@ -265,8 +270,11 @@ impl Kc<'_> {
     fn pointer(&self, place: &Place) -> Result<Word, LowerError> {
         let t = self.place_ty(place);
         match place {
-            Place::Logical { buffer, coords } if coords.len() == 1 => {
-                let idx = self.expr(&coords[0])?;
+            Place::Logical { buffer, coords } if self.params.is_some() || coords.len() == 1 => {
+                let idx = match &self.params {
+                    Some(p) => self.view_offset(p, *buffer, coords)?,
+                    None => self.expr(&coords[0])?,
+                };
                 let zero = self.u32_const(0);
                 let mut e = self.em.borrow_mut();
                 let ptr_t = e.b.type_pointer(None, StorageClass::StorageBuffer, t);
@@ -477,6 +485,21 @@ fn init_spec_locals(m: &mut Module, locals: &[Word]) -> Result<(), LowerError> {
     Ok(())
 }
 
+/// A viewed kernel's scalar parameters: each local takes its params-block field at entry.
+fn init_param_locals(kernel: &KernelFn, m: &mut Module, locals: &[Word]) -> Result<(), LowerError> {
+    let Some(params) = &m.params else {
+        return Ok(());
+    };
+    for (i, p) in kernel.params.iter().enumerate() {
+        if let ParamKind::Scalar { local, .. } = p.kind {
+            let v = params.load(&mut m.b, m.u32_t, &format!("p{i}"))?;
+            let var = locals[usize::try_from(local).expect("local id fits usize")];
+            lo(m.b.store(var, v, None, []))?;
+        }
+    }
+    Ok(())
+}
+
 /// Open the entry function and declare one function-scope variable per local, then build the
 /// statement emitter over the module.
 fn begin_body<'k>(
@@ -505,6 +528,7 @@ fn begin_body<'k>(
         })
         .collect();
     init_spec_locals(&mut m, &locals)?;
+    init_param_locals(kernel, &mut m, &locals)?;
     let em = RefCell::new(Em {
         b: m.b,
         fam: m.fam,
@@ -517,6 +541,7 @@ fn begin_body<'k>(
         index: zero_u32,
         temps: HashMap::new(),
         strict: true,
+        int_leaves: m.params.is_some(),
         rte: [false; 3],
     });
     let kc = Kc {
@@ -527,6 +552,7 @@ fn begin_body<'k>(
         local_id: m.local_id,
         group_id: m.group_id,
         subgroup: m.subgroup,
+        params: m.params,
         bufs: m.bufs,
         buf_elem: m.buf_elem,
         local_ty,
@@ -573,5 +599,10 @@ pub(crate) fn lower(kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
     }
     let source = module.disassemble();
     let words = module.assemble();
-    Ok(GeneratedKernel::new(kernel.name.clone(), source).with_words(words))
+    let generated = GeneratedKernel::new(kernel.name.clone(), source).with_words(words);
+    Ok(if check::viewed(kernel) {
+        generated.with_interface(views::interface(kernel))
+    } else {
+        generated
+    })
 }

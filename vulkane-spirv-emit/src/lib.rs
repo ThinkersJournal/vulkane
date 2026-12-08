@@ -389,6 +389,17 @@ pub(crate) fn lower_body(
         let x = e.resolve(&x);
         e.cast(x, from, spec)
     };
+    // The index arithmetic of a viewed kernel: wrapping 32-bit add, subtract and multiply. Anything else declines.
+    let int_op = |op, t: ElementKind, args: Vec<String>| {
+        let mut e = em.borrow_mut();
+        let args: Vec<Word> = args.iter().map(|a| e.resolve(a)).collect();
+        e.index_arith(op, t, &args)
+    };
+    let lowering = if em.borrow().int_leaves {
+        lowering.int_op(&int_op)
+    } else {
+        lowering
+    };
     // Spelling a hoisted temporary needs no type name here (the `temp` seam emits no text).
     let type_name = |_t: ElementKind| Some(String::new());
     let lowering = match kernel {
@@ -427,6 +438,7 @@ fn emit_scalar(plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
         index,
         temps: HashMap::new(),
         strict: false,
+        int_leaves: false,
         rte: [false; 3],
     });
     let root = lower_body(&em, plan.body, None)?;

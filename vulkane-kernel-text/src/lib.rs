@@ -34,6 +34,7 @@ mod expr;
 mod scalarize;
 mod scope;
 mod stmt;
+mod views;
 
 pub use coverage::{Coverage, coverage, coverage_in, not_lowered_note};
 pub use decline::{
@@ -42,6 +43,7 @@ pub use decline::{
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
 pub use scalarize::scalarize;
+pub use views::view_interface;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
 use unpopped::kernel::KernelFn;
@@ -69,5 +71,9 @@ pub fn lower_kernel(
     let mut out = dialect.prologue_for(&sc.layout(kernel), stmt::uses_collective(&kernel.body));
     out.push_str(&body);
     out.push_str(dialect.epilogue());
-    Ok(GeneratedKernel::new(kernel.name.clone(), out))
+    let generated = GeneratedKernel::new(kernel.name.clone(), out);
+    Ok(match view_interface(kernel).filter(|_| sc.viewed) {
+        Some(i) => generated.with_interface(i),
+        None => generated,
+    })
 }

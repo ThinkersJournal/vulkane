@@ -66,6 +66,10 @@
 //! with the same bits; `float2`, `half4` and `uchar4` are not spelled. FP8 is declined by name: MSL 4.1 2.21 has the FP8
 //! formats only as `packed_numeric_type` and tensor format tags.
 //!
+//! A **viewed** kernel (`I32`/`U32`/`F32`, ranked buffers, an `I32`/`U32` scalar parameter that sizes no array) reads its
+//! buffers through strides and a base offset from `constant Params& params [[buffer(n)]]` after the `n` buffers (layout in
+//! `GeneratedKernel::interface`). No bounds check is emitted. Compiled by the Metal CI job, **not run** on a device.
+//!
 //! ## SIMD-group functions: not lowered, on a ruling
 //!
 //! MSL 4.1 6.10.2 has a function for most `Stmt::Collective` kinds: `simd_shuffle`, `simd_shuffle_up`, `simd_shuffle_down`,
@@ -84,7 +88,7 @@
 //!
 //! A kernel named with an MSL keyword or type name (`float`, `kernel`, `tid`, ...: `kernel void float(` cannot compile),
 //! `Bf16` with a non-bfloat constant, `Fp8*`, `F64` (Metal has no `double`), float `Div` (integer `Div` is lowered, total: a zero divisor gives the dividend), `Sqrt` and the transcendentals (looser bound than the contract tier),
-//! 64-bit atomics (only max/min on `atomic_ulong` are permitted by the specification and the hosted device cannot create a pipeline for them: ROADMAP 8r), float atomics, a subgroup-scope atomic, scalar parameters, the device ids
+//! 64-bit atomics (only max/min on `atomic_ulong` are permitted by the specification and the hosted device cannot create a pipeline for them: ROADMAP 8r), float atomics, a subgroup-scope atomic, a scalar parameter that sizes a shared array or is not part of a viewed kernel, the device ids
 //! (`DeviceRank`, `DeviceCount`), and a `Barrier` or `Fence` at a scope other than block or subgroup (a barrier) / block or device (a
 //! fence): each a typed `UnsupportedKernel` from the shared walker naming it. The NVIDIA-only
 //! statements of board 434 C and its extension, and `LaunchGrid` (board 539), are refused by name first. The plan path (`Backend::lower`) is not
@@ -202,10 +206,12 @@ impl Backend for Msl {
                 ),
             });
         }
-        if kernel
-            .params
-            .iter()
-            .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
+        let view = vulkane_kernel_text::view_interface(kernel);
+        if view.is_none()
+            && kernel
+                .params
+                .iter()
+                .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
         {
             return Err(LowerError::UnsupportedKernel {
                 detail: format!(
@@ -214,6 +220,7 @@ impl Backend for Msl {
                 ),
             });
         }
+        let params = view.and_then(|i| i.params_block);
         let generated = if matches!(
             kernel.compute,
             ElementKind::F32 | ElementKind::F16 | ElementKind::Bf16
@@ -221,6 +228,7 @@ impl Backend for Msl {
             let d = float::MslFloat {
                 half: kernel.compute == ElementKind::F16,
                 bf16: kernel.compute == ElementKind::Bf16,
+                params,
                 ..Default::default()
             };
             vulkane_kernel_text::lower_kernel(&d, kernel)?
@@ -238,6 +246,7 @@ impl Backend for Msl {
             let d = dialect::IntKernel {
                 wide,
                 signed,
+                params,
                 ..Default::default()
             };
             vulkane_kernel_text::lower_kernel(&d, kernel)?
@@ -262,7 +271,12 @@ fn with_subgroup_note(kernel: &KernelFn, g: GeneratedKernel) -> GeneratedKernel 
         &format!("{note}// threadsPerThreadgroup:"),
         1,
     );
-    GeneratedKernel::new(g.name, source)
+    let interface = g.interface().cloned();
+    let noted = GeneratedKernel::new(g.name, source);
+    match interface {
+        Some(i) => noted.with_interface(i),
+        None => noted,
+    }
 }
 
 /// Whether `block` holds an atomic read-modify-write or compare-exchange at any depth.

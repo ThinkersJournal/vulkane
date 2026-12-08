@@ -4,6 +4,7 @@
 use unpopped::backend::LowerError;
 use unpopped::exec::{Extent, MemorySpace};
 use unpopped::kernel::{KernelFn, Param, ParamKind, check_kernel};
+use unpopped_vocab::ElementKind;
 
 use super::refuse;
 use crate::family::Family;
@@ -43,7 +44,7 @@ pub(super) fn check_scope(kernel: &KernelFn) -> Result<(Family, [u32; 3], [u32; 
 /// Whether a buffer element or local of type `elem` may appear in a kernel computing at `fam`: the
 /// compute dtype itself, an 8/16-bit integer (reached by a `Cast`), and in a float kernel also the
 /// other float width and the 32-bit integers (the operands and results of a conversion).
-fn storage_ok(fam: Family, elem: unpopped_vocab::ElementKind) -> bool {
+fn storage_ok(fam: Family, elem: ElementKind) -> bool {
     let Some(f) = Family::of(elem) else {
         return false;
     };
@@ -177,6 +178,49 @@ fn sizes_array(kernel: &KernelFn, local: u32) -> bool {
         .any(|a| a.extent == Extent::Param(local))
 }
 
+/// Whether `kernel` is addressed through views: it has a scalar parameter that sizes no shared array (the lifted
+/// elementwise kernels' extents). Its scalars, strides and base offsets then live in a params block.
+pub(super) fn viewed(kernel: &KernelFn) -> bool {
+    kernel
+        .params
+        .iter()
+        .any(|p| matches!(p.kind, ParamKind::Scalar { local, .. } if !sizes_array(kernel, local)))
+}
+
+/// A viewed kernel: 32/64-bit float or 32-bit integer compute, ranked buffers, `I32`/`U32` scalars, no sized array.
+fn check_viewed(kernel: &KernelFn, fam: Family) -> Result<(), LowerError> {
+    if !matches!(fam, Family::F32 | Family::F64 | Family::I32 | Family::U32) {
+        return Err(refuse(
+            kernel,
+            format!("a scalar parameter is not lowered in a {fam:?} kernel"),
+        ));
+    }
+    for p in &kernel.params {
+        let ok = match &p.kind {
+            ParamKind::Buffer { elem, rank, .. } => rank.is_some() && storage_ok(fam, *elem),
+            ParamKind::Scalar { ty, local } => {
+                matches!(ty, ElementKind::I32 | ElementKind::U32)
+                    && !sizes_array(kernel, *local)
+                    && usize::try_from(*local)
+                        .ok()
+                        .and_then(|l| kernel.locals.get(l))
+                        .is_some_and(|l| l.elem == *ty)
+            }
+            _ => false,
+        };
+        if !ok {
+            return Err(refuse(
+                kernel,
+                format!(
+                    "parameter `{}` is not lowered beside a scalar parameter: only a ranked buffer or an I32/U32 scalar is",
+                    p.name
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// One parameter: a buffer of the compute dtype, or an extent scalar of it.
 fn check_param(kernel: &KernelFn, p: &Param, fam: Family) -> Result<(), LowerError> {
     match &p.kind {
@@ -205,11 +249,18 @@ fn check_param(kernel: &KernelFn, p: &Param, fam: Family) -> Result<(), LowerErr
 
 /// Every parameter must be a buffer of the compute dtype or an extent scalar, every local a scalar of the dtype.
 pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<(), LowerError> {
-    for p in &kernel.params {
-        check_param(kernel, p, fam)?;
+    let viewed = viewed(kernel);
+    if viewed {
+        check_viewed(kernel, fam)?;
+    } else {
+        for p in &kernel.params {
+            check_param(kernel, p, fam)?;
+        }
     }
     for (i, l) in kernel.locals.iter().enumerate() {
-        let fits = storage_ok(fam, l.elem);
+        // A viewed integer kernel's loop counters and extents are 32-bit integers of either sign.
+        let counter = viewed && matches!(l.elem, ElementKind::I32 | ElementKind::U32);
+        let fits = counter || storage_ok(fam, l.elem);
         if l.lanes != 1 || !fits {
             return Err(refuse(
                 kernel,

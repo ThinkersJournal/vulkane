@@ -74,6 +74,10 @@ fn kernels() -> Vec<(String, KernelFn)> {
         r.name = "narrow_case".to_string();
         v.push((format!("narrow_wrap_{tag}"), r));
     }
+    // Unpopped's launch corpus (viewed kernels); what declines is skipped below.
+    for case in unpopped::launch_cases::launch_cases() {
+        v.push((format!("launch_{}", case.name), case.kernel));
+    }
     v
 }
 

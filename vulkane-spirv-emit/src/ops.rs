@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use rspirv::dr::{Builder, Operand};
 use rspirv::spirv::{StorageClass, Word};
-use unpopped::backend::{Decline, DeclinedOp, LowerError, Spelling};
+use unpopped::backend::{Decline, DeclinedOp, IntOp, LowerError, Spelling};
 use unpopped::ir::{ArithOp, BinaryOp, UnaryOp};
 use unpopped_vocab::ElementKind;
 
@@ -124,11 +124,23 @@ fn decline_binary(op: BinaryOp, dtype: ElementKind, why: &str) -> Spelling {
     })
 }
 
+fn decline_index(op: IntOp, t: ElementKind) -> Spelling {
+    Spelling::Declined(Decline::UnsupportedDtypeForOp {
+        op: DeclinedOp::Integer,
+        dtype: t,
+        why: format!(
+            "an integer {op:?} at {t:?} is not lowered: only 32-bit index add, subtract and multiply are"
+        ),
+    })
+}
+
 /// The module under construction plus the ids every speller needs.
 pub(crate) struct Em {
     pub(crate) b: Builder,
     pub(crate) fam: Family,
     pub(crate) dtype: ElementKind,
+    /// Whether 32-bit integer constants of the other signedness are exact leaves (a viewed kernel's counters).
+    pub(crate) int_leaves: bool,
     pub(crate) glsl: Word,
     pub(crate) t: Word,
     pub(crate) boolean: Word,
@@ -516,6 +528,28 @@ impl Em {
         (ty, self.b.constant_bit32(ty, 0))
     }
 
+    /// Wrapping `+`, `-` or `*` of two 32-bit integers that are not the compute dtype (a viewed kernel's indices).
+    pub(crate) fn index_arith(
+        &mut self,
+        op: IntOp,
+        t: ElementKind,
+        args: &[Word],
+    ) -> Result<Spelling, LowerError> {
+        let signed = match t {
+            ElementKind::I32 => 1,
+            ElementKind::U32 => 0,
+            _ => return Ok(decline_index(op, t)),
+        };
+        let ty = self.b.type_int(32, signed);
+        let r = match (op, args) {
+            (IntOp::Add, &[a, b]) => self.b.i_add(ty, None, a, b),
+            (IntOp::Sub, &[a, b]) => self.b.i_sub(ty, None, a, b),
+            (IntOp::Mul, &[a, b]) => self.b.i_mul(ty, None, a, b),
+            _ => return Ok(decline_index(op, t)),
+        };
+        Ok(sp(lo(r)?))
+    }
+
     /// `cond ? 1 : 0` in the integer compute dtype (the integer twin of [`Em::flag`]).
     fn int_flag(&mut self, cond: Word) -> Result<Word, LowerError> {
         let (one, zero) = (self.iconst(1), self.iconst(0));
@@ -707,7 +741,8 @@ impl Em {
     /// An exact integer constant (`ScalarExpr::ConstInt`) at the integer compute dtype. A leaf of
     /// another type, or a value the dtype cannot hold exactly, is declined, not truncated.
     pub(crate) fn constant_int(&mut self, v: i64, t: ElementKind) -> Spelling {
-        if self.fam.is_float() && matches!(t, ElementKind::I32 | ElementKind::U32) {
+        let other = self.int_leaves && t != self.dtype;
+        if (self.fam.is_float() || other) && matches!(t, ElementKind::I32 | ElementKind::U32) {
             // A float kernel's integers are its loop counters and indices: 32-bit leaves.
             let signed = t == ElementKind::I32;
             let fits = if signed {

@@ -65,7 +65,7 @@ impl Kc<'_> {
     }
 
     /// The element type of `e` in this kernel.
-    fn elem_of(&self, e: &ScalarExpr) -> Result<ElementKind, LowerError> {
+    pub(super) fn elem_of(&self, e: &ScalarExpr) -> Result<ElementKind, LowerError> {
         let tys: Vec<Ty> = self.kernel.locals.iter().map(|l| l.ty()).collect();
         match infer_ty_in(e, self.kernel.compute, &tys) {
             Ok(Ty::Scalar(t)) => Ok(t),
