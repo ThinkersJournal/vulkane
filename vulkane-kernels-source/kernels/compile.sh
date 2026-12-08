@@ -63,12 +63,22 @@ compile_wgsl() {
   "$NAGA" "$src" "$out"
 }
 
+# The target flags for a GLSL file: Vulkan 1.1, unless a `// compile: --target-env X` line in its first 8 lines
+# replaces it.
+glsl_target_flags() {
+  local side
+  side="$(head -n 8 "$1" | tr -d '\r' | sed -n 's#^// compile:[[:space:]]*\(--target-env[[:space:]]*[A-Za-z0-9._]*\).*#\1#p' | head -n 1)"
+  echo "${side:---target-env vulkan1.1}"
+}
+
 compile_glsl() {
   local src="$1"
   local base; base="$(basename "$src" .glsl)"
   local out="$OUT_DIR/$base.spv"
   echo "  glsl  $base.glsl -> $OUT_DIR/$base.spv"
-  "$GLSLANG" -V -S comp --target-env vulkan1.1 "$src" -o "$out" >/dev/null
+  local flags; flags="$(glsl_target_flags "$src")"
+  # shellcheck disable=SC2086
+  "$GLSLANG" -V -S comp $flags "$src" -o "$out" >/dev/null
 }
 
 compile_one() {

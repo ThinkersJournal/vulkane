@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.43.5] — Fix: the FlashAttention kernels give a NaN row for a NaN score
+
+`vulkane-kernels-source`: the nine `flash_attn_*` forward, split and combine kernels now write a NaN output row when an
+admissible score of that row is NaN. The nine, and a one-line `// compile:` directive in `matvec_cols.glsl`, are taken
+from Fuel (`fuel-kernels-source` at `66e16c9af`; the NaN handling is Fuel commit `f506ab0c8`). `kernels/compile.sh` now
+honours that directive, so the split, combine and `matvec_cols` kernels are built for `vulkan1.0`; every other file is
+still built for `vulkan1.1`. All 27 files compile and the ten changed ones pass `spirv-val`. The NaN behaviour has a
+device test in Fuel; it was not run in this repository.
+
+CI: the portfolio checks now install CodeRipper 0.48.21 (was 0.48.1).
+
 ## [0.43.4] — packed values stay native vectors; atomics in MSL device-call modules; ExternCall declined by name
 
 ROADMAP 8e. An `I32`/`U32` kernel whose packed values are used only through `Pack`, `Add`, `Sub`, `Mul`, `Min`, `Max` and `Extract` is written with `ivec2`/`ivec4` or `uvec2`/`uvec4` by `vulkane-glsl-emit`, with `OpTypeVector` by `vulkane-spirv-emit`, with `vec2<i32>`-family types by `vulkane-wgsl-emit` and with `int2`-family types by `vulkane-msl-emit` (compiled and run only by the Metal CI job), through the vector seam of `unpopped` 0.80. Every other packed kernel is scalarized as before. `vulkane-kernel-text`'s `Dialect` gains two defaulted methods, `native_vectors` and `vector`, and the crate exports `native_vector_kernel`. All four also lower scalar `Min` and `Max` in 32-bit integer kernels, which were declined before. Device-tested bit-exact per lane on NVIDIA and AMD.
