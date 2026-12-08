@@ -325,16 +325,17 @@ fn a_bf16_kernel_is_spelled_bfloat_with_explicit_casts_and_exact_unary_ops_throu
     assert!(max.contains("isnan("), "{max}");
 }
 
-/// The two-lane float kernel keeps a `float2`; those with a float `Max` or three lanes are scalarized
-/// before any dialect sees them, and declare no vector.
+/// Two- and four-lane float kernels keep `float2`/`float4`; a three-lane one is scalarized before any
+/// dialect sees it, and declares no vector.
 #[test]
-fn float_kernels_with_max_or_three_lanes_are_scalarized() {
+fn only_the_three_lane_float_kernel_is_scalarized() {
     for lanes in [2, 3, 4] {
         let mut k = vector_kernel::vector_kernel(lanes, 0);
         k.name = "vector_case".to_string();
         let src = text(&k);
         assert_eq!(src.contains("float2 l2"), lanes == 2, "{src}");
-        assert!(!src.contains("float3") && !src.contains("float4"), "{src}");
+        assert_eq!(src.contains("float4 l2"), lanes == 4, "{src}");
+        assert!(!src.contains("float3"), "{src}");
         assert!(src.contains("device const float* b0"), "{src}");
     }
 }
