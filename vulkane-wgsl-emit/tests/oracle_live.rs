@@ -75,6 +75,18 @@ fn remainder_near_a_quotient_tie(c: &Case, row: &[u32]) -> bool {
     q.is_finite() && (q - q.round()).abs() <= q.abs() * 5e-7
 }
 
+/// WGSL lets an implementation ignore the sign of a zero (§15.7.2, "Differences from IEEE-754"), and WGSL text cannot ask for
+/// `SignedZeroInfNanPreserve`. So `Max`/`Min` of two zeros may return either one, although the emitted compare-select names `a`
+/// (measured: the NVIDIA GeForce RTX 4070 returns the other zero for `max(-0, +0)` and `min(+0, -0)`, also when the select is
+/// written over the `u32` bits). Only those rows, and only a zero for a zero.
+fn either_zero(c: &Case, row: &[u32], got: u32, want: u32) -> bool {
+    let zero = |bits: u32| f32::from_bits(bits) == 0.0;
+    matches!(c.name.as_str(), "b_max_f32" | "b_min_f32")
+        && row.iter().all(|&x| zero(x))
+        && zero(got)
+        && zero(want)
+}
+
 /// Disagreements found so far, split by whether the op is specified on that input row.
 #[derive(Default)]
 struct Tally {
@@ -92,7 +104,7 @@ impl Tally {
         let row: Vec<u32> = c.inputs.iter().map(|col| col[j]).collect();
         let in_domain = c.domain.holds(&row) && !remainder_near_a_quotient_tie(c, &row);
         self.compared += usize::from(in_domain);
-        if agree(c.tol, c.dt, got, want) {
+        if agree(c.tol, c.dt, got, want) || either_zero(c, &row, got, want) {
             return;
         }
         if in_domain {
@@ -159,4 +171,19 @@ fn emitted_wgsl_matches_the_cpu_c_oracle_on_a_device() {
         }
     }
     tally.finish(cases.len());
+}
+
+#[test]
+fn the_signed_zero_exemption_covers_only_max_and_min_of_two_zeros() {
+    let (pos, neg, one) = (0.0f32.to_bits(), (-0.0f32).to_bits(), 1.0f32.to_bits());
+    let mut seen = 0;
+    for c in all_cases() {
+        let exempt = matches!(c.name.as_str(), "b_max_f32" | "b_min_f32");
+        seen += usize::from(exempt);
+        assert_eq!(either_zero(&c, &[neg, pos], pos, neg), exempt, "{}", c.name);
+        assert!(!either_zero(&c, &[neg, one], pos, neg), "{}", c.name);
+        assert!(!either_zero(&c, &[neg, pos], one, neg), "{}", c.name);
+        assert!(!either_zero(&c, &[neg, pos], pos, one), "{}", c.name);
+    }
+    assert_eq!(seen, 2, "both exempted cases must still exist");
 }

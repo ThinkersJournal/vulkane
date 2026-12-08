@@ -52,6 +52,7 @@ const UNARY_F32: &[(UnaryOp, &str)] = &[
 ];
 
 /// `{a}` and `{b}` are the operands. Max/Min are the NaN-propagating compare-selects, A on ties (`>=` / `<=`).
+/// Between `+0` and `-0` that is not guaranteed: WGSL lets an implementation ignore the sign of a zero (§15.7.2).
 const BINARY_F32: &[(BinaryOp, &str)] = &[
     (
         BinaryOp::Max,
