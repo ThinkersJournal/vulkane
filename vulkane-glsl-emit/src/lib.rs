@@ -29,7 +29,7 @@
 //! An `I64`/`U64` kernel is spelled `int64_t`/`uint64_t` with `#extension GL_ARB_gpu_shader_int64 :
 //! require` (literals `5l`/`5ul`), shift counts masked at 63, and an execution id kept the `u32` the
 //! IR types it as and carried to the dtype by a wrapping `Cast` (`int64_t(x)`). A buffer index is
-//! narrowed to `int` (GLSL indexes with 32 bits). The device must have `shaderInt64`: the host's
+//! narrowed to `int` (GLSL indexes with 32 bits; elements must be below 2^31). The device must have `shaderInt64`: the host's
 //! check, as for SPIR-V. A specialization-constant extent and integer division are typed declines
 //! (the shared walker lowers no `Div`).
 //!

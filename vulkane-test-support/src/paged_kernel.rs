@@ -11,7 +11,7 @@ use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::BinaryOp::{BitAnd, Shr};
 use unpopped::ir::{CastSpec, RoundMode, Saturation, ScalarExpr as E};
 use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
-use unpopped_vocab::ElementKind::{U32, U64};
+use unpopped_vocab::ElementKind::{U8, U32, U64};
 
 /// Threads launched (one block) and the cells of each buffer.
 pub const THREADS: u32 = 256;
@@ -156,4 +156,71 @@ pub fn wide_conditions_kernel() -> KernelFn {
     );
     k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
     k
+}
+
+/// The first element [`far_gather_kernel`] reads.
+pub const FAR: u32 = 1 << 31;
+
+/// A gather past element `2^31`: `out[t] = u32(data[u64(base[0]) + u64(t)])`, `data` a `U8` buffer. `base` comes
+/// from a buffer so no compiler folds the index. Buffers: `base`, `data`, `out`.
+pub fn far_gather_kernel() -> KernelFn {
+    let body = vec![
+        Stmt::Let {
+            local: 0,
+            init: E::Exec(ExecId::ThreadIdx(0)),
+        },
+        Stmt::Let {
+            local: 1,
+            init: c(0),
+        },
+        Stmt::Load {
+            local: 2,
+            place: at(0, 1),
+        },
+        Stmt::Let {
+            local: 3,
+            init: E::Add(Box::new(wide(E::Local(2))), Box::new(wide(E::Local(0)))),
+        },
+        Stmt::Load {
+            local: 4,
+            place: at(1, 3),
+        },
+        Stmt::Store {
+            place: at(2, 0),
+            value: E::Cast(
+                Box::new(E::Local(4)),
+                CastSpec {
+                    to: U32,
+                    round: RoundMode::NearestEven,
+                    sat: Saturation::Wrap,
+                },
+            ),
+        },
+    ];
+    let mut locals = vec![LocalDecl::scalar(U32); 5];
+    locals[3] = LocalDecl::scalar(U64);
+    locals[4] = LocalDecl::scalar(U8);
+    let mut k = KernelFn::new(
+        "far_gather",
+        U32,
+        vec![
+            Param::buffer("base", U32, BufferRole::Read, Some(1)),
+            Param::buffer("data", U8, BufferRole::Read, Some(1)),
+            Param::buffer("out", U32, BufferRole::Write, Some(1)),
+        ],
+        locals,
+        Block(body),
+    );
+    k.launch = Some(LaunchShape::new([THREADS, 1, 1], [1, 1, 1]));
+    k
+}
+
+/// The byte at `data[FAR + t]`. Nonzero and unlike [`near_byte`] for every `t`.
+pub fn far_byte(t: u32) -> u8 {
+    (t % 100) as u8 + 100
+}
+
+/// The byte at `data[t]`: what a gather that dropped the high part of the index would read.
+pub fn near_byte(t: u32) -> u8 {
+    (t % 100) as u8 + 1
 }

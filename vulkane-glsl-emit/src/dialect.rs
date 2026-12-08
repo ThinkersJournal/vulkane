@@ -642,8 +642,9 @@ impl Dialect for Text {
     }
 
     fn index(&self, name: &str, idx: &str, is_buffer: bool) -> String {
-        // GLSL indexes with a 32-bit integer: a 64-bit index is narrowed (the array has far fewer
-        // than 2^31 elements, so the narrowing is exact for every in-range index).
+        // GLSL indexes with a 32-bit integer (glslang rejects a 64-bit one), so a 64-bit index is narrowed. The
+        // narrowing is exact below element 2^31, the crate's stated limit; `uint` would not lift it, since it reaches
+        // SPIR-V as a 32-bit `OpAccessChain` index, which is read as signed.
         let idx = &if self.wide || self.index64 {
             format!("int({idx})")
         } else {

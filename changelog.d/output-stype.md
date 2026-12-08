@@ -13,3 +13,6 @@ kind: typed wrappers pass initialised output structures; push-descriptor set lay
   on a device. `vulkane_kernel_text::Dialect` gains `index64_lit` (default `None`, so other dialects still decline).
 - Added (`vulkane-hlsl-emit`, `vulkane-msl-emit`): the same 64-bit index locals. HLSL is tested on a device; the MSL
   text is compiled by the Metal CI job and not run. WGSL still declines them.
+- Tests: a SPIR-V gather from a `U8` buffer past element 2^31, run on AMD Radeon 610M and NVIDIA RTX 4070 Laptop. GLSL and
+  HLSL narrow a 64-bit index to `int`, so their elements must be below 2^31.
+- Added: `PhysicalDeviceProperties::max_storage_buffer_range`.

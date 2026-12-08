@@ -336,6 +336,81 @@ impl Gpu {
             .collect()
     }
 
+    /// One workgroup over `base` (one word, `far`), a byte buffer of `far + cells` bytes and `cells` output words,
+    /// bindings 0 to 2. The byte buffer holds `near(t)` at `t` and `high(t)` at `far + t`; the rest is not written.
+    /// `None` when the device's limits or memory cannot hold it.
+    pub fn run_far(
+        &self,
+        name: &str,
+        words: &[u32],
+        far: u32,
+        cells: u32,
+        near: impl Fn(u32) -> u8,
+        high: impl Fn(u32) -> u8,
+    ) -> Option<Vec<u32>> {
+        let device = &self.device;
+        let size = u64::from(far) + u64::from(cells);
+        let range = u64::from(self.physical.properties().max_storage_buffer_range());
+        if size > range {
+            return None;
+        }
+        let usage = BufferUsage::STORAGE_BUFFER;
+        let data = Buffer::new(device, BufferCreateInfo { size, usage }).ok()?;
+        let req = data.memory_requirements();
+        let mt = self.physical.find_memory_type(
+            req.memory_type_bits,
+            MemoryPropertyFlags::HOST_VISIBLE | MemoryPropertyFlags::HOST_COHERENT,
+        )?;
+        let mut data_mem = DeviceMemory::allocate(device, req.size, mt).ok()?;
+        data.bind_memory(&data_mem, 0).unwrap();
+        {
+            let mut m = data_mem.map().unwrap();
+            let bytes = m.as_slice_mut();
+            for t in 0..cells {
+                bytes[t as usize] = near(t);
+                bytes[far as usize + t as usize] = high(t);
+            }
+        }
+        let out_bytes = u64::from(cells) * 4;
+        let (base, mut base_mem) = host_buffer(device, &self.physical, 4, usage);
+        write_words(&mut base_mem, &[far]);
+        let (out, mut out_mem) = host_buffer(device, &self.physical, out_bytes, usage);
+        write_words(&mut out_mem, &vec![SENTINEL; cells as usize]);
+
+        let binding = |binding| DescriptorSetLayoutBinding {
+            binding,
+            descriptor_type: DescriptorType::STORAGE_BUFFER,
+            descriptor_count: 1,
+            stage_flags: ShaderStageFlags::COMPUTE,
+        };
+        let set_layout =
+            DescriptorSetLayout::new(device, &[binding(0), binding(1), binding(2)]).unwrap();
+        let sizes = [DescriptorPoolSize {
+            descriptor_type: DescriptorType::STORAGE_BUFFER,
+            descriptor_count: 3,
+        }];
+        let pool = DescriptorPool::new(device, 1, &sizes).unwrap();
+        let dset = pool.allocate(&set_layout).unwrap();
+        for (i, (buf, len)) in [(&base, 4), (&data, size), (&out, out_bytes)]
+            .into_iter()
+            .enumerate()
+        {
+            dset.write_buffer(i as u32, DescriptorType::STORAGE_BUFFER, buf, 0, len);
+        }
+        let layout = PipelineLayout::new(device, &[&set_layout]).unwrap();
+        let shader = ShaderModule::from_spirv(device, words).unwrap();
+        let pipeline = ComputePipeline::new(device, &layout, &shader, name).unwrap();
+        self.dispatch(&pipeline, &layout, &dset, [1, 1, 1]);
+
+        let m = out_mem.map().unwrap();
+        Some(
+            m.as_slice()[..cells as usize * 4]
+                .chunks_exact(4)
+                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                .collect(),
+        )
+    }
+
     /// A dispatch over several 32-bit buffers (bindings `0..n`) of any lengths, with the params block after them.
     /// Every buffer is allocated at the longest length, the tail filled with [`SENTINEL`]; the whole
     /// allocations are returned, so a write past a buffer's own data is visible to the caller.

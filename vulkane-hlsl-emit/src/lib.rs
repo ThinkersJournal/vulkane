@@ -37,7 +37,7 @@
 //! (`groupshared`): the host's check. A scalar parameter keeps the Slang decline.
 //!
 //! And a 32-bit integer kernel with `I64`/`U64` index locals (add, subtract, multiply), which the Slang emitter
-//! declines; the device needs `shaderInt64`.
+//! declines; the device needs `shaderInt64`. The index is narrowed to `int`: elements must be below `2^31`.
 //!
 //! The scope and the declined set are otherwise the Slang emitter's: scalar elementwise, no params, no
 //! f16/bf16, no polyfilled ops. A decline from `Slang` is returned unchanged except that its text

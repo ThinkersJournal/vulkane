@@ -1109,6 +1109,12 @@ impl PhysicalDeviceProperties {
         self.raw.limits.maxPushConstantsSize
     }
 
+    /// The largest range, in bytes, one storage-buffer descriptor may cover
+    /// (`VkPhysicalDeviceLimits::maxStorageBufferRange`).
+    pub fn max_storage_buffer_range(&self) -> u32 {
+        self.raw.limits.maxStorageBufferRange
+    }
+
     /// Human-readable device name.
     pub fn device_name(&self) -> String {
         // Safety: deviceName is a null-terminated array of c_char per spec.
