@@ -414,9 +414,29 @@ fn int_vector_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// Every lane of the native `float2` and `float4` kernels.
+fn float_vector_cases(v: &mut Vec<Case>) {
+    for lanes in [2u8, 4] {
+        for store in 0..lanes {
+            let mut k = vector_kernel::arith_kernel(lanes, store);
+            k.name = "vector_case".into();
+            let (a, b, want) = vector_kernel::arith_data(lanes, store);
+            v.push(Case {
+                name: format!("float_vector_{lanes}_lane{store}"),
+                kernel: k,
+                grid: None,
+                out_cells: want.len(),
+                inputs: vec![a, b],
+                check: Box::new(move |o| vector_kernel::same_or_flushed(&o.words, &want)),
+            });
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
     call_cases(&mut v);
+    float_vector_cases(&mut v);
     int_vector_cases(&mut v);
     let n = 64u32;
     let input: Vec<u32> = (0..n).map(|i| i * 7 + 1).collect();

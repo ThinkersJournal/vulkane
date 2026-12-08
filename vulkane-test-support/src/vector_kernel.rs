@@ -128,6 +128,48 @@ pub fn vector_kernel(lanes: u8, store: u8) -> KernelFn {
     k
 }
 
+/// The `F32` kernel with 2 or 4 lanes whose arithmetic is `Mul` and `Add` only (`v = v * v + v`),
+/// so an emitter with native float vectors keeps it as one at four lanes too.
+pub fn arith_kernel(lanes: u8, store: u8) -> KernelFn {
+    let mut k = vector_kernel(lanes, store);
+    let v = || Box::new(E::Local(2));
+    k.body.0[3] = Stmt::Assign {
+        local: 2,
+        value: E::Add(Box::new(E::Mul(v(), v())), v()),
+    };
+    k
+}
+
+/// `(a words, b words, expected words)` of [`arith_kernel`] in native `f32`.
+pub fn arith_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let (mut a, mut b, mut want) = (vec![], vec![], vec![]);
+    let source = usize::from(order(lanes)[usize::from(store)]);
+    for t in 0..THREADS {
+        let (x, y) = PAIRS[t % PAIRS.len()];
+        let v = [x, y, x + y, x - y][source];
+        a.push(x.to_bits());
+        b.push(y.to_bits());
+        want.push((v * v + v).to_bits());
+    }
+    (a, b, want)
+}
+
+/// [`same`], also accepting a signed zero where `want` is subnormal (a device that flushes).
+pub fn same_or_flushed(got: &[u32], want: &[u32]) -> Result<(), String> {
+    let flushed: Vec<u32> = got
+        .iter()
+        .zip(want)
+        .map(|(&g, &w)| {
+            if f32::from_bits(w).is_subnormal() && g == w & 0x8000_0000 {
+                w
+            } else {
+                g
+            }
+        })
+        .collect();
+    same(&flushed, want)
+}
+
 /// The integer kernel for `elem` (`I32` or `U32`) and `lanes` (2, 3 or 4), storing lane `store`:
 /// `v = Pack(x, y, ..)`, `v = Max(Min(v * v + v - o, v), o)` with `o = Pack(y, x, ..)`, the same
 /// reorder, `out[t] = v[store]`.

@@ -66,8 +66,8 @@
 //! `half` and `float` only (the widening and the exact result make that exact); `isnan` and the comparisons are defined on
 //! `bfloat` (6.5). Whether a device rounds a bfloat add or multiply once is the device's (see the float caveat above).
 //! An `I32`/`U32` kernel that [`vulkane_kernel_text::native_vector_kernel`] accepts is written with `int2`/`int4` or
-//! `uint2`/`uint4`. Other packed (vector) locals reach the dialect already scalarized by the walker, so a `vec2`/`vec4` kernel lowers lane by lane
-//! with the same bits; `float2`, `half4` and `uchar4` are not spelled. FP8 is declined by name: MSL 4.1 2.21 has the FP8
+//! `uint2`/`uint4`, and such an `F32` kernel with `float2`/`float4`. Other packed (vector) locals reach the dialect already scalarized by the walker, so a `vec2`/`vec4` kernel lowers lane by lane
+//! with the same bits; `half4` and `uchar4` are not spelled. FP8 is declined by name: MSL 4.1 2.21 has the FP8
 //! formats only as `packed_numeric_type` and tensor format tags.
 //!
 //! A **viewed** kernel (`I32`/`U32`/`F32`, ranked buffers, an `I32`/`U32` scalar parameter that sizes no array) reads its
@@ -236,12 +236,17 @@ impl Backend for Msl {
             kernel.compute,
             ElementKind::F32 | ElementKind::F16 | ElementKind::Bf16
         ) {
-            let d = float::MslFloat {
+            let mut d = float::MslFloat {
                 half: kernel.compute == ElementKind::F16,
                 bf16: kernel.compute == ElementKind::Bf16,
                 params,
                 ..Default::default()
             };
+            if vulkane_kernel_text::Dialect::native_vectors(&d)
+                && vulkane_kernel_text::native_vector_kernel(kernel)
+            {
+                d.lanes = kernel.locals.iter().map(|l| l.lanes).collect();
+            }
             vulkane_kernel_text::lower_kernel(&d, kernel)?
         } else {
             let wide = matches!(kernel.compute, ElementKind::I64 | ElementKind::U64);
