@@ -177,7 +177,7 @@ impl Allocator {
     where
         F: Fn(PressureEvent) + Send + Sync + 'static,
     {
-        let mut ps = self.inner.pressure.lock().unwrap();
+        let mut ps = self.inner.pressure.state.lock().unwrap();
         let id = ps.next_id;
         ps.next_id += 1;
         ps.callbacks.push(PressureCallbackEntry {
@@ -194,7 +194,7 @@ impl Allocator {
     /// `true` if the callback was found and removed, `false` if the
     /// id was already unregistered.
     pub fn unregister_pressure_callback(&self, id: PressureCallbackId) -> bool {
-        let mut ps = self.inner.pressure.lock().unwrap();
+        let mut ps = self.inner.pressure.state.lock().unwrap();
         let before = ps.callbacks.len();
         ps.callbacks.retain(|c| c.id != id.0);
         ps.callbacks.len() != before
@@ -221,7 +221,10 @@ impl Allocator {
     /// This method never actually allocates and has no effect on the
     /// allocator state beyond firing callbacks.
     pub fn would_fit(&self, size: u64, memory_type_index: u32) -> FitStatus {
-        let heap_index = self.inner.heap_index_for_memory_type(memory_type_index);
+        let heap_index = self
+            .inner
+            .pressure
+            .heap_index_for_memory_type(memory_type_index);
         let (current_usage, budget) = match self.query_budget() {
             Some(b) if (heap_index as usize) < b.heap_count as usize => {
                 let h = heap_index as usize;
@@ -241,7 +244,7 @@ impl Allocator {
         // would cross. Only do this when the heap index is a real heap
         // and we have a meaningful budget number to compare against.
         if heap_index != u32::MAX && budget != 0 {
-            self.inner.fire_pressure_for_heap(heap_index, Some(size));
+            self.inner.pressure.fire_for_heap(heap_index, Some(size));
         }
 
         FitStatus {

@@ -55,8 +55,9 @@
 //! NaN-propagating `Max`/`Min`, `Neg`/`Abs`/`Sqr`/`Floor`/`Ceil`/`Trunc`/`Round` and `Select`, over
 //! buffers and workgroup arrays of `float`; indices are the `u32` execution ids. Declined by name: `Div`,
 //! `Sqrt`, `Recip`, `Rsqrt` and the transcendentals (their Vulkan bound is looser than the contract
-//! tier, the table of `vulkane-spirv-emit`), a `Cast` outside `I32`/`U32`/`F32`/`F64` (and `F32`<->`F64`, one float width per kernel), control flow (its test is an integer one),
-//! atomics other than those below, and `F16` kernels.
+//! tier, the table of `vulkane-spirv-emit`), a `Cast` outside `I32`/`U32`/`F32`/`F64` (and `F32`<->`F64`, one float width per kernel; in an `F16`
+//! kernel `F16` converts to and from `I32`/`U32`), control flow (its test is an integer one) and
+//! atomics other than those below.
 //!
 //! Float atomics: an `F32` or `F64` kernel lowers `AtomicRmw` `Add` and
 //! `Exchange` (`GL_EXT_shader_atomic_float`, relaxed only). The device needs

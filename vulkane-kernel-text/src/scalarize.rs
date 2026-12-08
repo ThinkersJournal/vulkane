@@ -73,19 +73,21 @@ impl Pass<'_> {
         u32::try_from(self.locals.len() - 1).expect("local id fits u32")
     }
 
-    fn no(&self, what: impl std::fmt::Display) -> LowerError {
-        refuse(self.kernel, what)
-    }
-
     /// Lane `k` of the packed expression `e`.
     fn lane(&self, e: &E, k: usize) -> Result<E, LowerError> {
         let b = |x: &E| self.lane(x, k).map(Box::new);
         Ok(match e {
             E::Local(v) => match self.lanes.get(v) {
-                Some(ids) => E::Local(*ids.get(k).ok_or_else(|| self.no("a lane out of range"))?),
-                None => return Err(self.no(format!("local {v} is not packed"))),
+                Some(ids) => E::Local(
+                    *ids.get(k)
+                        .ok_or_else(|| refuse(self.kernel, "a lane out of range"))?,
+                ),
+                None => return Err(refuse(self.kernel, format!("local {v} is not packed"))),
             },
-            E::Pack(xs) => self.scalar(xs.get(k).ok_or_else(|| self.no("a lane out of range"))?)?,
+            E::Pack(xs) => self.scalar(
+                xs.get(k)
+                    .ok_or_else(|| refuse(self.kernel, "a lane out of range"))?,
+            )?,
             E::Add(x, y) => E::Add(b(x)?, b(y)?),
             E::Sub(x, y) => E::Sub(b(x)?, b(y)?),
             E::Mul(x, y) => E::Mul(b(x)?, b(y)?),
@@ -97,9 +99,10 @@ impl Pass<'_> {
             other => {
                 let name = format!("{other:?}");
                 let name = name.split(['(', '{']).next().unwrap_or("an expression");
-                return Err(self.no(format!(
-                    "`{name}` of a packed value has no lane-wise lowering"
-                )));
+                return Err(refuse(
+                    self.kernel,
+                    format!("`{name}` of a packed value has no lane-wise lowering"),
+                ));
             }
         })
     }
@@ -120,9 +123,12 @@ impl Pass<'_> {
     /// Refuse a packed local where one scalar local is named.
     fn unpacked(&self, local: u32) -> Result<(), LowerError> {
         if self.lanes.contains_key(&local) {
-            return Err(self.no(format!(
-                "packed local {local} is used whole (a vector load, store or operand), which has no lane-wise lowering"
-            )));
+            return Err(refuse(
+                self.kernel,
+                format!(
+                    "packed local {local} is used whole (a vector load, store or operand), which has no lane-wise lowering"
+                ),
+            ));
         }
         Ok(())
     }
@@ -140,7 +146,12 @@ impl Pass<'_> {
                 alloc: *alloc,
                 index: self.scalar(index)?,
             },
-            _ => return Err(self.no("this kind of place is not lowered beside a packed local")),
+            _ => {
+                return Err(refuse(
+                    self.kernel,
+                    "this kind of place is not lowered beside a packed local",
+                ));
+            }
         })
     }
 
@@ -317,9 +328,10 @@ impl Pass<'_> {
             other => {
                 let name = format!("{other:?}");
                 let name = name.split([' ', '(', '{']).next().unwrap_or("a statement");
-                return Err(self.no(format!(
-                    "`Stmt::{name}` is not lowered in a kernel with packed locals"
-                )));
+                return Err(refuse(
+                    self.kernel,
+                    format!("`Stmt::{name}` is not lowered in a kernel with packed locals"),
+                ));
             }
         }
         Ok(())

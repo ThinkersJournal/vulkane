@@ -248,11 +248,15 @@ impl Allocator {
         let affected_heap = state
             .custom_pools
             .get(&pool_id)
-            .map(|p| self.inner.heap_index_for_memory_type(p.memory_type_index))
+            .map(|p| {
+                self.inner
+                    .pressure
+                    .heap_index_for_memory_type(p.memory_type_index)
+            })
             .unwrap_or(u32::MAX);
         drop(state);
         if affected_heap != u32::MAX {
-            self.inner.fire_pressure_for_heap(affected_heap, None);
+            self.inner.pressure.fire_for_heap(affected_heap, None);
         }
     }
 }

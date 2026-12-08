@@ -34,6 +34,7 @@ impl Allocator {
             };
             let heap = self
                 .inner
+                .pressure
                 .heap_index_for_memory_type(pool.memory_type_index);
             for block in pool.blocks.drain(..) {
                 self.free_block_memory(&block);
@@ -51,7 +52,7 @@ impl Allocator {
             heap
         };
         if affected_heap != u32::MAX {
-            self.inner.fire_pressure_for_heap(affected_heap, None);
+            self.inner.pressure.fire_for_heap(affected_heap, None);
         }
     }
 
@@ -69,6 +70,7 @@ impl Allocator {
             }
             let heap = self
                 .inner
+                .pressure
                 .heap_index_for_memory_type(pool.memory_type_index);
             // Count all the allocations we're about to invalidate.
             let mut total_count = 0u32;
@@ -97,7 +99,7 @@ impl Allocator {
         // the allocator's own state (via `statistics`) have a hook if
         // future helpers surface that view.
         if affected_heap != u32::MAX {
-            self.inner.fire_pressure_for_heap(affected_heap, None);
+            self.inner.pressure.fire_for_heap(affected_heap, None);
         }
     }
 

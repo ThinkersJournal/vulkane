@@ -208,7 +208,7 @@ impl Spell<'_> {
         from: ElementKind,
         spec: CastSpec,
     ) -> Result<Spelling, LowerError> {
-        use ElementKind::{F32, F64, I32, U32};
+        use ElementKind::{F16, F32, F64, I32, U32};
         let to = spec.to;
         if is_fp8(from) || is_fp8(to) {
             return self.fp8_cast(&x.replace(FP8_MARK, ""), from, spec);
@@ -216,17 +216,24 @@ impl Spell<'_> {
         if coded(&[x]) {
             return fp8_operand();
         }
-        let known = |t| matches!(t, F32 | F64 | I32 | U32);
+        // A half converts to and from the 32-bit integers in an `F16` kernel only.
+        let half = self.kernel.compute == F16;
+        let known = |t| match t {
+            F32 | F64 => !half,
+            F16 => half,
+            I32 | U32 => true,
+            _ => false,
+        };
         if !known(from) || !known(to) {
             return declined(format!(
-                "a Cast {from:?} -> {to:?} is not lowered in {} (F32, F64, I32 and U32 only)",
+                "a Cast {from:?} -> {to:?} is not lowered in {} (F32, F64, I32 and U32; in an F16 kernel F16, I32 and U32)",
                 self.d.name()
             ));
         }
         if from == to {
             return Ok(Spelling::Spelled(x.to_string()));
         }
-        let float = |t| matches!(t, F32 | F64);
+        let float = |t| matches!(t, F16 | F32 | F64);
         let nearest = spec.round == RoundMode::NearestEven && spec.sat == Saturation::Wrap;
         let why = match (float(from), float(to)) {
             (false, false) => (spec.sat != Saturation::Wrap)
@@ -248,10 +255,12 @@ impl Spell<'_> {
         }
         // A conversion that rounds needs the module to say how, at the result's width.
         if float(to) && !(float(from) && from == F32) {
-            self.sc
-                .rte
-                .borrow_mut()
-                .insert(if to == F64 { 64 } else { 32 });
+            let width = match to {
+                F16 => 16,
+                F64 => 64,
+                _ => 32,
+            };
+            self.sc.rte.borrow_mut().insert(width);
         }
         match self.d.convert(x, from, to, spec.round) {
             Some(s) => Ok(Spelling::Spelled(s)),
