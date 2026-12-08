@@ -50,7 +50,7 @@ mod patent_decline;
 
 use fishstringer_slang_emit::Slang;
 use unpopped::backend::{Backend, DtypeSupport, GeneratedKernel, LowerError};
-use unpopped::kernel::{Module, ParamKind};
+use unpopped::kernel::{KernelFn, Module, ParamKind};
 use unpopped::plan::KernelPlan;
 use unpopped_vocab::{ElementKind, TargetId};
 
@@ -227,11 +227,12 @@ pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerErro
             ));
         }
     }
-    if let Some(f) = m.fns.get(entry as usize)
-        && f.params
+    let scalar = |f: &&KernelFn| {
+        f.params
             .iter()
             .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
-    {
+    };
+    if let Some(f) = m.fns.get(entry as usize).filter(scalar) {
         return Err(refuse(
             "a scalar parameter of a module's entry is not lowered",
             &f.name,
