@@ -94,7 +94,7 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::WgmmaWait { .. }
         | Stmt::CopyUnpack { .. }
         | Stmt::LaunchGrid { .. } => Coverage::Patent,
-        Stmt::Wgmma { .. } | Stmt::WgmmaCommit => Coverage::Nvidia(
+        Stmt::Wgmma { .. } | Stmt::WgmmaCommit | Stmt::WgmmaFence => Coverage::Nvidia(
             "a warpgroup-level asynchronous matrix multiply-accumulate (PTX `wgmma`, Hopper); none of SPIR-V, GLSL, HLSL, WGSL or MSL has a construct with its asynchronous warpgroup semantics",
         ),
         Stmt::Tcgen05Mma { .. }
