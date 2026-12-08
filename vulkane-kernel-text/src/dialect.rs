@@ -133,6 +133,13 @@ pub trait Dialect {
     fn wide(&self) -> bool {
         false
     }
+    /// A literal of `I64` (`signed`) or `U64`, for a 64-bit element index in an `I32`/`U32` kernel (ROADMAP 8h). The
+    /// default is `None`: a 64-bit local in such a kernel is then a typed decline. A dialect that spells one also
+    /// declares `I64`/`U64` locals, names them in [`Self::type_name`], converts to and from them in [`Self::convert`]
+    /// and narrows a 64-bit index in [`Self::index`] where its language requires.
+    fn index64_lit(&self, _v: i64, _signed: bool) -> Option<String> {
+        None
+    }
     /// The element index of a **viewed** access to buffer parameter `buffer`: `base + sum(coord_d * stride_d)` in
     /// `i64` from the params block of [`crate::view_interface`], narrowed to what [`Self::index`] takes. `None` (the
     /// default) means the dialect lowers no strided view and no free scalar parameter: both stay typed declines. A

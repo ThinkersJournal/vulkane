@@ -9,3 +9,5 @@ kind: typed wrappers pass initialised output structures; push-descriptor set lay
 - Added (`vulkane-spirv-emit`): a 32-bit integer kernel may hold `I64`/`U64` locals as element indices (wrapping add,
   subtract and multiply; other 64-bit operators still decline). `Int64` is declared for any module with a 64-bit type,
   including one reached only through a `Cast`. A paged gather is tested on a device (indices below 2^32).
+- Added (`vulkane-glsl-emit`, `vulkane-kernel-text`): the same 64-bit index locals through GLSL, with the paged gather
+  on a device. `vulkane_kernel_text::Dialect` gains `index64_lit` (default `None`, so other dialects still decline).

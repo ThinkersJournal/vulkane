@@ -112,3 +112,48 @@ pub fn expected(t: u32) -> u32 {
     let phys = THREADS / PAGE - 1 - t / PAGE;
     1000 + 3 * (phys * PAGE + t % PAGE)
 }
+
+/// A `U32` kernel whose `U64` values are a `For` counter, an `If` condition and a `Select` condition. It stores `1`
+/// from the loop, then `2` (the `Select`'s taken arm) to `out[0]`.
+pub fn wide_conditions_kernel() -> KernelFn {
+    let long = |v: i128| E::ConstInt(v, U64);
+    let store = |value| Stmt::Store {
+        place: Place::Logical {
+            buffer: 0,
+            coords: vec![c(0)],
+        },
+        value,
+    };
+    let body = vec![
+        Stmt::For {
+            local: 0,
+            start: long(0),
+            end: long(4),
+            step: long(1),
+            body: Block(vec![Stmt::If {
+                cond: E::Local(0),
+                then: Block(vec![store(c(1))]),
+                els: Block(vec![]),
+            }]),
+            unroll: Default::default(),
+        },
+        Stmt::Let {
+            local: 1,
+            init: long(1),
+        },
+        store(E::Select(
+            Box::new(E::Local(1)),
+            Box::new(c(2)),
+            Box::new(c(3)),
+        )),
+    ];
+    let mut k = KernelFn::new(
+        "wide_conditions",
+        U32,
+        vec![Param::buffer("out", U32, BufferRole::Write, Some(1))],
+        vec![LocalDecl::scalar(U64); 2],
+        Block(body),
+    );
+    k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+    k
+}

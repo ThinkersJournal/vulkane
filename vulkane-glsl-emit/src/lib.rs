@@ -125,7 +125,13 @@ impl Backend for Glsl {
             kernel.compute,
             ElementKind::F16 | ElementKind::Bf16 | ElementKind::F32 | ElementKind::F64
         );
+        let index64 = matches!(kernel.compute, ElementKind::I32 | ElementKind::U32)
+            && kernel
+                .locals
+                .iter()
+                .any(|l| matches!(l.elem, ElementKind::I64 | ElementKind::U64));
         let text = dialect::Text {
+            index64,
             wide,
             signed,
             float,

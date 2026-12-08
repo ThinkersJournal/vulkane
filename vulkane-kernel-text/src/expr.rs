@@ -171,7 +171,11 @@ impl Spell<'_> {
         spec: CastSpec,
     ) -> Result<Spelling, LowerError> {
         use ElementKind::{I8, I16, I32, U8, U16, U32};
-        let known = |t| matches!(t, I8 | U8 | I16 | U16 | I32 | U32);
+        let wide = self.sc.index64;
+        let known = |t| {
+            matches!(t, I8 | U8 | I16 | U16 | I32 | U32)
+                || (wide && matches!(t, ElementKind::I64 | ElementKind::U64))
+        };
         if !known(from) || !known(spec.to) {
             return declined(format!(
                 "a Cast {from:?} -> {:?} is not lowered in {} (8-, 16- and 32-bit integers only)",
@@ -300,6 +304,13 @@ impl Spell<'_> {
                 _ => declined(format!(
                     "ConstInt({v}, {t:?}) is not a 32-bit integer leaf in a float kernel"
                 )),
+            };
+        }
+        if self.sc.index64 && matches!(t, ElementKind::I64 | ElementKind::U64) {
+            let signed = t == ElementKind::I64;
+            return match self.d.index64_lit(v, signed).filter(|_| signed || v >= 0) {
+                Some(s) => Ok(Spelling::Spelled(s)),
+                None => declined(format!("ConstInt({v}, {t:?}) is not exact")),
             };
         }
         let signed = self.sc.signed;
@@ -432,14 +443,15 @@ pub(crate) fn lower(
             IntOp::Mul => Some(ArithOp::Mul),
             _ => None,
         };
-        let word = matches!(t, ElementKind::I32 | ElementKind::U32);
+        let word = matches!(t, ElementKind::I32 | ElementKind::U32)
+            || (sc.index64 && matches!(t, ElementKind::I64 | ElementKind::U64));
         match (arith.filter(|_| word), args.as_slice()) {
             (Some(op), [a, b]) => sp.d.arith(op, a, b).map_or_else(
                 || declined("no integer arithmetic"),
                 |s| Ok(Spelling::Spelled(s)),
             ),
             _ => declined(format!(
-                "an integer {op:?} at {t:?} is not lowered in a viewed kernel"
+                "an integer {op:?} at {t:?} is not lowered as index arithmetic"
             )),
         }
     };
@@ -447,7 +459,7 @@ pub(crate) fn lower(
     // through one. A 32-bit kernel keeps the walker's typed decline.
     let lowering = if d.wide() || sc.float || sc.narrow {
         let builder = builder.cast(&cast).type_name(&type_name);
-        if sc.viewed {
+        if sc.viewed || sc.index64 {
             builder.int_op(&int_op).build()
         } else {
             builder.build()
