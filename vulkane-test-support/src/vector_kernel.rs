@@ -395,6 +395,34 @@ pub fn wide_float_kernel(elem: ElementKind, lanes: u8, store: u8, op: Option<boo
     wide
 }
 
+/// [`fma_kernel`] in an `elem` kernel; `lanes` 1 is the scalar `out = fma(x, x, y)`.
+pub fn typed_fma_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
+    let mut k = fma_kernel(lanes.max(2), store);
+    if lanes == 1 {
+        k.body.0.drain(2..5);
+        k.body.0[2] = Stmt::Store {
+            place: at(2),
+            value: E::Fma(
+                Box::new(E::Local(0)),
+                Box::new(E::Local(0)),
+                Box::new(E::Local(1)),
+            ),
+        };
+    }
+    let params = ["a", "b", "out"]
+        .into_iter()
+        .zip([BufferRole::Read, BufferRole::Read, BufferRole::Write])
+        .map(|(n, role)| Param::buffer(n, elem, role, Some(1)))
+        .collect();
+    let mut locals = vec![LocalDecl::scalar(elem), LocalDecl::scalar(elem)];
+    if lanes > 1 {
+        locals.push(LocalDecl::packed(elem, lanes));
+    }
+    let mut typed = KernelFn::new("vector", elem, params, locals, k.body);
+    typed.launch = k.launch;
+    typed
+}
+
 /// `(a words, b words, expected words, fused words)` of [`wide_float_kernel`]. `F64` is native `f64`;
 /// `F16` rounds to half after each operation (sums and products of halves are exact in `f64`). The
 /// fused words are what `v * v + v` as one multiply-add gives (only meaningful for `op` `None`).
