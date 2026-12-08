@@ -383,7 +383,7 @@ pub fn require_serialization_lock() {
             "this test touches a physical device, but the machine-wide GPU ",
             "serialization lock is not held.\n\n",
             "The contract, so this stays true wherever the wrapper lives:\n",
-            "  {}=1 and {}=<pid>, plus a `gpu-run.lock` in TEMP whose `pid`\n",
+            "  {}=1 and {}=<pid>, plus a `gpu-run.lock` (ProgramData/gpu-run or TEMP) whose `pid`\n",
             "  field is that same pid. All three are set by `gpu-run.ps1` while\n",
             "  it holds the lock, and the lockfile is removed when it releases.\n\n",
             "Run through `gpu-run.ps1 -Project vulkane -- <cmd>` from wherever ",
@@ -409,7 +409,7 @@ pub fn require_serialization_lock() {
 ///
 /// - `GPU_RUN_HELD_PID` — who claims to hold it. Exported into our environment
 ///   by the wrapper, and **survives the wrapper's death**, which is the problem.
-/// - `gpu-run.lock` in `TEMP` — written when the lock is taken and **deleted in
+/// - `gpu-run.lock` in `%ProgramData%\gpu-run` or `TEMP` — written when the lock is taken and **deleted in
 ///   the wrapper's `finally`**. Its `pid` field is the live answer.
 ///
 /// Checking only the variable is defeated by a shell that outlives one run: a
@@ -424,8 +424,8 @@ pub fn require_serialization_lock() {
 /// Two residuals, stated rather than smoothed — Fuel's architect named both, and
 /// liveness would not have escaped either:
 ///
-/// - This must resolve the **same** `TEMP` the wrapper used. A process with a
-///   different `TEMP` sees no lockfile and is refused, which is the safe
+/// - This must resolve the **same** directory the wrapper used. A process with a
+///   different `ProgramData` and `TEMP` sees no lockfile and is refused, which is the safe
 ///   direction but can confuse.
 /// - A hard-killed holder can leave the file behind. Combined with a matching
 ///   exported pid in a dead shell that is a real, narrow window.
@@ -436,14 +436,22 @@ fn lock_is_held() -> bool {
     let Some(pid) = std::env::var_os(GPU_RUN_HELD_PID) else {
         return false;
     };
-    let Some(temp) = std::env::var_os("TEMP").or_else(|| std::env::var_os("TMPDIR")) else {
-        return false;
-    };
-    let Ok(meta) = std::fs::read_to_string(std::path::Path::new(&temp).join("gpu-run.lock")) else {
-        // Deleted in the wrapper's `finally`, so absence means released.
-        return false;
-    };
-    lockfile_names_pid(&meta, &pid.to_string_lossy())
+    // The wrapper writes to `%ProgramData%\gpu-run`, and to `TEMP` when it cannot (older copies always do).
+    let shared = std::env::var_os("ProgramData").map(|d| std::path::Path::new(&d).join("gpu-run"));
+    let temp = std::env::var_os("TEMP")
+        .or_else(|| std::env::var_os("TMPDIR"))
+        .map(std::path::PathBuf::from);
+    let pid = pid.to_string_lossy();
+    // Deleted in the wrapper's `finally`, so absence from both means released.
+    any_lockfile_names_pid([shared, temp].into_iter().flatten(), &pid)
+}
+
+/// Does any of these directories hold a `gpu-run.lock` naming `pid`?
+fn any_lockfile_names_pid(dirs: impl IntoIterator<Item = std::path::PathBuf>, pid: &str) -> bool {
+    dirs.into_iter().any(|dir| {
+        std::fs::read_to_string(dir.join("gpu-run.lock"))
+            .is_ok_and(|meta| lockfile_names_pid(&meta, pid))
+    })
 }
 
 /// Does this lockfile's `pid` field equal `pid` **exactly**?
@@ -612,7 +620,23 @@ pub fn create_device_with(
 
 #[cfg(test)]
 mod lock_witness_tests {
-    use super::lockfile_names_pid;
+    use super::{any_lockfile_names_pid, lockfile_names_pid};
+
+    #[test]
+    fn a_lockfile_in_either_directory_counts_and_a_stale_one_does_not_hide_it() {
+        let root = std::env::temp_dir().join(format!("vulkane-lock-{}", std::process::id()));
+        let (first, second) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let both = || [first.clone(), second.clone()];
+        assert!(!any_lockfile_names_pid(both(), "42"));
+        std::fs::write(second.join("gpu-run.lock"), r#"{"pid":42}"#).unwrap();
+        assert!(any_lockfile_names_pid(both(), "42"));
+        std::fs::write(first.join("gpu-run.lock"), r#"{"pid":7}"#).unwrap();
+        assert!(any_lockfile_names_pid(both(), "42"));
+        assert!(!any_lockfile_names_pid(both(), "4"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     /// The defect Copilot found: a prefix must not match.
     #[test]
