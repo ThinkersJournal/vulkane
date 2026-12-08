@@ -1,4 +1,4 @@
-kind: device calls in GLSL, SPIR-V and WGSL (`lower_module`)
+kind: device calls in GLSL, SPIR-V, WGSL and MSL (`lower_module`)
 ---
 ROADMAP 8g, first slice. `vulkane_kernel_text::lower_module(dialect, module, entry)` and
 `vulkane_glsl_emit::lower_module(module, entry)` write each function the entry reaches as a shader function, callees first,
@@ -10,6 +10,8 @@ arguments, `CallTuple`, `ExternCall`, floats and the other targets are typed dec
 `vulkane_spirv_emit::lower_module` lowers the same set as `OpFunction`/`OpFunctionCall`; `vulkane_kernel_text` also exports the
 shared callee limits and instance naming (`reached`, `callee_refusal`, `bind_of`, `bound`, `name_of`, `Bind`).
 `vulkane_wgsl_emit::lower_module` lowers the same set, passing the entry's `lid`/`wid` to each function and declining
-atomics in a module. `Dialect` also gains defaulted `entry_marker` and `call_prefix`.
+atomics in a module. `Dialect` also gains defaulted `entry_marker`, `call_prefix` and `buffer_argument`.
+`vulkane_msl_emit::lower_module` lowers the same set, passing each function `tid`/`gid` and the buffers it is called on, and
+declining a subgroup id in a callee. The MSL is compiled and run by the Metal CI job only.
 Verified (GLSL, SPIR-V and WGSL through naga): a two-deep call with an early `Return` in a callee, and buffers bound through two calls in swapped order,
 `spirv-val` clean and exact on NVIDIA and AMD.

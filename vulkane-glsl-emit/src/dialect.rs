@@ -559,6 +559,7 @@ impl Dialect for Text {
         result: bool,
         locals: usize,
         signed: bool,
+        _buffers: &[String],
     ) -> Option<String> {
         let t = self.ty(signed);
         let zero = if signed { "0" } else { "0u" };

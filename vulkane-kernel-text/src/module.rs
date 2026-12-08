@@ -11,7 +11,9 @@
 use std::collections::BTreeSet;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
-use unpopped::kernel::{Block, CallArg, KernelFn, Module, Param, ParamKind, Stmt, check_module};
+use unpopped::kernel::{
+    Block, BufferRole, CallArg, KernelFn, Module, Param, ParamKind, Stmt, check_module,
+};
 use unpopped_vocab::ElementKind;
 
 use crate::dialect::Dialect;
@@ -60,7 +62,7 @@ pub fn lower_module(
     }
     let mut functions = String::new();
     for (i, bind) in &order {
-        functions.push_str(&function(dialect, m, (*i, bind), kernel.compute, &sc)?);
+        functions.push_str(&function(dialect, m, (*i, bind), kernel, &sc)?);
     }
     let mut body = String::new();
     stmt::emit_body(dialect, kernel, &sc, Some(&m.fns), (None, &[]), &mut body)?;
@@ -104,6 +106,11 @@ pub fn bind_of(bind: &[Option<u32>], args: &[CallArg]) -> Bind {
         .collect()
 }
 
+/// The distinct entry buffers of `bind`, in order: what a dialect with buffer parameters declares and passes.
+pub(crate) fn buffers_of(bind: &[Option<u32>]) -> BTreeSet<u32> {
+    bind.iter().flatten().copied().collect()
+}
+
 /// The name of function `i` on the buffers of `bind`.
 pub fn name_of(i: usize, bind: &[Option<u32>]) -> String {
     bind.iter()
@@ -143,10 +150,11 @@ fn function(
     d: &dyn Dialect,
     m: &Module,
     (i, bind): (usize, &[Option<u32>]),
-    compute: ElementKind,
+    kernel: &KernelFn,
     entry: &Scope,
 ) -> Result<String, LowerError> {
     let f = &m.fns[i];
+    let compute = kernel.compute;
     let no = |what: &str| refuse(d.name(), f, what);
     if let Some(why) = callee_refusal(f, compute) {
         return Err(no(why));
@@ -174,12 +182,26 @@ fn function(
         backend: entry.backend,
     };
     let name = name_of(i, bind);
+    let buffers: Vec<String> = buffers_of(bind)
+        .into_iter()
+        .filter_map(|b| {
+            let read_only = matches!(
+                kernel.params.get(b as usize).map(|p| &p.kind),
+                Some(ParamKind::Buffer {
+                    role: BufferRole::Read,
+                    ..
+                })
+            );
+            d.buffer_argument(&format!("b{b}"), read_only, entry.signed)
+        })
+        .collect();
     let Some(mut out) = d.function(
         &name,
         params.len(),
         f.result.is_some(),
         f.locals.len(),
         sc.signed,
+        &buffers,
     ) else {
         return Err(no("device calls are not lowered"));
     };

@@ -19,9 +19,9 @@ use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
-    atomic_kernel, bf16_kernel, collective_kernel, div_kernel, float_collective_kernel,
-    float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel, narrow_kernel,
-    private_kernel, reverse_kernel, subgroup_kernel, wide_kernel,
+    atomic_kernel, bf16_kernel, call_kernel, collective_kernel, div_kernel,
+    float_collective_kernel, float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel,
+    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, wide_kernel,
 };
 
 const SENTINEL: u32 = 0xAAAA_AAAA;
@@ -335,8 +335,40 @@ fn narrow_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// The two device-call modules (ROADMAP 8g), by case name: lowered with `lower_module`, not `lower_kernel`.
+fn module_of(name: &str) -> Option<unpopped::kernel::Module> {
+    match name {
+        "calls_two_deep" => Some(call_kernel::module()),
+        "calls_buffers" => Some(call_kernel::buffer_module()),
+        _ => None,
+    }
+}
+
+fn call_cases(v: &mut Vec<Case>) {
+    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
+    let two: Vec<u32> = (0..256)
+        .map(|t| if t < 100 { t } else { t + t + 100 })
+        .collect();
+    let buffers: Vec<u32> = a.iter().map(|x| x + 2).collect();
+    for (name, inputs, want) in [
+        ("calls_two_deep", vec![vec![0u32; 256]], two),
+        ("calls_buffers", vec![a, vec![0u32; 256]], buffers),
+    ] {
+        let mut m = module_of(name).expect("a module case");
+        v.push(Case {
+            name: name.into(),
+            kernel: m.fns.swap_remove(0),
+            grid: Some([1, 1, 1]),
+            inputs,
+            out_cells: 256,
+            check: eq_words(want),
+        });
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
+    call_cases(&mut v);
     let n = 64u32;
     let input: Vec<u32> = (0..n).map(|i| i * 7 + 1).collect();
     let want: Vec<u32> = input.iter().rev().copied().collect();
@@ -733,8 +765,11 @@ fn device_cases_are_written() {
     let dir = std::env::var_os("VULKANE_MSL_DEVICE_DIR").map(PathBuf::from);
     let mut names = Vec::new();
     for c in cases() {
-        let g = Msl
-            .lower_kernel(&c.kernel)
+        let g = module_of(&c.name)
+            .map_or_else(
+                || Msl.lower_kernel(&c.kernel),
+                |m| vulkane_msl_emit::lower_module(&m, 0),
+            )
             .unwrap_or_else(|e| panic!("{}: {e:?}", c.name));
         let block = block_of(&g.source);
         let grid = c

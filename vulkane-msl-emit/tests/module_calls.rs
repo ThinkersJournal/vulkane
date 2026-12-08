@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! ROADMAP 8g, device calls in MSL: `vulkane_msl_emit::lower_module` text. The same two modules are compiled and run
+//! by the Metal CI job (`metal_device.rs`).
+
+use unpopped::backend::LowerError;
+use unpopped::exec::{ExecId, LaunchShape};
+use unpopped::ir::ScalarExpr as E;
+use unpopped::kernel::Stmt;
+use vulkane_test_support::call_kernel::{buffer_module, module};
+
+#[test]
+fn a_function_takes_the_builtins_and_is_written_before_the_kernel() {
+    let t = vulkane_msl_emit::lower_module(&module(), 0)
+        .expect("lowers")
+        .source;
+    let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s}\n{t}"));
+    let inner = at("uint fn2(uint3 tid, uint3 gid, uint a0)");
+    let outer = at("uint fn1(uint3 tid, uint3 gid, uint a0, uint a1)");
+    assert!(inner < outer && outer < at("kernel void calls("));
+    at("fn2(tid, gid, l0);");
+}
+
+#[test]
+fn a_function_takes_its_buffers_with_the_entry_access() {
+    let t = vulkane_msl_emit::lower_module(&buffer_module(), 0)
+        .expect("lowers")
+        .source;
+    // `b0` is `Read` in the entry, so it stays `const` through every function.
+    for s in [
+        "void fn2_0_1(uint3 tid, uint3 gid, device const uint* b0, device uint* b1, uint a0)",
+        "void fn1_1_0(uint3 tid, uint3 gid, device const uint* b0, device uint* b1, uint a0)",
+        "fn1_1_0(tid, gid, b0, b1, l0);",
+        "fn2_1_2(tid, gid, b1, b2, l0);",
+    ] {
+        assert!(t.contains(s), "{s}\n{t}");
+    }
+}
+
+#[test]
+fn a_subgroup_id_in_a_callee_is_declined_by_name() {
+    let mut m = module();
+    m.fns[0].launch = Some(LaunchShape::new([256, 1, 1], [1, 1, 1]).with_subgroup(1, 128));
+    m.fns[2].body.0[0] = Stmt::Let {
+        local: 1,
+        init: E::Exec(ExecId::LaneId),
+    };
+    match vulkane_msl_emit::lower_module(&m, 0) {
+        Err(LowerError::UnsupportedKernel { detail }) => {
+            assert!(detail.contains("subgroup id in a callee"), "{detail}")
+        }
+        other => panic!("{other:?}"),
+    }
+}

@@ -13,8 +13,8 @@ use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
-    atomic_kernel, float_kernel, flow_kernel, grid_kernel, masked_kernel, narrow_kernel,
-    private_kernel, reverse_kernel, subgroup_kernel, vector_kernel,
+    atomic_kernel, call_kernel, float_kernel, flow_kernel, grid_kernel, masked_kernel,
+    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel,
 };
 use vulkane_test_support::{paged_kernel, raw_kernel};
 
@@ -103,6 +103,18 @@ fn the_lowered_kernels_are_dumped_for_the_metal_compiler() {
             std::fs::write(d.join(format!("{name}.metal")), &g.source).expect("write the kernel");
         }
         names.push(name);
+    }
+    // Device calls (ROADMAP 8g) go through `lower_module`, and must lower.
+    for (name, m) in [
+        ("calls_two_deep", call_kernel::module()),
+        ("calls_buffers", call_kernel::buffer_module()),
+    ] {
+        let g = vulkane_msl_emit::lower_module(&m, 0).expect("lowers");
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).expect("create the dump dir");
+            std::fs::write(d.join(format!("{name}.metal")), &g.source).expect("write the kernel");
+        }
+        names.push(name.to_string());
     }
     // The floor: the integer, atomic, private, subgroup, masked and f32 kernels all lower today.
     assert!(

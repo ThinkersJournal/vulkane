@@ -229,6 +229,7 @@ impl Dialect for WgslKernel {
         result: bool,
         locals: usize,
         signed: bool,
+        _buffers: &[String],
     ) -> Option<String> {
         let t = ty(signed);
         // The entry's builtins are its parameters, so a function takes them too.

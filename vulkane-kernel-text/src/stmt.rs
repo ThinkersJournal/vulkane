@@ -240,6 +240,13 @@ impl W<'_> {
             .iter()
             .map(|a| (*a).to_string())
             .collect();
+        let bind = module::bind_of(self.bind, args);
+        for b in module::buffers_of(&bind) {
+            let name = format!("b{b}");
+            if self.d.buffer_argument(&name, false, false).is_some() {
+                text.push(name);
+            }
+        }
         for a in args {
             match a {
                 CallArg::Scalar(e) => text.push(self.expr(e)?),
@@ -251,7 +258,7 @@ impl W<'_> {
                 }
             }
         }
-        let name = module::name_of(callee as usize, &module::bind_of(self.bind, args));
+        let name = module::name_of(callee as usize, &bind);
         let call = format!("{name}({});", text.join(", "));
         match result {
             Some(l) => self.emit(&format!("l{l} = {call}")),

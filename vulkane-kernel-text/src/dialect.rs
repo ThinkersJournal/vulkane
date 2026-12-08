@@ -297,7 +297,8 @@ pub trait Dialect {
     /// locals declared (one line each) at the top of the entry.
     fn prologue(&self, layout: &Layout) -> String;
     /// The opening of a device function `name` of the compute dtype (ROADMAP 8g): `params` arguments `a0..`,
-    /// a result when `result`, and its `locals` declared; `None` where the dialect lowers no call.
+    /// a result when `result`, and its `locals` declared; `None` where the dialect lowers no call. `buffers` are the
+    /// declarations [`Self::buffer_argument`] gave for the buffers this function is called on.
     fn function(
         &self,
         _name: &str,
@@ -305,7 +306,13 @@ pub trait Dialect {
         _result: bool,
         _locals: usize,
         _signed: bool,
+        _buffers: &[String],
     ) -> Option<String> {
+        None
+    }
+    /// The parameter declaring buffer `name` of a device function, in a dialect whose buffers are entry parameters
+    /// (MSL); a call then passes the buffer by that name. `None` (the default): buffers are globals.
+    fn buffer_argument(&self, _name: &str, _read_only: bool, _signed: bool) -> Option<String> {
         None
     }
     /// The text the device functions are written before: where the entry begins in [`Self::prologue`].
