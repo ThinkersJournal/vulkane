@@ -11,10 +11,13 @@ use vulkane_test_support::gpu;
 use vulkane_test_support::vector_kernel;
 
 use unpopped::backend::Backend;
+use unpopped_vocab::ElementKind::{self, F16, F64};
 use unpopped_vocab::ElementKind::{I32, U32};
 use vector_kernel::{
     Variant, data, int_data, int_vector_kernel, minmax_data, minmax_kernel, same, vector_kernel,
+    wide_float_data, wide_float_kernel, wide_float_same,
 };
+use vulkane::safe::DeviceFeatures;
 use vulkane_spirv_emit::SpirV;
 
 fn run(tag: &str, lanes: u8, store: u8) -> Option<Vec<u32>> {
@@ -186,6 +189,80 @@ fn float_vector_min_and_max_propagate_nan_on_a_device() {
                 let got = gpu.run(&g.name, words, &[&a, &b]);
                 same(&got[..want.len()], &want)
                     .unwrap_or_else(|e| panic!("max={is_max} {lanes} {store}: {e}"));
+            }
+        }
+    }
+}
+
+/// The device with the feature an `F16` or `F64` kernel needs and the float controls its width declares;
+/// `None` after a `SKIP (unsupported)` line.
+fn wide_device(elem: ElementKind) -> Option<gpu::Gpu> {
+    let half = elem == F16;
+    let (features, name) = if half {
+        (
+            DeviceFeatures::new()
+                .with_shader_float16()
+                .with_storage_buffer16_bit_access(),
+            "shaderFloat16 + storageBuffer16BitAccess",
+        )
+    } else {
+        (DeviceFeatures::new().with_shader_float64(), "shaderFloat64")
+    };
+    let gpu = gpu::Gpu::open_with("wide_float_vec", Some((&features, name)))?;
+    let ok = gpu.float_controls().is_some_and(|c| {
+        if half {
+            c.denorm_preserve_f16 && c.signed_zero_inf_nan_preserve_f16
+        } else {
+            c.denorm_preserve_f64 && c.signed_zero_inf_nan_preserve_f64
+        }
+    });
+    if !ok {
+        common::skip(common::Missing::capability(
+            "DenormPreserve + SignedZeroInfNanPreserve at the compute width",
+        ));
+        return None;
+    }
+    Some(gpu)
+}
+
+/// Mutant: a fused multiply-add differs from the reference, so the unfused run could catch it.
+#[test]
+fn a_fused_wide_float_vector_would_fail_the_check() {
+    for elem in [F16, F64] {
+        let (_, _, want, fused) = wide_float_data(elem, 4, 1, None);
+        assert!(wide_float_same(elem, &fused, &want).is_err(), "{elem:?}");
+    }
+}
+
+/// `F16` and `F64` packed values stay vectors; `v * v + v`, `Min` and `Max` per lane on a device.
+#[test]
+fn every_lane_of_an_f16_or_f64_vector_matches_on_a_device() {
+    common::require_serialization_lock();
+    for elem in [F16, F64] {
+        for op in [None, Some(false), Some(true)] {
+            for lanes in [2u8, 4] {
+                for store in 0..lanes {
+                    let g = SpirV
+                        .lower_kernel(&wide_float_kernel(elem, lanes, store, op))
+                        .expect("lowers");
+                    assert!(g.source.contains("OpTypeVector"), "{}", g.source);
+                    let words = g.words().expect("words");
+                    if let Some((ok, err)) = validates(words) {
+                        assert!(
+                            ok,
+                            "spirv-val: {err}
+{}",
+                            g.source
+                        );
+                    }
+                    let Some(gpu) = wide_device(elem) else {
+                        break;
+                    };
+                    let (a, b, want, _) = wide_float_data(elem, lanes, store, op);
+                    let got = gpu.run(&g.name, words, &[&a, &b]);
+                    wide_float_same(elem, &got[..want.len()], &want)
+                        .unwrap_or_else(|e| panic!("{elem:?} {op:?} {lanes} {store}: {e}"));
+                }
             }
         }
     }

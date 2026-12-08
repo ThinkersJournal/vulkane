@@ -845,7 +845,10 @@ impl Em {
         let t = self.t;
         let v = self.b.type_vector(t, u32::from(lanes));
         let (min, max) = (self.int_minmax(false), self.int_minmax(true));
-        let float = self.dtype == ElementKind::F32;
+        let float = matches!(
+            self.dtype,
+            ElementKind::F16 | ElementKind::F32 | ElementKind::F64
+        );
         let id = match (op, args) {
             (VectorOp::Pack, _) => self.b.composite_construct(v, None, args.iter().copied()),
             (VectorOp::Extract(i), &[x]) => self.b.composite_extract(t, None, x, [u32::from(i)]),

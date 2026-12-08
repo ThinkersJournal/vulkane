@@ -16,6 +16,8 @@
 //! differ from the reference somewhere): a fused multiply-add, no lane swap, and the swap done lane by
 //! lane in place (both lanes end up `w[1]`).
 
+use crate::cast_kernel::{f16_decode, f16_round};
+use crate::half_kernel::PAIRS as HALF_PAIRS;
 use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::{BinaryOp, ScalarExpr as E};
 use unpopped::kernel::{Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
@@ -355,6 +357,113 @@ pub fn same(got: &[u32], want: &[u32]) -> Result<(), String> {
         let nan = |x: u32| f32::from_bits(x).is_nan();
         if !(nan(*g) && nan(*w)) && g != w {
             return Err(format!("thread {t}: got {g:#010x} want {w:#010x}"));
+        }
+    }
+    Ok(())
+}
+
+/// [`arith_kernel`] (`op` `None`) or [`minmax_kernel`] (`Some(is_max)`) with every local and buffer of
+/// `elem` (`F16` or `F64`) instead of `F32`.
+pub fn wide_float_kernel(elem: ElementKind, lanes: u8, store: u8, op: Option<bool>) -> KernelFn {
+    let k = match op {
+        None => arith_kernel(lanes, store),
+        Some(is_max) => minmax_kernel(lanes, store, is_max),
+    };
+    let params = ["a", "b", "out"]
+        .into_iter()
+        .zip([BufferRole::Read, BufferRole::Read, BufferRole::Write])
+        .map(|(n, role)| Param::buffer(n, elem, role, Some(1)))
+        .collect();
+    let locals = vec![
+        LocalDecl::scalar(elem),
+        LocalDecl::scalar(elem),
+        LocalDecl::packed(elem, lanes),
+    ];
+    let mut wide = KernelFn::new("vector", elem, params, locals, k.body);
+    wide.launch = k.launch;
+    wide
+}
+
+/// `(a words, b words, expected words, fused words)` of [`wide_float_kernel`]. `F64` is native `f64`;
+/// `F16` rounds to half after each operation (sums and products of halves are exact in `f64`). The
+/// fused words are what `v * v + v` as one multiply-add gives (only meaningful for `op` `None`).
+pub fn wide_float_data(
+    elem: ElementKind,
+    lanes: u8,
+    store: u8,
+    op: Option<bool>,
+) -> (Vec<u32>, Vec<u32>, Vec<u32>, Vec<u32>) {
+    let half = elem == ElementKind::F16;
+    let round = |v: f64| {
+        if half {
+            f64::from(f16_decode(f16_round(v, false)))
+        } else {
+            v
+        }
+    };
+    let source = usize::from(order(lanes)[usize::from(store)]);
+    let mut columns: [Vec<f64>; 4] = Default::default();
+    for t in 0..THREADS {
+        let (x, y) = if t % (HALF_PAIRS.len() + 1) == HALF_PAIRS.len() {
+            // A fused multiply-add rounds this differently at the compute width.
+            let v = if half {
+                1.002_929_687_5
+            } else {
+                1.0 + 2f64.powi(-27)
+            };
+            (v, v)
+        } else {
+            HALF_PAIRS[t % (HALF_PAIRS.len() + 1)]
+        };
+        let (x, y) = (round(x), round(y));
+        let v = [x, y, round(x + y), round(x - y)][source];
+        let s = round(v * v);
+        let want = match op {
+            None => round(s + v),
+            Some(is_max) => {
+                let first = if is_max { s >= v } else { s <= v };
+                if s.is_nan() {
+                    s
+                } else if v.is_nan() || !first {
+                    v
+                } else {
+                    s
+                }
+            }
+        };
+        for (column, value) in columns.iter_mut().zip([x, y, want, round(v.mul_add(v, v))]) {
+            column.push(value);
+        }
+    }
+    let words = |values: &[f64]| -> Vec<u32> {
+        if half {
+            values
+                .chunks(2)
+                .map(|c| {
+                    u32::from(f16_round(c[0], false)) | (u32::from(f16_round(c[1], false)) << 16)
+                })
+                .collect()
+        } else {
+            values
+                .iter()
+                .flat_map(|v| [v.to_bits() as u32, (v.to_bits() >> 32) as u32])
+                .collect()
+        }
+    };
+    let [a, b, want, fused] = columns.map(|c| words(&c));
+    (a, b, want, fused)
+}
+
+/// [`same`] for `elem` (`F16` or `F64`) word streams.
+pub fn wide_float_same(elem: ElementKind, got: &[u32], want: &[u32]) -> Result<(), String> {
+    if elem == ElementKind::F16 {
+        return crate::half_kernel::same(got, want);
+    }
+    let value = |c: &[u32]| f64::from_bits(u64::from(c[0]) | (u64::from(c[1]) << 32));
+    for (i, (g, w)) in got.chunks(2).zip(want.chunks(2)).enumerate() {
+        let (g, w) = (value(g), value(w));
+        if g.to_bits() != w.to_bits() && !(g.is_nan() && w.is_nan()) {
+            return Err(format!("element {i}: got {g:e}, want {w:e}"));
         }
     }
     Ok(())

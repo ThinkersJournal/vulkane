@@ -285,6 +285,17 @@ fn nan_pick(a: &str, b: &str, cmp: &str) -> String {
     format!("mix(mix(mix({b}, {a}, {cmp}({a}, {b})), {b}, isnan({b})), {a}, isnan({a}))")
 }
 
+impl Text {
+    /// The vector type prefix and zero literal of a float kernel's packed values.
+    fn float_vector(&self) -> (&'static str, &'static str) {
+        match (self.double, self.half) {
+            (true, _) => ("dvec", "0.0lf"),
+            (_, true) => ("f16vec", "0.0hf"),
+            _ => ("vec", "0.0"),
+        }
+    }
+}
+
 impl Dialect for Text {
     fn name(&self) -> &'static str {
         "glsl"
@@ -543,7 +554,18 @@ impl Dialect for Text {
     fn temp_typed(&self, ty: &str, name: &str, rhs: &str) -> String {
         // A float temporary is `precise`: glslang then decorates every operation contributing to it
         // `NoContraction`, so a driver cannot fuse `a * b + c` into an FMA the source does not ask for.
-        let precise = if matches!(ty, "float" | "double" | "float16_t" | "vec2" | "vec4") {
+        let precise = if matches!(
+            ty,
+            "float"
+                | "double"
+                | "float16_t"
+                | "vec2"
+                | "vec4"
+                | "dvec2"
+                | "dvec4"
+                | "f16vec2"
+                | "f16vec4"
+        ) {
             "precise "
         } else {
             ""
@@ -623,7 +645,8 @@ impl Dialect for Text {
         s.push_str("void main()\n{\n");
         for i in 0..layout.locals {
             if let Some(n) = self.lanes.get(i).filter(|n| self.float && **n > 1) {
-                let _ = writeln!(s, "    precise vec{n} l{i} = vec{n}(0.0);");
+                let (v, zero) = self.float_vector();
+                let _ = writeln!(s, "    precise {v}{n} l{i} = {v}{n}({zero});");
                 continue;
             }
             if self.float {
@@ -766,17 +789,12 @@ impl Dialect for Text {
     }
 
     fn native_vectors(&self) -> bool {
-        !(self.double
-            || self.half
-            || self.bf16
-            || self.wide
-            || self.index64
-            || self.params.is_some())
+        !(self.bf16 || self.wide || self.index64 || self.params.is_some())
     }
 
     fn vector(&self, op: VectorOp, lanes: u8, args: &[String], signed: bool) -> Option<String> {
         let ty = match (self.float, signed) {
-            (true, _) => "vec",
+            (true, _) => self.float_vector().0,
             (false, true) => "ivec",
             (false, false) => "uvec",
         };

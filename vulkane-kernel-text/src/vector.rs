@@ -12,7 +12,7 @@ pub(crate) fn native(d: &dyn Dialect, kernel: &KernelFn) -> bool {
     d.native_vectors() && native_vector_kernel(kernel)
 }
 
-/// An `I32`/`U32`/`F32` kernel whose every local and buffer has the compute dtype, whose packed locals have
+/// An `I32`/`U32`/`F16`/`F32`/`F64` kernel whose every local and buffer has the compute dtype, whose packed locals have
 /// 2 or 4 lanes, and whose packed values are built and used only by `Pack`, `Add`, `Sub`, `Mul`, `Min`,
 /// `Max` (a float `Min`/`Max` is a lane-wise NaN-propagating composition) and `Extract`: an emitter with
 /// native vector types can lower it without [`crate::scalarize`].
@@ -20,7 +20,11 @@ pub(crate) fn native(d: &dyn Dialect, kernel: &KernelFn) -> bool {
 pub fn native_vector_kernel(kernel: &KernelFn) -> bool {
     matches!(
         kernel.compute,
-        ElementKind::I32 | ElementKind::U32 | ElementKind::F32
+        ElementKind::I32
+            | ElementKind::U32
+            | ElementKind::F16
+            | ElementKind::F32
+            | ElementKind::F64
     ) && kernel.locals.iter().any(|l| l.lanes > 1)
         && kernel
             .locals
