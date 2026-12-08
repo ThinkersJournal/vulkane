@@ -91,7 +91,7 @@ fn has_atomic(block: &Block) -> bool {
     })
 }
 
-/// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32`, callees take scalars only.
+/// Lower function `entry` of a module with device calls (ROADMAP 8g). v1: `I32`/`U32`, callees take scalars and flat buffers.
 ///
 /// # Errors
 ///

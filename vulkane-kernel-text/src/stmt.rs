@@ -17,6 +17,7 @@ use unpopped_vocab::ElementKind;
 
 use crate::dialect::{Dialect, SubgroupCollective};
 use crate::expr;
+use crate::module;
 use crate::scope::{Scope, place_name, place_ok, refuse};
 
 mod atomic;
@@ -34,6 +35,8 @@ struct W<'a> {
     fns: Option<&'a [KernelFn]>,
     /// In a device function with a result, the local it returns.
     ret: Option<u32>,
+    /// In a device function, the entry buffer bound to each parameter (see [`module::Bind`]).
+    bind: &'a [Option<u32>],
 }
 
 /// Write the body of `kernel` at one level of indentation.
@@ -52,7 +55,7 @@ pub(crate) fn emit_body(
     kernel: &KernelFn,
     sc: &Scope,
     fns: Option<&[KernelFn]>,
-    ret: Option<u32>,
+    (ret, bind): (Option<u32>, &[Option<u32>]),
     out: &mut String,
 ) -> Result<(), LowerError> {
     let mut w = W {
@@ -65,6 +68,7 @@ pub(crate) fn emit_body(
         pins: 0,
         fns,
         ret,
+        bind,
     };
     w.scalar_params()?;
     w.block(&kernel.body).map(drop)
@@ -223,7 +227,7 @@ impl W<'_> {
         }
     }
 
-    /// `lR = fnC(args);` (ROADMAP 8g): scalar arguments only.
+    /// `lR = fnC(args);` (ROADMAP 8g): a buffer argument is not passed, it names the instance called.
     fn call(
         &mut self,
         callee: u32,
@@ -232,12 +236,18 @@ impl W<'_> {
     ) -> Result<(), LowerError> {
         let mut text = Vec::with_capacity(args.len());
         for a in args {
-            let CallArg::Scalar(e) = a else {
-                return Err(self.no("a call argument that is not a scalar is not lowered yet"));
-            };
-            text.push(self.expr(e)?);
+            match a {
+                CallArg::Scalar(e) => text.push(self.expr(e)?),
+                CallArg::Buffer(_) => {}
+                _ => {
+                    return Err(self.no(
+                        "a call argument that is not a scalar or a buffer is not lowered yet",
+                    ));
+                }
+            }
         }
-        let call = format!("fn{callee}({});", text.join(", "));
+        let name = module::name_of(callee as usize, &module::bind_of(self.bind, args));
+        let call = format!("{name}({});", text.join(", "));
         match result {
             Some(l) => self.emit(&format!("l{l} = {call}")),
             None => self.emit(&call),
@@ -324,7 +334,10 @@ impl W<'_> {
             )));
         }
         let (name, idx, is_buffer) = match place {
-            Place::Logical { buffer, coords } => (format!("b{buffer}"), &coords[0], true),
+            Place::Logical { buffer, coords } => {
+                let b = module::bound(self.bind, *buffer);
+                (format!("b{b}"), &coords[0], true)
+            }
             Place::Alloc { alloc, index } => (format!("a{alloc}"), index, false),
             _ => unreachable!("place_ok admits two forms"),
         };

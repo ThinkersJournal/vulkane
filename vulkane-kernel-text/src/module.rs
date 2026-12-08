@@ -2,11 +2,16 @@
 //! A [`Module`] with device calls (ROADMAP 8g), mirroring `unpopped-cpu-c`'s `lower_module`: each function the
 //! entry reaches is written as a shader function before the entry, callees first.
 //!
-//! v1: integer (`I32`/`U32`) modules; a callee takes scalars only, has the entry's compute dtype and at most one
-//! result. Everything else is a typed refusal.
+//! v1: integer (`I32`/`U32`) modules; a callee takes scalars and flat buffers of the entry's compute dtype, has no
+//! allocation and at most one result. Everything else is a typed refusal.
+//!
+//! A shader function cannot take a storage buffer, so a callee is written once for each set of the entry's buffers
+//! it is called with (`fn1_0_1`: function 1 on buffers `b0` and `b1`).
+
+use std::collections::BTreeSet;
 
 use unpopped::backend::{GeneratedKernel, LowerError};
-use unpopped::kernel::{Block, Module, ParamKind, Stmt, check_module};
+use unpopped::kernel::{Block, CallArg, Module, ParamKind, Stmt, check_module};
 use unpopped_vocab::ElementKind;
 
 use crate::dialect::Dialect;
@@ -42,13 +47,13 @@ pub fn lower_module(
         ));
     }
     let mut order = Vec::new();
-    postorder(m, entry as usize, &mut vec![false; m.fns.len()], &mut order);
+    instances(m, entry as usize, &[], &mut BTreeSet::new(), &mut order);
     let mut functions = String::new();
-    for i in order.into_iter().filter(|&i| i != entry as usize) {
-        functions.push_str(&function(dialect, m, i, kernel.compute, &sc)?);
+    for (i, bind) in &order {
+        functions.push_str(&function(dialect, m, (*i, bind), kernel.compute, &sc)?);
     }
     let mut body = String::new();
-    stmt::emit_body(dialect, kernel, &sc, Some(&m.fns), None, &mut body)?;
+    stmt::emit_body(dialect, kernel, &sc, Some(&m.fns), (None, &[]), &mut body)?;
     let mut out = dialect.prologue_for(&sc.layout(kernel), false);
     let Some(at) = out.find("void main()") else {
         return Err(refuse(
@@ -63,11 +68,37 @@ pub fn lower_module(
     Ok(GeneratedKernel::new(kernel.name.clone(), out))
 }
 
-/// Function `i` of `m` as a shader function.
+/// For each parameter of a function, the entry buffer bound to it (`None` for a scalar). The entry's own is empty:
+/// each of its buffers is itself.
+pub(crate) type Bind = Vec<Option<u32>>;
+
+/// The entry buffer that buffer `b` of a function bound by `bind` is.
+pub(crate) fn bound(bind: &[Option<u32>], b: u32) -> u32 {
+    bind.get(b as usize).copied().flatten().unwrap_or(b)
+}
+
+/// What a call with `args`, made in a function bound by `bind`, binds in its callee.
+pub(crate) fn bind_of(bind: &[Option<u32>], args: &[CallArg]) -> Bind {
+    args.iter()
+        .map(|a| match a {
+            CallArg::Buffer(b) => Some(bound(bind, *b)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The name of function `i` on the buffers of `bind`.
+pub(crate) fn name_of(i: usize, bind: &[Option<u32>]) -> String {
+    bind.iter()
+        .flatten()
+        .fold(format!("fn{i}"), |s, b| format!("{s}_{b}"))
+}
+
+/// Function `i` of `m` on the buffers of `bind` as a shader function.
 fn function(
     d: &dyn Dialect,
     m: &Module,
-    i: usize,
+    (i, bind): (usize, &[Option<u32>]),
     compute: ElementKind,
     entry: &Scope,
 ) -> Result<String, LowerError> {
@@ -78,22 +109,28 @@ fn function(
             "a callee must have the entry's compute dtype in every local",
         ));
     }
+    if !f.allocs.is_empty() {
+        return Err(no("an allocation in a callee is not lowered yet"));
+    }
     if !f.results.is_empty() {
         return Err(no("a callee with several results is not lowered yet"));
     }
     if scope::uses_subgroup(&f.body) {
         return Err(no("a subgroup id in a callee is not lowered yet"));
     }
-    let params = f
-        .params
-        .iter()
-        .map(|p| match p.kind {
-            ParamKind::Scalar { local, .. } => Ok(local),
-            _ => Err(no(
-                "a callee parameter that is not a scalar is not lowered yet",
-            )),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut params = Vec::new();
+    for p in &f.params {
+        match p.kind {
+            ParamKind::Scalar { local, .. } => params.push(local),
+            ParamKind::Buffer { elem, rank, .. }
+                if elem == compute && rank.is_none_or(|r| r == 1) => {}
+            _ => {
+                return Err(no(
+                    "a callee parameter that is not a scalar or a flat buffer of the compute dtype is not lowered yet",
+                ));
+            }
+        }
+    }
     let sc = Scope {
         signed: entry.signed,
         narrow: false,
@@ -105,10 +142,10 @@ fn function(
         shared: Vec::new(),
         subgroup: false,
         rte: std::cell::RefCell::default(),
-        atomic: std::collections::BTreeSet::new(),
+        atomic: BTreeSet::new(),
         backend: entry.backend,
     };
-    let name = format!("fn{i}");
+    let name = name_of(i, bind);
     let Some(mut out) = d.function(
         &name,
         params.len(),
@@ -121,7 +158,7 @@ fn function(
     for (a, local) in params.iter().enumerate() {
         out.push_str(&format!("    l{local} = a{a};\n"));
     }
-    stmt::emit_body(d, f, &sc, Some(&m.fns), f.result, &mut out)?;
+    stmt::emit_body(d, f, &sc, Some(&m.fns), (f.result, bind), &mut out)?;
     if let Some(l) = f.result {
         out.push_str(&format!("    return l{l};\n"));
     }
@@ -129,23 +166,30 @@ fn function(
     Ok(out)
 }
 
-/// The functions `f` reaches, callees before callers (`check_module` refused any cycle).
-fn postorder(m: &Module, f: usize, seen: &mut [bool], out: &mut Vec<usize>) {
-    if std::mem::replace(&mut seen[f], true) {
-        return;
-    }
+/// The functions `f` (bound by `bind`) reaches, each with its binding, callees before callers (`check_module`
+/// refused any cycle).
+fn instances(
+    m: &Module,
+    f: usize,
+    bind: &[Option<u32>],
+    seen: &mut BTreeSet<(usize, Bind)>,
+    out: &mut Vec<(usize, Bind)>,
+) {
     let mut calls = Vec::new();
     collect_calls(&m.fns[f].body, &mut calls);
-    for c in calls {
-        postorder(m, c, seen, out);
+    for (callee, args) in calls {
+        let next = bind_of(bind, args);
+        if seen.insert((callee, next.clone())) {
+            instances(m, callee, &next, seen, out);
+            out.push((callee, next));
+        }
     }
-    out.push(f);
 }
 
-fn collect_calls(b: &Block, out: &mut Vec<usize>) {
+fn collect_calls<'m>(b: &'m Block, out: &mut Vec<(usize, &'m [CallArg])>) {
     for s in &b.0 {
         match s {
-            Stmt::Call { callee, .. } => out.push(*callee as usize),
+            Stmt::Call { callee, args, .. } => out.push((*callee as usize, args)),
             Stmt::If { then, els, .. } => {
                 collect_calls(then, out);
                 collect_calls(els, out);
