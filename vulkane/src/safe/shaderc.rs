@@ -7,7 +7,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! vulkane = { version = "0.42", features = ["shaderc"] }
+//! vulkane = { version = "0.43", features = ["shaderc"] }
 //! ```
 //!
 //! # When to use this vs. `naga`

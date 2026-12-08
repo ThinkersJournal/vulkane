@@ -238,6 +238,10 @@ impl Backend for Hlsl {
             // Likewise 64-bit element indices in a 32-bit kernel (ROADMAP row 8h).
             return slang.or_else(|e| kernel_dialect::lower_index64(kernel).ok_or(e));
         }
+        if kernel_dialect::has_raw_place(kernel) {
+            // And byte-addressed places (ROADMAP row 8h), which this crate's dialect takes through the same arm.
+            return slang.or_else(|e| kernel_dialect::lower_index64(kernel).ok_or(e));
+        }
         slang
     }
     fn provider(&self) -> &str {

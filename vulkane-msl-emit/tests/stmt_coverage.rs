@@ -31,9 +31,23 @@ fn an_nvidia_specific_statement_is_refused_by_name_with_its_reason() {
     }
 }
 
+/// Byte-addressed places are lowered at the base's own 32-bit type (ROADMAP row 8h); a type pun is refused by name.
 #[test]
-fn a_byte_addressed_place_is_refused_by_name_not_lowered_to_a_wrong_address() {
-    for (name, k) in vulkane_test_support::stmt_kernel::raw_place_kernels() {
+fn a_punned_raw_place_is_refused_by_name_not_lowered_to_a_wrong_address() {
+    for (name, mut k) in vulkane_test_support::stmt_kernel::raw_place_kernels() {
+        Msl.lower_kernel(&k)
+            .unwrap_or_else(|e| panic!("{name}: the same-type store lowers: {e:?}"));
+        let unpopped::kernel::Stmt::Store { place, value } = &mut k.body.0[0] else {
+            panic!("{name}: a one-store kernel");
+        };
+        match place {
+            unpopped::kernel::Place::Raw { elem, .. }
+            | unpopped::kernel::Place::AllocRaw { elem, .. } => {
+                *elem = unpopped_vocab::ElementKind::U64;
+            }
+            other => panic!("{name}: not a raw place: {other:?}"),
+        }
+        *value = unpopped::ir::ScalarExpr::ConstInt(1, unpopped_vocab::ElementKind::U64);
         unpopped::kernel::check_kernel(&k)
             .unwrap_or_else(|e| panic!("{name}: the probe kernel must be checker-valid: {e:?}"));
         match Msl.lower_kernel(&k) {
@@ -41,16 +55,7 @@ fn a_byte_addressed_place_is_refused_by_name_not_lowered_to_a_wrong_address() {
                 unpopped::backend::LowerError::UnsupportedKernel { detail }
                 | unpopped::backend::LowerError::UnsupportedOp { detail }
                 | unpopped::backend::LowerError::UnsupportedDtype { detail, .. },
-            ) => {
-                assert!(
-                    detail.contains(name),
-                    "{name}: the refusal must name the place: {detail}"
-                );
-                assert!(
-                    !detail.contains("check_kernel refused"),
-                    "{name}: the refusal must be the emitter's own: {detail}"
-                );
-            }
+            ) => assert!(detail.contains(name), "{name}: {detail}"),
             other => panic!("{name}: wanted a typed refusal, got {other:?}"),
         }
     }

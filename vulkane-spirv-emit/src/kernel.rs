@@ -22,6 +22,7 @@
 //!   the array length is that constant and the parameter's local takes its value at entry. **The
 //!   extent is therefore fixed per pipeline, not per dispatch**: the host sets it when it creates the
 //!   pipeline.
+//! - **Byte-addressed places** (row 8h): see the `raw` module.
 //! - **Statements**: `Let`, `Load`, `Assign`, `Store`, `Barrier`, `Fence` and the structured control
 //!   flow of row 8g (`If`, `For`, `While`, `Break`, `Continue`, `Return`; see the `flow` module). Atomics,
 //!   collectives and everything else is declined naming the statement.
@@ -44,6 +45,7 @@ mod atomic;
 mod check;
 mod declare;
 mod flow;
+mod raw;
 mod views;
 
 use std::cell::RefCell;
@@ -450,6 +452,10 @@ impl Kc<'_> {
     }
 
     fn load_stmt(&self, local: u32, place: &Place) -> Result<(), LowerError> {
+        if let Some((ptr, t)) = self.raw(place)? {
+            let v = lo(self.em.borrow_mut().b.load(t, None, ptr, None, []))?;
+            return self.store_local(local, v);
+        }
         let ptr = self.pointer(place)?;
         let t = self.place_ty(place);
         let mut v = lo(self.em.borrow_mut().b.load(t, None, ptr, None, []))?;
@@ -460,6 +466,10 @@ impl Kc<'_> {
     }
 
     fn store_stmt(&self, place: &Place, value: &ScalarExpr) -> Result<(), LowerError> {
+        if let Some((ptr, _)) = self.raw(place)? {
+            let v = self.expr(value)?;
+            return lo(self.em.borrow_mut().b.store(ptr, v, None, []));
+        }
         let ptr = self.pointer(place)?;
         let mut v = self.expr(value)?;
         if self.bf16_element(place) {

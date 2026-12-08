@@ -147,6 +147,11 @@ pub trait Dialect {
     fn view_offset(&self, _buffer: u32, _coords: &[String]) -> Option<String> {
         None
     }
+    /// The element index of a byte-addressed access (`Place::Raw`, `Place::AllocRaw`) to 4-byte elements. `None` (the
+    /// default) means the dialect lowers no byte-addressed place: it stays a typed decline.
+    fn raw_index(&self, _byte_offset: &str) -> Option<String> {
+        None
+    }
     /// The value of the scalar parameter `param`, read from that params block.
     fn scalar_param(&self, _param: usize) -> Option<String> {
         None
