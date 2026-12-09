@@ -21,6 +21,7 @@
 //!   and `Select` the clamp bound or `0` otherwise. `NearestAway` is declined (`Round` leaves ties
 //!   to the implementation) and so is a 64-bit destination (not yet spelled).
 
+use rspirv::dr::Builder;
 use rspirv::spirv::{Capability, Word};
 use unpopped::backend::{Decline, DeclinedOp, LowerError, Spelling};
 use unpopped::ir::{CastSpec, RoundMode, Saturation};
@@ -50,24 +51,55 @@ fn int_range(dst: Family) -> (f64, f64) {
     }
 }
 
-impl Em {
+/// The widths (16, 32, 64 bits) at which a conversion needs `RoundingModeRTE`.
+#[derive(Default)]
+pub(crate) struct Rte([bool; 3]);
+
+impl Rte {
+    /// Record that a conversion needs the device to round to nearest even at `dst`'s width.
+    pub(crate) fn need(&mut self, dst: Family) {
+        self.0[match dst.bits() {
+            16 => 0,
+            32 => 1,
+            _ => 2,
+        }] = true;
+    }
+
+    /// The capabilities a kernel that did rounding conversions needs, declared once at the end.
+    pub(crate) fn declare(&self, b: &mut Builder, main: Word) {
+        use rspirv::spirv::ExecutionMode;
+        for (i, width) in [16u32, 32, 64].into_iter().enumerate() {
+            if self.0[i] {
+                b.capability(Capability::RoundingModeRTE);
+                b.execution_mode(main, ExecutionMode::RoundingModeRTE, [width]);
+            }
+        }
+    }
+}
+
+/// `Cast` in a kernel body.
+pub(crate) struct Converter<'e> {
+    pub(crate) em: &'e mut Em,
+}
+
+impl Converter<'_> {
     fn int_type(&mut self, f: Family) -> Word {
-        self.b.type_int(f.bits(), u32::from(f.is_signed()))
+        self.em.b.type_int(f.bits(), u32::from(f.is_signed()))
     }
 
     fn float_type(&mut self, f: Family) -> Word {
-        self.b.type_float(f.bits(), None)
+        self.em.b.type_float(f.bits(), None)
     }
 
     fn float_const(&mut self, f: Family, v: f64) -> Word {
         let ty = self.float_type(f);
         if f == Family::F64 {
-            self.b.constant_bit64(ty, v.to_bits())
+            self.em.b.constant_bit64(ty, v.to_bits())
         } else if f == Family::F16 {
             let bits = crate::half::exact_bits(v).expect("a half bound the cast makes is exact");
-            self.b.constant_bit32(ty, u32::from(bits))
+            self.em.b.constant_bit32(ty, u32::from(bits))
         } else {
-            self.b.constant_bit32(ty, (v as f32).to_bits())
+            self.em.b.constant_bit32(ty, (v as f32).to_bits())
         }
     }
 
@@ -116,22 +148,22 @@ impl Em {
         }
         let t = self.int_type(dst);
         if src.bits() == dst.bits() {
-            return spelled(lo(self.b.bitcast(t, None, x))?);
+            return spelled(lo(self.em.b.bitcast(t, None, x))?);
         }
         // SPIR-V types the result of `OpSConvert` signed and of `OpUConvert` unsigned: sign-extend a
         // signed source, otherwise zero-extend or truncate, then bitcast to the destination's own
         // signedness.
         let signed_op = src.bits() < dst.bits() && src.is_signed();
-        let mid = self.b.type_int(dst.bits(), u32::from(signed_op));
+        let mid = self.em.b.type_int(dst.bits(), u32::from(signed_op));
         let w = if signed_op {
-            lo(self.b.s_convert(mid, None, x))?
+            lo(self.em.b.s_convert(mid, None, x))?
         } else {
-            lo(self.b.u_convert(mid, None, x))?
+            lo(self.em.b.u_convert(mid, None, x))?
         };
         if signed_op == dst.is_signed() {
             spelled(w)
         } else {
-            spelled(lo(self.b.bitcast(t, None, w))?)
+            spelled(lo(self.em.b.bitcast(t, None, w))?)
         }
     }
 
@@ -149,7 +181,7 @@ impl Em {
             ));
         }
         let t = self.float_type(dst);
-        self.need_rte(dst);
+        self.em.rte.need(dst);
         if dst.is_half() {
             // Through `f32`, then a narrowing `OpFConvert`: exact, because an integer below 2^24 is
             // exact in `f32` (one rounding, to half), and one at or above 65520 is infinity in half
@@ -157,18 +189,18 @@ impl Em {
             // `OpConvertSToF` to half rounds toward zero (2051 gives 2050, not 2052) although
             // `RoundingModeRTE` at 16 bits is declared and the device reports it, while the
             // `OpFConvert` narrowing honours it.
-            let f32_t = self.b.type_float(32, None);
+            let f32_t = self.em.b.type_float(32, None);
             let mid = lo(if src.is_signed() {
-                self.b.convert_s_to_f(f32_t, None, x)
+                self.em.b.convert_s_to_f(f32_t, None, x)
             } else {
-                self.b.convert_u_to_f(f32_t, None, x)
+                self.em.b.convert_u_to_f(f32_t, None, x)
             })?;
-            return spelled(lo(self.b.f_convert(t, None, mid))?);
+            return spelled(lo(self.em.b.f_convert(t, None, mid))?);
         }
         spelled(lo(if src.is_signed() {
-            self.b.convert_s_to_f(t, None, x)
+            self.em.b.convert_s_to_f(t, None, x)
         } else {
-            self.b.convert_u_to_f(t, None, x)
+            self.em.b.convert_u_to_f(t, None, x)
         })?)
     }
 
@@ -182,7 +214,7 @@ impl Em {
         let t = self.float_type(dst);
         if src.bits() < dst.bits() {
             // Widening is exact: no rounding, no overflow.
-            return spelled(lo(self.b.f_convert(t, None, x))?);
+            return spelled(lo(self.em.b.f_convert(t, None, x))?);
         }
         if spec.round != RoundMode::NearestEven || spec.sat != Saturation::Wrap {
             return declined(format!(
@@ -190,8 +222,8 @@ impl Em {
                 spec.round, spec.sat
             ));
         }
-        self.need_rte(dst);
-        spelled(lo(self.b.f_convert(t, None, x))?)
+        self.em.rte.need(dst);
+        spelled(lo(self.em.b.f_convert(t, None, x))?)
     }
 
     fn float_to_int(
@@ -221,8 +253,8 @@ impl Em {
         };
         let ft = self.float_type(src);
         let it = self.int_type(dst);
-        let bl = self.boolean;
-        let r = self.gl_on(ft, round, &[x])?;
+        let bl = self.em.boolean;
+        let r = self.em.gl_on(ft, round, &[x])?;
         // A half tops out at 65504, below every 32-bit range end, so its bounds are the finite
         // extremes themselves (inclusive); only an infinity is out of range.
         let half = src.is_half();
@@ -233,19 +265,19 @@ impl Em {
         };
         let (lo_c, hi_c) = (self.float_const(src, lo_f), self.float_const(src, hi_f));
         let zero_f = self.float_const(src, 0.0);
-        let ge_lo = lo(self.b.f_ord_greater_than_equal(bl, None, r, lo_c))?;
+        let ge_lo = lo(self.em.b.f_ord_greater_than_equal(bl, None, r, lo_c))?;
         let lt_hi = lo(if half {
-            self.b.f_ord_less_than_equal(bl, None, r, hi_c)
+            self.em.b.f_ord_less_than_equal(bl, None, r, hi_c)
         } else {
-            self.b.f_ord_less_than(bl, None, r, hi_c)
+            self.em.b.f_ord_less_than(bl, None, r, hi_c)
         })?;
-        let in_range = lo(self.b.logical_and(bl, None, ge_lo, lt_hi))?;
+        let in_range = lo(self.em.b.logical_and(bl, None, ge_lo, lt_hi))?;
         // Convert only an in-range value: out of range `OpConvertF*` is undefined.
-        let safe = lo(self.b.select(ft, None, in_range, r, zero_f))?;
+        let safe = lo(self.em.b.select(ft, None, in_range, r, zero_f))?;
         let conv = lo(if dst.is_signed() {
-            self.b.convert_f_to_s(it, None, safe)
+            self.em.b.convert_f_to_s(it, None, safe)
         } else {
-            self.b.convert_f_to_u(it, None, safe)
+            self.em.b.convert_f_to_u(it, None, safe)
         })?;
         let (lo_i, hi_i) = if dst.is_signed() {
             (-(1i64 << (dst.bits() - 1)), (1i64 << (dst.bits() - 1)) - 1)
@@ -253,40 +285,19 @@ impl Em {
             (0, (1i64 << dst.bits()) - 1)
         };
         let (lo_k, hi_k) = (
-            self.b.constant_bit32(it, lo_i as u32),
-            self.b.constant_bit32(it, hi_i as u32),
+            self.em.b.constant_bit32(it, lo_i as u32),
+            self.em.b.constant_bit32(it, hi_i as u32),
         );
-        let zero_i = self.b.constant_bit32(it, 0);
+        let zero_i = self.em.b.constant_bit32(it, 0);
         let ge_hi = lo(if half {
-            self.b.f_ord_greater_than(bl, None, r, hi_c)
+            self.em.b.f_ord_greater_than(bl, None, r, hi_c)
         } else {
-            self.b.f_ord_greater_than_equal(bl, None, r, hi_c)
+            self.em.b.f_ord_greater_than_equal(bl, None, r, hi_c)
         })?;
-        let lt_lo = lo(self.b.f_ord_less_than(bl, None, r, lo_c))?;
-        let below = lo(self.b.select(it, None, lt_lo, lo_k, conv))?;
-        let above = lo(self.b.select(it, None, ge_hi, hi_k, below))?;
-        let nan = lo(self.b.is_nan(bl, None, x))?;
-        spelled(lo(self.b.select(it, None, nan, zero_i, above))?)
-    }
-
-    /// Record that a conversion needs the device to round to nearest even at `dst`'s width.
-    fn need_rte(&mut self, dst: Family) {
-        self.rte[match dst.bits() {
-            16 => 0,
-            32 => 1,
-            _ => 2,
-        }] = true;
-    }
-
-    /// The capabilities a kernel that did rounding conversions needs, declared once at the end.
-    pub(crate) fn declare_rte(&mut self, main: Word) {
-        use rspirv::spirv::ExecutionMode;
-        for (i, width) in [16u32, 32, 64].into_iter().enumerate() {
-            if self.rte[i] {
-                self.b.capability(Capability::RoundingModeRTE);
-                self.b
-                    .execution_mode(main, ExecutionMode::RoundingModeRTE, [width]);
-            }
-        }
+        let lt_lo = lo(self.em.b.f_ord_less_than(bl, None, r, lo_c))?;
+        let below = lo(self.em.b.select(it, None, lt_lo, lo_k, conv))?;
+        let above = lo(self.em.b.select(it, None, ge_hi, hi_k, below))?;
+        let nan = lo(self.em.b.is_nan(bl, None, x))?;
+        spelled(lo(self.em.b.select(it, None, nan, zero_i, above))?)
     }
 }

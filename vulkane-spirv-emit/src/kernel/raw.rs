@@ -14,6 +14,7 @@ use unpopped::kernel::{ParamKind, Place};
 use unpopped_vocab::ElementKind;
 
 use super::{Kc, refuse};
+use crate::operands::type_of;
 use crate::ops::lo;
 
 /// log2 of the size of the element types a raw access is lowered for.
@@ -95,7 +96,7 @@ impl Kc<'_> {
         if shift > 0 {
             let by = self.u32_const(shift);
             let mut e = self.em.borrow_mut();
-            let Some(ty) = e.type_of(idx) else {
+            let Some(ty) = type_of(&e.b, idx) else {
                 return Err(refuse(
                     self.kernel,
                     format!("a {name} offset of no known type"),

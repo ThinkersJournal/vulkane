@@ -50,7 +50,6 @@ mod raw;
 mod views;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use rspirv::binary::{Assemble, Disassemble};
 use rspirv::spirv::{
@@ -64,8 +63,9 @@ use unpopped::kernel::{BarrierKind, Block, KernelFn, MemoryOrder, ParamKind, Pla
 use unpopped::types::Ty;
 use unpopped_vocab::ElementKind;
 
+use crate::cast::Rte;
 use crate::family::Family;
-use crate::ops::{Em, lo};
+use crate::ops::{Em, PlanIo, Temps, lo};
 use crate::{KernelSeams, lower_body};
 use check::check_scope;
 use declare::{Module, declare};
@@ -614,13 +614,15 @@ fn begin_body<'k>(
         glsl: m.glsl,
         t: m.t,
         boolean: m.boolean,
-        zero_u32,
-        inputs: Vec::new(),
-        index: zero_u32,
-        temps: HashMap::new(),
+        io: PlanIo {
+            zero_u32,
+            inputs: Vec::new(),
+            index: zero_u32,
+        },
+        temps: Temps::default(),
         strict: true,
         int_leaves: m.params.is_some() || check::has_wide_index(kernel, m.fam),
-        rte: [false; 3],
+        rte: Rte::default(),
     });
     let kc = Kc {
         kernel,
@@ -688,7 +690,7 @@ fn finish(
             e.b.execution_mode(main, ExecutionMode::DenormPreserve, [width]);
             e.b.execution_mode(main, ExecutionMode::SignedZeroInfNanPreserve, [width]);
         }
-        e.declare_rte(main);
+        e.rte.declare(&mut e.b, main);
     }
     let mut module = e.b.module();
     if fam.is_float() {
