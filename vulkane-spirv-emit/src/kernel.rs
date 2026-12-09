@@ -136,6 +136,32 @@ fn declare_int64(m: &mut rspirv::dr::Module) {
     }
 }
 
+/// Declare `FMAKHR` and `SPV_KHR_fma` for a module that has an `OpFmaKHR`.
+fn declare_fma(m: &mut rspirv::dr::Module) {
+    use rspirv::dr::{Instruction, Operand};
+    use rspirv::spirv::{Capability, Op};
+    let used = m
+        .functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.instructions)
+        .any(|i| i.class.opcode == Op::FmaKHR);
+    if used {
+        m.capabilities.push(Instruction::new(
+            Op::Capability,
+            None,
+            None,
+            vec![Operand::Capability(Capability::FMAKHR)],
+        ));
+        m.extensions.push(Instruction::new(
+            Op::Extension,
+            None,
+            None,
+            vec![Operand::LiteralString("SPV_KHR_fma".to_string())],
+        ));
+    }
+}
+
 /// A `u32` id value as the compute dtype: a bitcast at 32 bits. At 64 bits it stays the `u32` the IR
 /// types an execution id as; the kernel reaches its dtype through a `Cast`.
 fn widen(e: &mut Em, u32_t: Word, x: Word) -> Result<Word, LowerError> {
@@ -669,6 +695,7 @@ fn finish(
         no_contraction(&mut module);
     }
     declare_int64(&mut module);
+    declare_fma(&mut module);
     let source = module.disassemble();
     let words = module.assemble();
     let generated = GeneratedKernel::new(kernel.name.clone(), source).with_words(words);

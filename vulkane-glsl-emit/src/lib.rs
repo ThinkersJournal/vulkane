@@ -64,6 +64,9 @@
 //! `VK_EXT_shader_atomic_float` and the matching add or exchange feature: the host's check. Float
 //! `Min`/`Max`, compare-exchange and `F16` atomics stay declined.
 //!
+//! `Fma` in an `F16`, `F32` or `F64` kernel, scalar and packed, is `OpFmaKHR` (`SPV_KHR_fma`, through
+//! `GL_EXT_spirv_intrinsics`): one rounding. The host enables `VK_KHR_shader_fma` and the width's `shaderFmaFloat*`.
+//!
 //! The plan path (`Backend::lower`) is not implemented: this emitter lowers kernels only.
 //!
 //! A `Bf16` kernel holds buffer elements as `uint16_t`, computes in `float` and rounds back to bfloat16 (ties to even)
@@ -174,6 +177,8 @@ impl Backend for Glsl {
         {
             text.lanes = kernel.locals.iter().map(|l| l.lanes).collect();
         }
-        vulkane_kernel_text::lower_kernel(&text, kernel)
+        let mut generated = vulkane_kernel_text::lower_kernel(&text, kernel)?;
+        dialect::declare_fma(&mut generated.source, &text);
+        Ok(generated)
     }
 }

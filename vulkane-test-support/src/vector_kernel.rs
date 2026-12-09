@@ -156,6 +156,17 @@ pub fn arith_data(lanes: u8, store: u8) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     (a, b, want)
 }
 
+/// [`vector_kernel`] with `v = fma(x, x, y)` in every lane, `x` and `y` splatted.
+pub fn fma_kernel(lanes: u8, store: u8) -> KernelFn {
+    let mut k = vector_kernel(lanes, store);
+    let splat = |local: u32| Box::new(E::Pack(vec![E::Local(local); usize::from(lanes)]));
+    k.body.0[3] = Stmt::Assign {
+        local: 2,
+        value: E::Fma(splat(0), splat(0), splat(1)),
+    };
+    k
+}
+
 /// [`arith_kernel`] with `v = Min(v * v, v)` or `Max(v * v, v)`: `v * v` ties `v` at the zeros and at
 /// one, so `-0.0` shows which operand a tie takes, and the data's NaN shows propagation.
 pub fn minmax_kernel(lanes: u8, store: u8, is_max: bool) -> KernelFn {
@@ -382,6 +393,34 @@ pub fn wide_float_kernel(elem: ElementKind, lanes: u8, store: u8, op: Option<boo
     let mut wide = KernelFn::new("vector", elem, params, locals, k.body);
     wide.launch = k.launch;
     wide
+}
+
+/// [`fma_kernel`] in an `elem` kernel; `lanes` 1 is the scalar `out = fma(x, x, y)`.
+pub fn typed_fma_kernel(elem: ElementKind, lanes: u8, store: u8) -> KernelFn {
+    let mut k = fma_kernel(lanes.max(2), store);
+    if lanes == 1 {
+        k.body.0.drain(2..5);
+        k.body.0[2] = Stmt::Store {
+            place: at(2),
+            value: E::Fma(
+                Box::new(E::Local(0)),
+                Box::new(E::Local(0)),
+                Box::new(E::Local(1)),
+            ),
+        };
+    }
+    let params = ["a", "b", "out"]
+        .into_iter()
+        .zip([BufferRole::Read, BufferRole::Read, BufferRole::Write])
+        .map(|(n, role)| Param::buffer(n, elem, role, Some(1)))
+        .collect();
+    let mut locals = vec![LocalDecl::scalar(elem), LocalDecl::scalar(elem)];
+    if lanes > 1 {
+        locals.push(LocalDecl::packed(elem, lanes));
+    }
+    let mut typed = KernelFn::new("vector", elem, params, locals, k.body);
+    typed.launch = k.launch;
+    typed
 }
 
 /// `(a words, b words, expected words, fused words)` of [`wide_float_kernel`]. `F64` is native `f64`;

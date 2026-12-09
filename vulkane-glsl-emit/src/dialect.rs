@@ -76,6 +76,34 @@ fn mode(capability: u32, mode: u32, width: u32) -> String {
     )
 }
 
+/// The shader's name for `OpFmaKHR`.
+const FMA: &str = "vk_fma";
+
+/// `source` with `OpFmaKHR` declared for the scalar, `vec2` and `vec4` of its float type, if it calls it. GLSL's own
+/// `fma` is not used: Vulkan lets it round twice.
+pub(crate) fn declare_fma(source: &mut String, text: &Text) {
+    if !source.contains("vk_fma(") {
+        return;
+    }
+    let vector = text.float_vector().0;
+    let types = [
+        text.ty(false).to_string(),
+        format!("{vector}2"),
+        format!("{vector}4"),
+    ];
+    let declarations: String = types
+        .iter()
+        .map(|t| {
+            format!(
+                "spirv_instruction(extensions = [\"SPV_KHR_fma\"], capabilities = [6030], id = 4427)\n{t} {FMA}({t} a, {t} b, {t} c);\n"
+            )
+        })
+        .collect();
+    if let Some(at) = source.find("void main()") {
+        source.insert_str(at, &declarations);
+    }
+}
+
 /// `x`, `y` or `z`.
 fn axis(a: u8) -> Option<char> {
     ["x", "y", "z"]
@@ -372,6 +400,10 @@ impl Dialect for Text {
         } else {
             value
         }
+    }
+
+    fn fma(&self, a: &str, b: &str, c: &str) -> Option<String> {
+        (self.float && !self.bf16).then(|| format!("{FMA}({a}, {b}, {c})"))
     }
 
     fn arith(&self, op: ArithOp, a: &str, b: &str) -> Option<String> {
@@ -804,6 +836,7 @@ impl Dialect for Text {
             (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
             (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
             (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Fma, [a, b, c]) => return Dialect::fma(self, a, b, c),
             (VectorOp::Min, [a, b]) if self.float => nan_pick(a, b, "lessThanEqual"),
             (VectorOp::Max, [a, b]) if self.float => nan_pick(a, b, "greaterThanEqual"),
             (VectorOp::Min, [a, b]) => format!("min({a}, {b})"),

@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.44.0] — BREAKING: SPIR-V and GLSL kernels lower Fma as OpFmaKHR; RequiredFeatures gains shader_fma_f16/f32/f64
+
+ROADMAP 8e. `vulkane-spirv-emit` lowers a kernel's `Fma`, scalar and vector, in `F16`, `F32` and `F64` kernels as
+`OpFmaKHR` (`SPV_KHR_fma`), one rounding. The host enables `VK_KHR_shader_fma` and the `shaderFmaFloat*` feature of each
+width `required_features` reports. `RequiredFeatures` has three new public fields, so a struct literal of it must name them.
+`vulkane-glsl-emit` lowers the same `Fma` as `OpFmaKHR` through `GL_EXT_spirv_intrinsics`.
+
 ## [0.43.5] — Fix: the FlashAttention kernels give a NaN row for a NaN score
 
 `vulkane-kernels-source`: the nine `flash_attn_*` forward, split and combine kernels now write a NaN output row when an

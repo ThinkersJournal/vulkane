@@ -42,7 +42,16 @@ pub fn glslang_words(k: &GeneratedKernel) -> Option<Vec<u32>> {
     )
 }
 
-/// `spirv-val --target-env vulkan1.1` over `words`; `None` when it is absent and not required.
+/// Whether `stderr` is a `spirv-val` older than `SPV_KHR_fma` refusing its `FMAKHR` capability (6030), as SPIRV-Tools
+/// 2025.1 (Ubuntu 24.04's `spirv-tools`) does: that validator has no verdict on such a module.
+fn predates_fma(stderr: &str) -> bool {
+    stderr
+        .lines()
+        .any(|l| l.trim_end().ends_with("Invalid capability operand: 6030"))
+}
+
+/// `spirv-val --target-env vulkan1.1` over `words`; `None` when it is absent and not required, or too old to know
+/// `OpFmaKHR` (said on stderr).
 pub fn validates(words: &[u32]) -> Option<(bool, String)> {
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     let child = Command::new("spirv-val")
@@ -56,10 +65,14 @@ pub fn validates(words: &[u32]) -> Option<(bool, String)> {
             c.wait_with_output()
         });
     match child {
-        Ok(o) => Some((
-            o.status.success(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
-        )),
+        Ok(o) => {
+            let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
+            if !o.status.success() && predates_fma(&stderr) {
+                eprintln!("SKIP spirv-val: this version predates SPV_KHR_fma");
+                return None;
+            }
+            Some((o.status.success(), stderr))
+        }
         Err(e) => {
             assert!(
                 std::env::var_os("VULKANE_REQUIRE_SPIRV_VAL").is_none(),
@@ -67,5 +80,23 @@ pub fn validates(words: &[u32]) -> Option<(bool, String)> {
             );
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::predates_fma;
+
+    #[test]
+    fn only_the_unknown_fma_capability_is_no_verdict() {
+        assert!(predates_fma(
+            "error: line 6: Invalid capability operand: 6030\n"
+        ));
+        assert!(!predates_fma(
+            "error: line 6: Invalid capability operand: 60301\n"
+        ));
+        assert!(!predates_fma(
+            "error: line 9: Capability FMAKHR is not allowed\n"
+        ));
     }
 }
