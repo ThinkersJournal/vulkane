@@ -6,13 +6,18 @@
 use unpopped::backend::LowerError;
 use unpopped::kernel::{MemoryOrder, Stmt};
 
-use super::W;
+use super::{Places, W};
 
-impl W<'_> {
+/// `AtomicRmw` and `AtomicCas`.
+pub(super) struct Atomics<'w, 'a> {
+    pub(super) w: &'w mut W<'a>,
+}
+
+impl Atomics<'_, '_> {
     /// One atomic statement.
     pub(super) fn atomic(&mut self, s: &Stmt) -> Result<(), LowerError> {
-        if self.sc.narrow {
-            return Err(self.no("an atomic in a kernel holding 8- or 16-bit buffers is not lowered (the atomic target would have to be checked to be 32-bit)"));
+        if self.w.sc.narrow {
+            return Err(self.w.no("an atomic in a kernel holding 8- or 16-bit buffers is not lowered (the atomic target would have to be checked to be 32-bit)"));
         }
         match s {
             Stmt::AtomicRmw {
@@ -25,13 +30,13 @@ impl W<'_> {
             } => {
                 self.relaxed_only(*order)?;
                 self.scope_ok(*scope)?;
-                let elem = self.element(place)?;
-                let v = self.expr(value)?;
+                let elem = Places { w: self.w }.element(place)?;
+                let v = self.w.expr(value)?;
                 let dest = old.map(|l| format!("l{l}"));
-                let Some(lines) = self.d.atomic_rmw_lines(*op, &elem, &v, dest.as_deref()) else {
-                    return Err(self.no(format!("atomic op {op:?} has no spelling here")));
+                let Some(lines) = self.w.d.atomic_rmw_lines(*op, &elem, &v, dest.as_deref()) else {
+                    return Err(self.w.no(format!("atomic op {op:?} has no spelling here")));
                 };
-                lines.iter().try_for_each(|l| self.emit(l))
+                lines.iter().try_for_each(|l| self.w.emit(l))
             }
             Stmt::AtomicCas {
                 place,
@@ -43,13 +48,13 @@ impl W<'_> {
             } => {
                 self.relaxed_only(*order)?;
                 self.scope_ok(*scope)?;
-                let elem = self.element(place)?;
-                let (e, d) = (self.expr(expected)?, self.expr(desired)?);
+                let elem = Places { w: self.w }.element(place)?;
+                let (e, d) = (self.w.expr(expected)?, self.w.expr(desired)?);
                 let dest = old.map(|l| format!("l{l}"));
-                let Some(lines) = self.d.atomic_cas_lines(&elem, &e, &d, dest.as_deref()) else {
-                    return Err(self.no("compare-exchange has no spelling here"));
+                let Some(lines) = self.w.d.atomic_cas_lines(&elem, &e, &d, dest.as_deref()) else {
+                    return Err(self.w.no("compare-exchange has no spelling here"));
                 };
-                lines.iter().try_for_each(|l| self.emit(l))
+                lines.iter().try_for_each(|l| self.w.emit(l))
             }
             _ => unreachable!("`stmt` routes only atomics here"),
         }
@@ -57,10 +62,12 @@ impl W<'_> {
 
     /// An atomic scope the dialect can spell, or a decline naming it.
     fn scope_ok(&self, scope: unpopped::exec::Scope) -> Result<(), LowerError> {
-        if self.d.atomic_scope_ok(scope) {
+        if self.w.d.atomic_scope_ok(scope) {
             Ok(())
         } else {
-            Err(self.no(format!("an atomic at {scope:?} scope is not lowered")))
+            Err(self
+                .w
+                .no(format!("an atomic at {scope:?} scope is not lowered")))
         }
     }
 
@@ -69,7 +76,7 @@ impl W<'_> {
         if order == MemoryOrder::Relaxed {
             Ok(())
         } else {
-            Err(self.no(format!(
+            Err(self.w.no(format!(
                 "a {order:?} atomic is not lowered (the text atomics carry no memory order; use a Fence)"
             )))
         }

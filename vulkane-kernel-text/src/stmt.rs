@@ -22,6 +22,8 @@ use crate::scope::{Scope, place_name, place_ok, refuse};
 
 mod atomic;
 
+use atomic::Atomics;
+
 /// The text being written.
 struct W<'a> {
     d: &'a dyn Dialect,
@@ -198,9 +200,9 @@ impl W<'_> {
             Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Load { .. } | Stmt::Store { .. } => self.data(s),
             Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
             Stmt::Barrier { .. } | Stmt::Fence { .. } => self.sync(s),
-            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => self.atomic(s),
+            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { w: self }.atomic(s),
             Stmt::Collective { .. } => self.collective(s),
-            Stmt::If { .. } | Stmt::For { .. } | Stmt::While { .. } => self.control(s),
+            Stmt::If { .. } | Stmt::For { .. } | Stmt::While { .. } => Control { w: self }.control(s),
             Stmt::Break => self.emit("break;"),
             Stmt::Continue => self.emit("continue;"),
             Stmt::Return => {
@@ -304,120 +306,6 @@ impl W<'_> {
         Ok(())
     }
 
-    /// A viewed buffer element: every coordinate through the view.
-    fn viewed_element(&mut self, buffer: u32, coords: &[ScalarExpr]) -> Result<String, LowerError> {
-        let coords = coords
-            .iter()
-            .map(|c| self.expr(c))
-            .collect::<Result<Vec<_>, _>>()?;
-        let Some(at) = self.d.view_offset(buffer, &coords) else {
-            return Err(self.no("a strided view has no spelling here"));
-        };
-        Ok(self.d.index(&format!("b{buffer}"), &at, true))
-    }
-
-    /// The element a `Load` or `Store` reaches: [`Self::element`], or a byte-addressed place (ROADMAP 8h). Atomics call
-    /// `element` directly, so a raw atomic stays declined.
-    fn accessed(&mut self, place: &Place) -> Result<String, LowerError> {
-        let (name, offset, elem, base, is_buffer) = match place {
-            Place::Raw {
-                buffer,
-                byte_offset,
-                elem,
-            } if !self.sc.viewed => {
-                let slot = usize::try_from(*buffer).expect("buffer id fits usize");
-                let ParamKind::Buffer { elem: base, .. } = self.kernel.params[slot].kind else {
-                    return Err(self.no("a Raw place over a non-buffer"));
-                };
-                (format!("b{buffer}"), byte_offset, *elem, base, true)
-            }
-            Place::AllocRaw {
-                alloc,
-                byte_offset,
-                elem,
-            } => {
-                let slot = usize::try_from(*alloc).expect("alloc id fits usize");
-                let base = self.kernel.allocs[slot].elem;
-                (format!("a{alloc}"), byte_offset, *elem, base, false)
-            }
-            _ => return self.element(place),
-        };
-        let offset = self.expr(offset)?;
-        let four_bytes = matches!(elem, ElementKind::I32 | ElementKind::U32);
-        let index = self
-            .d
-            .raw_index(&offset)
-            .filter(|_| four_bytes && elem == base && elem == self.kernel.compute);
-        let Some(index) = index else {
-            return Err(self.no(format!("place {place:?} is not lowered")));
-        };
-        Ok(self.d.index(&name, &index, is_buffer))
-    }
-
-    /// The element `place` names, as an lvalue or rvalue.
-    fn element(&mut self, place: &Place) -> Result<String, LowerError> {
-        match place {
-            Place::Logical { buffer, coords } if self.sc.viewed => {
-                return self.viewed_element(*buffer, coords);
-            }
-            _ => {}
-        }
-        if !place_ok(place) {
-            return Err(self.no(format!(
-                "place {place:?} is not lowered (v1: one-coordinate buffer or shared element)"
-            )));
-        }
-        let (name, idx, is_buffer) = match place {
-            // A parameter bound to an array was rewritten to it (`module::instance`).
-            Place::Logical { buffer, coords } => {
-                let b = module::bound(self.bind, *buffer).name();
-                (b, &coords[0], true)
-            }
-            Place::Alloc { alloc, index } => (format!("a{alloc}"), index, false),
-            _ => unreachable!("place_ok admits two forms"),
-        };
-        let idx = self.expr(idx)?;
-        Ok(self.d.index(&name, &idx, is_buffer))
-    }
-
-    /// The declared element type of the buffer `place` addresses (`None` for a shared or private array).
-    fn buffer_elem(&self, place: &Place) -> Option<ElementKind> {
-        let Place::Logical { buffer, .. } = place else {
-            return None;
-        };
-        let name = format!("b{buffer}");
-        self.sc
-            .buffers
-            .iter()
-            .find(|b| b.name == name)
-            .map(|b| b.elem)
-    }
-
-    /// Whether `place` addresses an atomically typed buffer or array.
-    fn is_atomic(&self, place: &Place) -> bool {
-        place_name(place).is_some_and(|n| self.sc.atomic.contains(&n))
-    }
-
-    /// The read of `elem`: itself, or the dialect's atomic load when the buffer is atomically typed.
-    fn read_of(&self, place: &Place, elem: String) -> Result<String, LowerError> {
-        if !self.is_atomic(place) {
-            return Ok(elem);
-        }
-        self.d
-            .atomic_load(&elem)
-            .ok_or_else(|| self.no("an atomically typed buffer has no atomic load here"))
-    }
-
-    /// The write of `value` to `elem`: a plain assignment, or the dialect's atomic store.
-    fn write_of(&self, place: &Place, elem: &str, value: &str) -> Result<String, LowerError> {
-        if !self.is_atomic(place) {
-            return Ok(format!("{elem} = {value};"));
-        }
-        self.d
-            .atomic_store(elem, value)
-            .ok_or_else(|| self.no("an atomically typed buffer has no atomic store here"))
-    }
-
     fn data(&mut self, s: &Stmt) -> Result<(), LowerError> {
         match s {
             Stmt::Let { local, init: v } | Stmt::Assign { local, value: v } => {
@@ -425,21 +313,22 @@ impl W<'_> {
                 self.emit(&format!("l{local} = {v};"))
             }
             Stmt::Load { local, place } => {
-                let e = self.accessed(place)?;
-                let mut e = self.read_of(place, e)?;
-                if let Some(elem) = self.buffer_elem(place) {
+                let mut at = Places { w: self };
+                let e = at.accessed(place)?;
+                let mut e = at.read_of(place, e)?;
+                if let Some(elem) = at.buffer_elem(place) {
                     e = self.d.buffer_read(elem, e);
                 }
                 self.emit(&format!("l{local} = {e};"))
             }
             Stmt::Store { place, value } => {
-                let e = self.accessed(place)?;
+                let e = Places { w: self }.accessed(place)?;
                 let v = self.expr(value)?;
                 let mut v = self.pinned(v, place)?;
-                if let Some(elem) = self.buffer_elem(place) {
+                if let Some(elem) = (Places { w: self }).buffer_elem(place) {
                     v = self.d.buffer_write(elem, v);
                 }
-                let text = self.write_of(place, &e, &v)?;
+                let text = Places { w: self }.write_of(place, &e, &v)?;
                 self.emit(&text)
             }
             _ => unreachable!("`stmt` routes only data statements here"),
@@ -567,7 +456,139 @@ impl W<'_> {
             .map_err(|why| self.no(format!("`Stmt::Collective` ({kind:?}): {why}")))?;
         self.emit(&format!("l{result} = {rhs};"))
     }
+}
 
+/// The elements a place names, and how they are read and written.
+struct Places<'w, 'a> {
+    w: &'w mut W<'a>,
+}
+
+impl Places<'_, '_> {
+    /// A viewed buffer element: every coordinate through the view.
+    fn viewed_element(&mut self, buffer: u32, coords: &[ScalarExpr]) -> Result<String, LowerError> {
+        let coords = coords
+            .iter()
+            .map(|c| self.w.expr(c))
+            .collect::<Result<Vec<_>, _>>()?;
+        let Some(at) = self.w.d.view_offset(buffer, &coords) else {
+            return Err(self.w.no("a strided view has no spelling here"));
+        };
+        Ok(self.w.d.index(&format!("b{buffer}"), &at, true))
+    }
+
+    /// The element a `Load` or `Store` reaches: [`Self::element`], or a byte-addressed place (ROADMAP 8h). Atomics call
+    /// `element` directly, so a raw atomic stays declined.
+    fn accessed(&mut self, place: &Place) -> Result<String, LowerError> {
+        let (name, offset, elem, base, is_buffer) = match place {
+            Place::Raw {
+                buffer,
+                byte_offset,
+                elem,
+            } if !self.w.sc.viewed => {
+                let slot = usize::try_from(*buffer).expect("buffer id fits usize");
+                let ParamKind::Buffer { elem: base, .. } = self.w.kernel.params[slot].kind else {
+                    return Err(self.w.no("a Raw place over a non-buffer"));
+                };
+                (format!("b{buffer}"), byte_offset, *elem, base, true)
+            }
+            Place::AllocRaw {
+                alloc,
+                byte_offset,
+                elem,
+            } => {
+                let slot = usize::try_from(*alloc).expect("alloc id fits usize");
+                let base = self.w.kernel.allocs[slot].elem;
+                (format!("a{alloc}"), byte_offset, *elem, base, false)
+            }
+            _ => return self.element(place),
+        };
+        let offset = self.w.expr(offset)?;
+        let four_bytes = matches!(elem, ElementKind::I32 | ElementKind::U32);
+        let index = self
+            .w
+            .d
+            .raw_index(&offset)
+            .filter(|_| four_bytes && elem == base && elem == self.w.kernel.compute);
+        let Some(index) = index else {
+            return Err(self.w.no(format!("place {place:?} is not lowered")));
+        };
+        Ok(self.w.d.index(&name, &index, is_buffer))
+    }
+
+    /// The element `place` names, as an lvalue or rvalue.
+    pub(super) fn element(&mut self, place: &Place) -> Result<String, LowerError> {
+        match place {
+            Place::Logical { buffer, coords } if self.w.sc.viewed => {
+                return self.viewed_element(*buffer, coords);
+            }
+            _ => {}
+        }
+        if !place_ok(place) {
+            return Err(self.w.no(format!(
+                "place {place:?} is not lowered (v1: one-coordinate buffer or shared element)"
+            )));
+        }
+        let (name, idx, is_buffer) = match place {
+            // A parameter bound to an array was rewritten to it (`module::instance`).
+            Place::Logical { buffer, coords } => {
+                let b = module::bound(self.w.bind, *buffer).name();
+                (b, &coords[0], true)
+            }
+            Place::Alloc { alloc, index } => (format!("a{alloc}"), index, false),
+            _ => unreachable!("place_ok admits two forms"),
+        };
+        let idx = self.w.expr(idx)?;
+        Ok(self.w.d.index(&name, &idx, is_buffer))
+    }
+
+    /// The declared element type of the buffer `place` addresses (`None` for a shared or private array).
+    fn buffer_elem(&self, place: &Place) -> Option<ElementKind> {
+        let Place::Logical { buffer, .. } = place else {
+            return None;
+        };
+        let name = format!("b{buffer}");
+        self.w
+            .sc
+            .buffers
+            .iter()
+            .find(|b| b.name == name)
+            .map(|b| b.elem)
+    }
+
+    /// Whether `place` addresses an atomically typed buffer or array.
+    fn is_atomic(&self, place: &Place) -> bool {
+        place_name(place).is_some_and(|n| self.w.sc.atomic.contains(&n))
+    }
+
+    /// The read of `elem`: itself, or the dialect's atomic load when the buffer is atomically typed.
+    fn read_of(&self, place: &Place, elem: String) -> Result<String, LowerError> {
+        if !self.is_atomic(place) {
+            return Ok(elem);
+        }
+        self.w.d.atomic_load(&elem).ok_or_else(|| {
+            self.w
+                .no("an atomically typed buffer has no atomic load here")
+        })
+    }
+
+    /// The write of `value` to `elem`: a plain assignment, or the dialect's atomic store.
+    fn write_of(&self, place: &Place, elem: &str, value: &str) -> Result<String, LowerError> {
+        if !self.is_atomic(place) {
+            return Ok(format!("{elem} = {value};"));
+        }
+        self.w.d.atomic_store(elem, value).ok_or_else(|| {
+            self.w
+                .no("an atomically typed buffer has no atomic store here")
+        })
+    }
+}
+
+/// `If`, `While` and `For`.
+struct Control<'w, 'a> {
+    w: &'w mut W<'a>,
+}
+
+impl Control<'_, '_> {
     fn control(&mut self, s: &Stmt) -> Result<(), LowerError> {
         match s {
             Stmt::If { cond, then, els } => self.lower_if(cond, then, els),
@@ -585,37 +606,37 @@ impl W<'_> {
     }
 
     fn lower_if(&mut self, cond: &ScalarExpr, then: &Block, els: &Block) -> Result<(), LowerError> {
-        let t = self.condition(cond)?;
-        self.line(&format!("if {t} {{"));
-        self.nested(then)?;
+        let t = self.w.condition(cond)?;
+        self.w.line(&format!("if {t} {{"));
+        self.w.nested(then)?;
         if !els.0.is_empty() {
-            self.line("} else {");
-            self.nested(els)?;
+            self.w.line("} else {");
+            self.w.nested(els)?;
         }
-        self.emit("}")
+        self.w.emit("}")
     }
 
     fn lower_while(&mut self, cond: &ScalarExpr, body: &Block) -> Result<(), LowerError> {
-        self.line("while (true) {");
-        self.depth += 1;
-        let c = self.condition(cond);
+        self.w.line("while (true) {");
+        self.w.depth += 1;
+        let c = self.w.condition(cond);
         let r = c.and_then(|t| {
-            self.line(&format!("if (!{t}) {{ break; }}"));
-            self.block(body).map(drop)
+            self.w.line(&format!("if (!{t}) {{ break; }}"));
+            self.w.block(body).map(drop)
         });
-        self.depth -= 1;
+        self.w.depth -= 1;
         r?;
-        self.emit("}")
+        self.w.emit("}")
     }
 
     /// The loop test: `i < end` for a positive step, `i > end` for a negative one (`I32` only); a
     /// zero step is false.
     fn counted_test(&self, i: &str, e: &str, s: &str, signed: bool) -> String {
-        let zero = if self.sc.float || self.sc.viewed {
+        let zero = if self.w.sc.float || self.w.sc.viewed {
             // A float kernel's counter is an integer local, not the compute dtype.
             if signed { "0" } else { "0u" }.to_string()
         } else {
-            self.d.lit(0, signed)
+            self.w.d.lit(0, signed)
         };
         if signed {
             format!("(({s} > {zero} && {i} < {e}) || ({s} < {zero} && {i} > {e}))")
@@ -630,23 +651,23 @@ impl W<'_> {
         [start, end, step]: [&ScalarExpr; 3],
         body: &Block,
     ) -> Result<(), LowerError> {
-        let n = self.loops;
-        self.loops += 1;
-        self.line("{");
-        self.depth += 1;
+        let n = self.w.loops;
+        self.w.loops += 1;
+        self.w.line("{");
+        self.w.depth += 1;
         let r = self.for_in_scope(local, n, [start, end, step], body);
-        self.depth -= 1;
+        self.w.depth -= 1;
         r?;
-        self.emit("}")
+        self.w.emit("}")
     }
 
     /// The counter local's element type and whether it is signed: the compute dtype's own, except in
     /// a float kernel, whose counters are `I32`/`U32` locals.
     fn counter(&self, local: u32) -> (ElementKind, bool) {
-        if !self.sc.float && !self.sc.viewed && !self.sc.index64 {
-            return (self.kernel.compute, self.sc.signed);
+        if !self.w.sc.float && !self.w.sc.viewed && !self.w.sc.index64 {
+            return (self.w.kernel.compute, self.w.sc.signed);
         }
-        let kind = self.kernel.locals[usize::try_from(local).expect("local id fits usize")].elem;
+        let kind = self.w.kernel.locals[usize::try_from(local).expect("local id fits usize")].elem;
         (kind, matches!(kind, ElementKind::I32 | ElementKind::I64))
     }
 
@@ -658,28 +679,28 @@ impl W<'_> {
         body: &Block,
     ) -> Result<(), LowerError> {
         let (kind, signed) = self.counter(local);
-        let (start, end, step) = (self.expr(start)?, self.expr(end)?, self.expr(step)?);
+        let (start, end, step) = (self.w.expr(start)?, self.w.expr(end)?, self.w.expr(step)?);
         let (eb, sb) = (format!("e{n}"), format!("s{n}"));
-        let (end_decl, step_decl) = if self.sc.float || self.sc.viewed || self.sc.index64 {
-            let ty = self.d.type_name(kind).unwrap_or_default();
+        let (end_decl, step_decl) = if self.w.sc.float || self.w.sc.viewed || self.w.sc.index64 {
+            let ty = self.w.d.type_name(kind).unwrap_or_default();
             (
-                self.d.temp_typed(&ty, &eb, &end),
-                self.d.temp_typed(&ty, &sb, &step),
+                self.w.d.temp_typed(&ty, &eb, &end),
+                self.w.d.temp_typed(&ty, &sb, &step),
             )
         } else {
             (
-                self.d.bound(&eb, &end, signed),
-                self.d.bound(&sb, &step, signed),
+                self.w.d.bound(&eb, &end, signed),
+                self.w.d.bound(&sb, &step, signed),
             )
         };
-        self.line(&end_decl);
-        self.line(&step_decl);
+        self.w.line(&end_decl);
+        self.w.line(&step_decl);
         let (i, e, s) = (format!("l{local}"), format!("e{n}"), format!("s{n}"));
         let test = self.counted_test(&i, &e, &s, signed);
-        self.line(&format!(
+        self.w.line(&format!(
             "for ({i} = {start}; {test}; {i} = ({i} + {s})) {{"
         ));
-        self.nested(body)?;
-        self.emit("}")
+        self.w.nested(body)?;
+        self.w.emit("}")
     }
 }
