@@ -192,6 +192,11 @@ impl Dialect for MslFloat {
         ))
     }
 
+    /// Metal's `fma` is "Correctly rounded" for `float` and `half` (MSL 4.1, tables 8.1 and 8.3); it takes no `bfloat`.
+    fn fma(&self, a: &str, b: &str, c: &str) -> Option<String> {
+        (!self.bf16).then(|| format!("fma({a}, {b}, {c})"))
+    }
+
     fn truthy_of(&self, value: &str, t: ElementKind) -> String {
         let zero = elem(t).map_or("0", |(_, z)| z);
         format!("({value} != {zero})")
@@ -336,6 +341,7 @@ impl Dialect for MslFloat {
             (VectorOp::Add, [a, b]) => format!("({a} + {b})"),
             (VectorOp::Sub, [a, b]) => format!("({a} - {b})"),
             (VectorOp::Mul, [a, b]) => format!("({a} * {b})"),
+            (VectorOp::Fma, [a, b, c]) => return Dialect::fma(self, a, b, c),
             (VectorOp::Min, [a, b]) => nan_pick(a, b, "<="),
             (VectorOp::Max, [a, b]) => nan_pick(a, b, ">="),
             _ => return None,

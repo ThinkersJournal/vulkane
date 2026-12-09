@@ -654,6 +654,19 @@ fn float_packed_values_are_native_vectors() {
 }
 
 #[test]
+fn fma_is_metal_fma_in_f32_and_f16_and_declined_in_bf16() {
+    for elem in [ElementKind::F32, ElementKind::F16] {
+        for lanes in [1u8, 2, 4] {
+            let src = text(&vector_kernel::typed_fma_kernel(elem, lanes, 0));
+            assert!(src.contains("fma("), "{src}");
+            assert!(src.contains("#pragma METAL fp math_mode(safe)"), "{src}");
+        }
+    }
+    let d = decline(&vector_kernel::typed_fma_kernel(ElementKind::Bf16, 1, 0));
+    assert!(d.contains("Fma"), "{d}");
+}
+
+#[test]
 fn float_vector_min_and_max_are_lane_wise_nan_propagating_selects() {
     for (is_max, cmp) in [(false, "<="), (true, ">=")] {
         let mut k = vector_kernel::minmax_kernel(4, 0, is_max);

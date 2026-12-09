@@ -27,6 +27,9 @@
 //! `I64`/`U64` locals in an `I32`/`U32` kernel (element indices: add, subtract, multiply; ROADMAP row 8h) are
 //! `long`/`ulong`.
 //!
+//! `Fma` in an `F32` or `F16` kernel, scalar and packed, is Metal `fma` ("Correctly rounded", MSL 4.1 tables 8.1 and 8.3);
+//! a `Bf16` `Fma` is declined by name.
+//!
 //! `F32` and `F16` kernels lower through `float.rs` (`half` buffers, locals and literals `1.5h`; half to or from `F32` is
 //! `static_cast`, round to nearest even per MSL 2.23; half to or from an integer is declined, not guessed): `#pragma METAL fp math_mode(safe)` and `contract(off)` (Metal 3.2;
 //! fast math is Metal's default: no NaN, INF or signed zeros, reassociation and fusion allowed; `safe` leaves FP

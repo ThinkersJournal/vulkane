@@ -454,8 +454,52 @@ fn float_vector_minmax_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// `Fma`, scalar and packed (ROADMAP 8e). With `a = 1 + 2^-k` and `c = -(1 + 2^(1-k))`, `a * a + c` is `2^-2k` rounded
+/// once and `0` when the product is rounded first; `k` is 12 for `F32` and 6 for `F16`, and the result is normal.
+fn fma_cases(v: &mut Vec<Case>) {
+    let halves = |h: u32| h | (h << 16);
+    for (elem, tag, a, c, want) in [
+        (
+            ElementKind::F32,
+            "f32",
+            0x3f80_0800,
+            0xbf80_1000,
+            2f32.powi(-24).to_bits(),
+        ),
+        (
+            ElementKind::F16,
+            "f16",
+            halves(0x3c10),
+            halves(0xbc20),
+            halves(3 << 10),
+        ),
+    ] {
+        for lanes in [1u8, 2, 4] {
+            for store in 0..lanes {
+                let mut k = vector_kernel::typed_fma_kernel(elem, lanes, store);
+                k.name = "vector_case".into();
+                v.push(Case {
+                    name: format!("fma_{tag}_{lanes}_lane{store}"),
+                    kernel: k,
+                    grid: None,
+                    inputs: vec![vec![a; 512], vec![c; 512]],
+                    out_cells: 256,
+                    check: Box::new(move |o| {
+                        if o.words[..2] == [want; 2] {
+                            Ok(())
+                        } else {
+                            Err(format!("got {:x?} want {want:#x} twice", &o.words[..2]))
+                        }
+                    }),
+                });
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
+    fma_cases(&mut v);
     call_cases(&mut v);
     float_vector_cases(&mut v);
     float_vector_minmax_cases(&mut v);
