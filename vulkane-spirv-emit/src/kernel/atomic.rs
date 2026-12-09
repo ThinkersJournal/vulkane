@@ -13,16 +13,32 @@
 //! fence does) add the memory class of the pointer. A `Private` array is no atomic target in SPIR-V
 //! and is declined.
 
+use std::cell::Cell;
+
 use rspirv::spirv::{Capability, MemorySemantics, Scope as SpvScope, Word};
 use unpopped::backend::LowerError;
 use unpopped::exec::{MemorySpace, Scope};
 use unpopped::kernel::{AtomicOp, MemoryOrder, Place, Stmt};
 
-use super::{Kc, refuse};
+use super::{Kc, Memory, refuse};
 use crate::family::Family;
 use crate::ops::lo;
 
-impl Kc<'_> {
+/// The atomic capabilities already declared.
+#[derive(Default)]
+pub(super) struct Declared {
+    /// `Int64Atomics` (a 64-bit atomic was lowered).
+    wide: Cell<bool>,
+    /// The float-atomic-add capability.
+    float: Cell<bool>,
+}
+
+/// `AtomicRmw` and `AtomicCas`.
+pub(super) struct Atomics<'a, 'k> {
+    pub(super) kc: &'a Kc<'k>,
+}
+
+impl Atomics<'_, '_> {
     /// The SPIR-V scope of an atomic's IR scope, or a decline.
     fn atomic_scope(&self, scope: Scope) -> Result<SpvScope, LowerError> {
         match scope {
@@ -30,7 +46,7 @@ impl Kc<'_> {
             Scope::Block => Ok(SpvScope::Workgroup),
             Scope::Device => Ok(SpvScope::Device),
             other => Err(refuse(
-                self.kernel,
+                self.kc.kernel,
                 format!("an atomic at scope {other:?} is not lowered"),
             )),
         }
@@ -41,11 +57,11 @@ impl Kc<'_> {
         let class = match place {
             Place::Alloc { alloc, .. } => {
                 let slot = usize::try_from(*alloc).expect("alloc id fits usize");
-                match self.kernel.allocs[slot].space {
+                match self.kc.kernel.allocs[slot].space {
                     MemorySpace::Shared => MemorySemantics::WORKGROUP_MEMORY,
                     other => {
                         return Err(refuse(
-                            self.kernel,
+                            self.kc.kernel,
                             format!("an atomic on a {other:?} array is not lowered"),
                         ));
                     }
@@ -60,7 +76,7 @@ impl Kc<'_> {
             MemoryOrder::AcqRel | MemoryOrder::SeqCst => MemorySemantics::ACQUIRE_RELEASE,
             other => {
                 return Err(refuse(
-                    self.kernel,
+                    self.kc.kernel,
                     format!("a {other:?} atomic is not lowered"),
                 ));
             }
@@ -70,12 +86,12 @@ impl Kc<'_> {
 
     /// One atomic read-modify-write or compare-exchange statement.
     pub(super) fn atomic(&self, s: &Stmt) -> Result<(), LowerError> {
-        if self.em.borrow().fam == Family::Bf16 {
-            return Err(refuse(self.kernel, "a Bf16 atomic is not lowered"));
+        if self.kc.em.borrow().fam == Family::Bf16 {
+            return Err(refuse(self.kc.kernel, "a Bf16 atomic is not lowered"));
         }
-        if self.em.borrow().fam.is_half() {
+        if self.kc.em.borrow().fam.is_half() {
             return Err(refuse(
-                self.kernel,
+                self.kc.kernel,
                 "an F16 atomic needs shaderBufferFloat16AtomicAdd, not lowered: it has no device to verify on",
             ));
         }
@@ -85,10 +101,10 @@ impl Kc<'_> {
                 op: AtomicOp::Add,
                 ..
             }
-        ) && self.em.borrow().fam.is_float();
-        if float_add && !self.float_atomics.replace(true) {
+        ) && self.kc.em.borrow().fam.is_float();
+        if float_add && !self.kc.declared.float.replace(true) {
             // Declared once, and only for a kernel that has a float atomic add (an exchange needs neither).
-            let mut e = self.em.borrow_mut();
+            let mut e = self.kc.em.borrow_mut();
             let cap = if e.fam == Family::F64 {
                 Capability::AtomicFloat64AddEXT
             } else {
@@ -97,9 +113,13 @@ impl Kc<'_> {
             e.b.capability(cap);
             e.b.extension("SPV_EXT_shader_atomic_float_add");
         }
-        if self.em.borrow().fam.is_wide() && !self.wide_atomics.replace(true) {
+        if self.kc.em.borrow().fam.is_wide() && !self.kc.declared.wide.replace(true) {
             // Declared once, and only for a kernel that has a 64-bit atomic.
-            self.em.borrow_mut().b.capability(Capability::Int64Atomics);
+            self.kc
+                .em
+                .borrow_mut()
+                .b
+                .capability(Capability::Int64Atomics);
         }
         match s {
             Stmt::AtomicRmw {
@@ -111,7 +131,7 @@ impl Kc<'_> {
                 scope,
             } => {
                 let found = self.atomic_rmw(*op, place, value, *order, *scope)?;
-                old.map_or(Ok(()), |l| self.store_local(l, found))
+                old.map_or(Ok(()), |l| self.kc.store_local(l, found))
             }
             Stmt::AtomicCas {
                 place,
@@ -122,7 +142,7 @@ impl Kc<'_> {
                 scope,
             } => {
                 let found = self.atomic_cas(place, expected, desired, *order, *scope)?;
-                old.map_or(Ok(()), |l| self.store_local(l, found))
+                old.map_or(Ok(()), |l| self.kc.store_local(l, found))
             }
             _ => unreachable!("`stmt` routes only atomics here"),
         }
@@ -138,12 +158,16 @@ impl Kc<'_> {
     ) -> Result<Word, LowerError> {
         let spv = self.atomic_scope(scope)?;
         let sem = self.atomic_semantics(place, order)?;
-        let ptr = self.pointer(place)?;
-        let v = self.expr(value)?;
-        let signed = self.em.borrow().fam.is_signed();
-        let float = self.em.borrow().fam.is_float();
-        let (t, sc, sm) = (self.t(), self.u32_const(spv as u32), self.u32_const(sem));
-        let mut e = self.em.borrow_mut();
+        let ptr = Memory { kc: self.kc }.pointer(place)?;
+        let v = self.kc.expr(value)?;
+        let signed = self.kc.em.borrow().fam.is_signed();
+        let float = self.kc.em.borrow().fam.is_float();
+        let (t, sc, sm) = (
+            self.kc.t(),
+            self.kc.u32_const(spv as u32),
+            self.kc.u32_const(sem),
+        );
+        let mut e = self.kc.em.borrow_mut();
         let b = &mut e.b;
         lo(match (op, signed) {
             (AtomicOp::Add, _) if float => b.atomic_f_add_ext(t, None, ptr, sc, sm, v),
@@ -159,7 +183,7 @@ impl Kc<'_> {
             _ => {
                 drop(e);
                 return Err(refuse(
-                    self.kernel,
+                    self.kc.kernel,
                     format!("atomic op {op:?} is not lowered"),
                 ));
             }
@@ -176,12 +200,16 @@ impl Kc<'_> {
     ) -> Result<Word, LowerError> {
         let spv = self.atomic_scope(scope)?;
         let sem = self.atomic_semantics(place, order)?;
-        let ptr = self.pointer(place)?;
-        let (cmp, new) = (self.expr(expected)?, self.expr(desired)?);
-        let (t, sc, sm) = (self.t(), self.u32_const(spv as u32), self.u32_const(sem));
+        let ptr = Memory { kc: self.kc }.pointer(place)?;
+        let (cmp, new) = (self.kc.expr(expected)?, self.kc.expr(desired)?);
+        let (t, sc, sm) = (
+            self.kc.t(),
+            self.kc.u32_const(spv as u32),
+            self.kc.u32_const(sem),
+        );
         // The failure order may not be stronger than the success order, nor a release.
-        let fail = self.u32_const(sem & !MemorySemantics::RELEASE.bits());
-        let mut e = self.em.borrow_mut();
+        let fail = self.kc.u32_const(sem & !MemorySemantics::RELEASE.bits());
+        let mut e = self.kc.em.borrow_mut();
         lo(e.b.atomic_compare_exchange(t, None, ptr, sc, sm, fail, new, cmp))
     }
 }

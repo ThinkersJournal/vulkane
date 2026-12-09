@@ -14,7 +14,7 @@ use unpopped::kernel::{KernelFn, ParamKind};
 use unpopped::kernel_interface::{Binding, KernelInterface, ParamsBlock, ParamsBlockField};
 use unpopped_vocab::ElementKind;
 
-use super::{Kc, refuse};
+use super::{Memory, refuse};
 use crate::family::Family;
 use crate::ops::lo;
 
@@ -139,7 +139,7 @@ impl Params {
     }
 }
 
-impl Kc<'_> {
+impl Memory<'_, '_> {
     /// The `i64` element offset of `coords` through the view of `buffer`.
     pub(super) fn view_offset(
         &self,
@@ -147,18 +147,22 @@ impl Kc<'_> {
         buffer: u32,
         coords: &[ScalarExpr],
     ) -> Result<Word, LowerError> {
-        let long = self.em.borrow_mut().b.type_int(64, 1);
+        let long = self.kc.em.borrow_mut().b.type_int(64, 1);
         let base = format!("b{buffer}_base");
-        let mut offset = params.load(&mut self.em.borrow_mut().b, self.u32_t, &base)?;
+        let mut offset = params.load(
+            &mut self.kc.em.borrow_mut().b,
+            self.kc.builtins.u32_t,
+            &base,
+        )?;
         for (d, c) in coords.iter().enumerate() {
-            let elem = self.elem_of(c)?;
+            let elem = self.kc.elem_of(c)?;
             let signed = match Family::of(elem) {
                 Some(Family::I32) => true,
                 Some(Family::U32) => false,
-                _ => return Err(refuse(self.kernel, format!("a {elem:?} coordinate"))),
+                _ => return Err(refuse(self.kc.kernel, format!("a {elem:?} coordinate"))),
             };
-            let x = self.expr(c)?;
-            let mut e = self.em.borrow_mut();
+            let x = self.kc.expr(c)?;
+            let mut e = self.kc.em.borrow_mut();
             let x = if signed {
                 lo(e.b.s_convert(long, None, x))?
             } else {
@@ -167,7 +171,7 @@ impl Kc<'_> {
                 lo(e.b.bitcast(long, None, wide))?
             };
             let name = format!("b{buffer}_stride{d}");
-            let stride = params.load(&mut e.b, self.u32_t, &name)?;
+            let stride = params.load(&mut e.b, self.kc.builtins.u32_t, &name)?;
             let step = lo(e.b.i_mul(long, None, x, stride))?;
             offset = lo(e.b.i_add(long, None, offset, step))?;
         }
