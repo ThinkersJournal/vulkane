@@ -28,8 +28,9 @@
 //!
 //! A kernel holding a 16-bit integer buffer or local (`I16`/`U16`) is the exception: `fishstringer-slang-emit`
 //! declines it, so this crate lowers it itself (`kernel_dialect`, the shared `vulkane-kernel-text` walker),
-//! needing `dxc -enable-16bit-types` ([`kernel_dxc_args`]); 8-bit integers stay a typed decline (`dxc` has
-//! no 8-bit type).
+//! needing `dxc -enable-16bit-types` ([`kernel_dxc_args`]). `dxc` has no 8-bit type, so a kernel holding an
+//! `I8`/`U8` keeps its narrow buffers as bytes in `uint` words (bind a size that is a multiple of 4 bytes),
+//! stores with two atomics, and needs no flag and no 8- or 16-bit device feature.
 //!
 //! So is an `I64`/`U64` kernel the Slang emitter declines (`U64`, 64-bit atomics): the same dialect spells
 //! `int64_t`/`uint64_t` and `Interlocked*` (relaxed; no extra `dxc` argument). The device needs
@@ -75,8 +76,8 @@ pub fn required_dxc_args(dtype: ElementKind) -> &'static [&'static str] {
 }
 
 /// The extra `dxc` arguments (beyond `-T cs_6_2 -E <entry> -spirv`) a kernel needs: `-enable-16bit-types`
-/// when it holds a 16-bit integer buffer or local (without it `int16_t` is a 32-bit alias and the SPIR-V
-/// has no 16-bit storage), none otherwise. The generated text names them on a `// dxc:` line too.
+/// when it holds a 16-bit integer buffer or local and no 8-bit one (without it `int16_t` is a 32-bit alias
+/// and the SPIR-V has no 16-bit storage), none otherwise. The generated text names them on a `// dxc:` line too.
 #[must_use]
 pub fn kernel_dxc_args(kernel: &unpopped::kernel::KernelFn) -> &'static [&'static str] {
     kernel_dialect::dxc_args(kernel)
@@ -260,8 +261,8 @@ impl Backend for Hlsl {
         let narrow = kernel_dialect::narrow_elems(kernel);
         if !narrow.is_empty() {
             // `fishstringer-slang-emit` declines 8- and 16-bit integers by name; `dxc` has 16-bit ones
-            // (`-enable-16bit-types`) and no 8-bit ones, so this crate's own dialect lowers the 16-bit
-            // arm and declines the 8-bit one with the reason.
+            // (`-enable-16bit-types`) and no 8-bit ones, so this crate's own dialect lowers both,
+            // the 8-bit ones packed in `uint` words.
             return kernel_dialect::lower(self.name(), kernel, &narrow);
         }
         if patent_decline::has_lifted_collective(kernel) {

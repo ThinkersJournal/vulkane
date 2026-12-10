@@ -1,4 +1,4 @@
-kind: SPIR-V, GLSL, WGSL and MSL lower `Popc`, `Clz` and `Brev` (ROADMAP 8v); WGSL takes 8- and 16-bit integer buffers (8e)
+kind: SPIR-V, GLSL, WGSL and MSL lower `Popc`, `Clz` and `Brev` (ROADMAP 8v); WGSL takes 8- and 16-bit integer buffers, HLSL 8-bit ones (8e)
 ---
 `vulkane-spirv-emit`, `vulkane-glsl-emit`, `vulkane-wgsl-emit` and `vulkane-msl-emit` lower `UnaryOp::Popc`, `Clz` and `Brev` at `I32` and
 `U32`, with the IR's meaning: `Clz` of zero is 32 and of a negative value is 0. Each is run on a device over zero, all
@@ -13,3 +13,7 @@ before. WGSL has no such types, so the buffer is bound as `u32` words holding th
 holds; **its size must be a multiple of 4 bytes**. A store is two atomics on the word, and no 8- or 16-bit device
 feature is needed. `vulkane-kernel-text`'s `Dialect` gains `packed_narrow`, `packed_load` and `packed_store`, all
 defaulted.
+
+`vulkane-hlsl-emit` lowers `I8` and `U8` buffers and locals in an `I32`/`U32` kernel, which it declined before. `dxc`
+has no 8-bit type, so every narrow buffer of such a kernel is bound as `uint` words in the same way (**size a multiple
+of 4 bytes**), with no `dxc` flag and no 8- or 16-bit device feature. A kernel with only 16-bit types lowers as before.

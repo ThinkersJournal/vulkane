@@ -3,7 +3,8 @@
 //! ("not lowered yet"), so `Hlsl::lower_kernel` lowers a kernel holding a 16-bit integer (`I16`/`U16`) with this
 //! crate's own dialect of the shared walker: `dxc` compiles `int16_t`/`uint16_t` with `-enable-16bit-types`
 //! (`kernel_dxc_args`), and the SPIR-V needs `shaderInt16` + `storageBuffer16BitAccess`. `dxc` has no 8-bit
-//! integer type (`int8_t` is undeclared), so `I8`/`U8` stay a typed decline naming the element and the reason.
+//! integer type (`int8_t` is undeclared), so an `I8`/`U8` buffer is its bytes in `uint` words, little-endian, read
+//! with shifts and written with two atomics; that needs no flag and no 8- or 16-bit device feature.
 //! The kernels are `vulkane-spirv-emit`'s `narrow_kernel` support (widen, and add-one-and-wrap), lowered,
 //! compiled by `dxc`, validated by `spirv-val` and run on a device. Two mutants run for real: the sign/zero
 //! extension swapped in the emitted text, and the same text compiled without the flag (a 32-bit `int16_t`).
@@ -25,22 +26,91 @@ use vulkane_hlsl_emit::{Hlsl, kernel_dxc_args};
 use vulkane_spirv_emit::required_features;
 
 #[test]
-fn an_8_bit_integer_kernel_is_a_typed_decline_naming_the_element_and_the_reason() {
+fn an_8_bit_buffer_is_uint_words_and_needs_no_dxc_flag() {
     for e in [I8, U8] {
-        let err = Hlsl.lower_kernel(&widen_kernel(e)).expect_err("declined");
-        let text = format!("{err:?}");
+        for k in [widen_kernel(e), wrap_kernel(e)] {
+            let g = Hlsl.lower_kernel(&k).expect("an 8-bit kernel lowers");
+            assert!(kernel_dxc_args(&k).is_empty(), "{e:?}");
+            assert!(
+                g.source.contains("StructuredBuffer<uint> b0;")
+                    && !g.source.contains("int8_t")
+                    && !g.source.contains("// dxc:"),
+                "{e:?}: {}",
+                g.source
+            );
+        }
+        let g = Hlsl.lower_kernel(&wrap_kernel(e)).unwrap();
         assert!(
-            text.contains("UnsupportedKernel")
-                && text.contains(&format!("{e:?}"))
-                && text.contains("no 8-bit integer type"),
-            "{e:?}: {text}"
+            g.source.contains("InterlockedAnd(b1[") && g.source.contains("InterlockedOr(b1["),
+            "{}",
+            g.source
         );
     }
-    // Control: the 16-bit twin of the same kernel lowers.
-    for e in [I16, U16] {
-        Hlsl.lower_kernel(&widen_kernel(e))
-            .expect("a 16-bit kernel lowers");
+}
+
+/// Compile, validate (the module needs no 8- or 16-bit feature) and run an 8-bit kernel.
+fn run_packed(gpu: &gpu::Gpu, elem: ElementKind, name: &str, source: &str) -> Option<Vec<u32>> {
+    let words = dxc_words(name, source, &[])?;
+    validate(&words, source);
+    let need = required_features(&words).expect("a module");
+    assert!(!need.shader_int8 && !need.storage_buffer_8bit, "{need:?}");
+    assert!(!need.shader_int16 && !need.storage_buffer_16bit, "{need:?}");
+    Some(gpu.run(name, &words, &[&input_words(elem, 256)]))
+}
+
+fn packed_on_device(elem: ElementKind, tag: &str) {
+    common::require_serialization_lock();
+    let widen = Hlsl.lower_kernel(&widen_kernel(elem)).expect("lowers");
+    let wrap = Hlsl.lower_kernel(&wrap_kernel(elem)).expect("lowers");
+    let Some(gpu) = gpu::Gpu::open(tag) else {
+        return; // skip already declared
+    };
+    let Some(got) = run_packed(&gpu, elem, &widen.name, &widen.source) else {
+        return;
+    };
+    for t in 0..THREADS {
+        assert_eq!(
+            got[t as usize],
+            narrow_kernel::widened(elem, t),
+            "{elem:?} t={t}\n{}",
+            widen.source
+        );
     }
+    // Neighbouring elements of one word are stored by different invocations, so a lost store shows here.
+    let got = run_packed(&gpu, elem, &wrap.name, &wrap.source).expect("dxc ran above");
+    let bytes: Vec<u8> = got.iter().flat_map(|x| x.to_le_bytes()).collect();
+    for (t, byte) in (0..THREADS).zip(&bytes) {
+        assert_eq!(
+            u32::from(*byte),
+            narrow_kernel::wrapped(elem, t),
+            "{elem:?} t={t}\n{}",
+            wrap.source
+        );
+    }
+    // Mutant, run for real: a load that extends by the other signedness must differ. The IR's `Cast` of the
+    // loaded value does not extend again, so the load's shift is the extension.
+    let (from, to) = if elem == I8 {
+        (">> 24)", ">> 24) & 255")
+    } else {
+        ("& 255u)", "& 255u) - 256u")
+    };
+    assert!(widen.source.contains(from), "{}", widen.source);
+    let mutant = widen.source.replacen(from, to, 1);
+    let bad = run_packed(&gpu, elem, &widen.name, &mutant).expect("dxc ran above");
+    assert!(
+        (0..THREADS).any(|t| bad[t as usize] != narrow_kernel::widened(elem, t)),
+        "{elem:?}: the wrong load was not caught\n{mutant}"
+    );
+}
+
+#[test]
+fn i8_widens_with_sign_and_wraps_at_127_on_a_device_through_hlsl() {
+    packed_on_device(I8, "hlsl_narrow_i8");
+}
+
+#[test]
+fn u8_widens_with_zeros_and_wraps_at_255_on_a_device_through_hlsl() {
+    packed_on_device(U8, "hlsl_narrow_u8");
 }
 
 /// `Some(true)` when `dxc` compiles a kernel reading a `ty` buffer, `Some(false)` when it rejects it,
