@@ -19,6 +19,10 @@
 //! version does not emit (ROADMAP 8e). Ops with no exact spelling decline with the op named: the `erf` family, `copysign`,
 //! `nextafter`, a fused `fma` (WGSL's `fma` is not guaranteed to round once), casts, integer division and remainder.
 //!
+//! A kernel (`lower_kernel`) may still hold 8- and 16-bit integer **buffers** in an `i32`/`u32` computation, reached
+//! through wrapping casts: each is bound as `u32` words holding the same bytes, little-endian, so **its size must be a
+//! multiple of 4 bytes**.
+//!
 //! ## Subnormals and fusion
 //!
 //! WGSL has no way to request IEEE subnormal handling, so f32 results near zero are the device's, unlike the Slang and HLSL

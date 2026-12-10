@@ -10,12 +10,12 @@
 use unpopped::backend::LowerError;
 use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{
-    BarrierKind, Block, CallArg, CollectiveKind, KernelFn, ParamKind, Place, Stmt,
+    BarrierKind, Block, BufferRole, CallArg, CollectiveKind, KernelFn, ParamKind, Place, Stmt,
 };
 use unpopped::types::{Ty, infer_ty_in};
 use unpopped_vocab::ElementKind;
 
-use crate::dialect::{Dialect, SubgroupCollective};
+use crate::dialect::{Dialect, SubgroupCollective, is_narrow_int};
 use crate::expr;
 use crate::module;
 use crate::scope::{Scope, place_name, place_ok, refuse};
@@ -166,6 +166,7 @@ impl W<'_> {
     /// multiplies and adds are not fused) or an integer leaf (a loop counter, an execution id).
     fn condition(&mut self, cond: &ScalarExpr) -> Result<String, LowerError> {
         let c = self.expr(cond)?;
+        self.no_packed(cond, "condition")?;
         if !self.sc.float && !self.sc.viewed && !self.sc.index64 && !self.sc.other_sign {
             return Ok(self.d.truthy(&c, self.sc.signed));
         }
@@ -181,6 +182,21 @@ impl W<'_> {
             c
         };
         Ok(self.d.truthy_of(&c, elem))
+    }
+
+    /// A decline when `e` is an 8- or 16-bit value in a dialect that holds one in a 32-bit word
+    /// ([`Dialect::packed_narrow`]) and `used` as it is.
+    fn no_packed(&self, e: &ScalarExpr, used: &str) -> Result<(), LowerError> {
+        if !self.d.packed_narrow() || !self.sc.narrow {
+            return Ok(());
+        }
+        let elem = self.elem_of(e)?;
+        if is_narrow_int(elem) {
+            return Err(self.no(format!(
+                "a {elem:?} {used} is not lowered: an 8- or 16-bit value is reached through a Cast to the compute dtype"
+            )));
+        }
+        Ok(())
     }
 
     /// Lower a block; `true` when it ended in a terminator.
@@ -321,6 +337,12 @@ impl W<'_> {
             }
             Stmt::Load { local, place } => {
                 let mut at = Places { w: self };
+                if let Some((name, index, elem, writable)) = at.packed(place)? {
+                    let Some(e) = self.d.packed_load(&name, &index, elem, writable) else {
+                        return Err(self.no(format!("a packed {elem:?} load has no spelling here")));
+                    };
+                    return self.emit(&format!("l{local} = {e};"));
+                }
                 let (e, pun) = at.accessed(place)?;
                 let mut e = at.read_of(place, e)?;
                 if let Some((stored, value)) = pun {
@@ -332,6 +354,15 @@ impl W<'_> {
                 self.emit(&format!("l{local} = {e};"))
             }
             Stmt::Store { place, value } => {
+                if let Some((name, index, elem, _)) = (Places { w: self }).packed(place)? {
+                    let v = self.expr(value)?;
+                    let Some(lines) = self.d.packed_store(&name, &index, elem, &v) else {
+                        return Err(
+                            self.no(format!("a packed {elem:?} store has no spelling here"))
+                        );
+                    };
+                    return lines.iter().try_for_each(|l| self.emit(l));
+                }
                 let (e, pun) = Places { w: self }.accessed(place)?;
                 let v = self.expr(value)?;
                 let mut v = match pun {
@@ -436,6 +467,7 @@ impl W<'_> {
                 "`Stmt::Collective` ({kind:?} at {scope:?}) is not lowered by this dialect"
             )));
         }
+        self.no_packed(value, "collective value")?;
         let value_elem = self.elem_of(value)?;
         let value = self.expr(value)?;
         let operand_expr = match kind {
@@ -482,6 +514,53 @@ struct Places<'w, 'a> {
 }
 
 impl Places<'_, '_> {
+    /// `(buffer, element index, type, writable)` when `place` is an element of a buffer the dialect keeps packed in
+    /// 32-bit words; `None` for any other place.
+    fn packed(
+        &mut self,
+        place: &Place,
+    ) -> Result<Option<(String, String, ElementKind, bool)>, LowerError> {
+        let Place::Logical { coords, .. } = place else {
+            return Ok(None);
+        };
+        let Some(elem) = self.buffer_elem(place).filter(|e| is_narrow_int(*e)) else {
+            return Ok(None);
+        };
+        if !self.w.d.packed_narrow() {
+            return Ok(None);
+        }
+        let Some(name) = place_name(place) else {
+            return Ok(None);
+        };
+        let writable = self
+            .w
+            .sc
+            .buffers
+            .iter()
+            .any(|b| b.name == name && b.role != BufferRole::Read);
+        let index = if self.w.sc.viewed {
+            let coords = coords
+                .iter()
+                .map(|c| self.w.expr(c))
+                .collect::<Result<Vec<_>, _>>()?;
+            let Place::Logical { buffer, .. } = place else {
+                unreachable!("matched above");
+            };
+            let Some(at) = self.w.d.view_offset(*buffer, &coords) else {
+                return Err(self.w.no("a strided view has no spelling here"));
+            };
+            at
+        } else {
+            let [coord] = coords.as_slice() else {
+                return Err(self.w.no(format!(
+                    "place {place:?} is not lowered (v1: one-coordinate buffer or shared element)"
+                )));
+            };
+            self.w.expr(coord)?
+        };
+        Ok(Some((name, index, elem, writable)))
+    }
+
     /// A viewed buffer element: every coordinate through the view.
     fn viewed_element(&mut self, buffer: u32, coords: &[ScalarExpr]) -> Result<String, LowerError> {
         let coords = coords

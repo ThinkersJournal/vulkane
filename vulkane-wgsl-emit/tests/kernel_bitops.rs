@@ -59,9 +59,12 @@ fn popc_clz_and_brev_give_the_right_words_on_a_device_through_wgsl() {
 #[test]
 fn a_16_bit_operand_is_declined() {
     for (name, op) in bitop_kernel::OPS {
-        // WGSL has no 16-bit integer type, so the refusal names the type before it reaches the op.
+        // A 16-bit value is held in a 32-bit word here, and the bit operations take a 32-bit one only.
         let got = Wgsl.lower_kernel(&bitop_kernel::narrow(op));
         let text = format!("{got:?}");
-        assert!(got.is_err() && text.contains("I16"), "{name}: {text}");
+        assert!(
+            got.is_err() && text.contains("every value is a 32-bit scalar"),
+            "{name}: {text}"
+        );
     }
 }
