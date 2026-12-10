@@ -167,7 +167,6 @@ mod patent_decline;
 mod skeleton;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use rspirv::binary::{Assemble, Disassemble};
 use rspirv::dr::Builder;
@@ -183,9 +182,11 @@ use unpopped::plan::{KernelPlan, Schedule};
 use unpopped::types::Ty;
 use unpopped_vocab::{ElementKind, TargetId};
 
+use cast::{Converter, Rte};
 use family::Family;
 pub use features::{RequiredFeatures, required_features};
-use ops::{Em, lo};
+use operands::Operands;
+use ops::{Em, FloatOps, PlanIo, Temps, lo};
 use skeleton::declare;
 
 /// The SPIR-V compute-shader backend. Lowers a [`KernelPlan`] to a SPIR-V module.
@@ -351,43 +352,54 @@ pub(crate) fn lower_body(
     body: &ScalarExpr,
     kernel: Option<&KernelSeams<'_>>,
 ) -> Result<Word, LowerError> {
-    let acc = |k: u8| em.borrow_mut().load_input(k);
+    let acc = |k: u8| {
+        let e = &mut *em.borrow_mut();
+        e.io.load_input(&mut e.b, e.t, k)
+    };
     let unary = |op, x: String| {
         let mut e = em.borrow_mut();
-        let x = e.resolve(&x);
-        if let Some(no) = e.refuse_operands(&[x]) {
+        let x = e.temps.resolve(&x);
+        if let Some(no) = (Operands { em: &e }).refuse_operands(&[x]) {
             return Ok(no);
         }
-        e.unary(op, x)
+        FloatOps { em: &mut e }.unary(op, x)
     };
     let binary = |op, a: String, b: String| {
         let mut e = em.borrow_mut();
-        let (a, b) = (e.resolve(&a), e.resolve(&b));
-        if let Some(no) = e.refuse_binary_operands(op, a, b) {
+        let (a, b) = (e.temps.resolve(&a), e.temps.resolve(&b));
+        if let Some(no) = (Operands { em: &e }).refuse_binary_operands(op, a, b) {
             return Ok(no);
         }
         e.binary(op, a, b)
     };
     let arith = |op, a: String, b: String| {
         let mut e = em.borrow_mut();
-        let (a, b) = (e.resolve(&a), e.resolve(&b));
-        if let Some(no) = e.refuse_operands(&[a, b]) {
+        let (a, b) = (e.temps.resolve(&a), e.temps.resolve(&b));
+        if let Some(no) = (Operands { em: &e }).refuse_operands(&[a, b]) {
             return Ok(no);
         }
         e.arith(op, a, b)
     };
     let select = |c: String, a: String, b: String| {
         let mut e = em.borrow_mut();
-        let (c, a, b) = (e.resolve(&c), e.resolve(&a), e.resolve(&b));
-        if let Some(no) = e.refuse_operands(&[c, a, b]) {
+        let (c, a, b) = (
+            e.temps.resolve(&c),
+            e.temps.resolve(&a),
+            e.temps.resolve(&b),
+        );
+        if let Some(no) = (Operands { em: &e }).refuse_operands(&[c, a, b]) {
             return Ok(no);
         }
         e.select(c, a, b)
     };
     let fma = |a: String, b: String, c: String| {
         let mut e = em.borrow_mut();
-        let (a, b, c) = (e.resolve(&a), e.resolve(&b), e.resolve(&c));
-        if let Some(no) = e.refuse_operands(&[a, b, c]) {
+        let (a, b, c) = (
+            e.temps.resolve(&a),
+            e.temps.resolve(&b),
+            e.temps.resolve(&c),
+        );
+        if let Some(no) = (Operands { em: &e }).refuse_operands(&[a, b, c]) {
             return Ok(no);
         }
         let t = e.t;
@@ -407,13 +419,13 @@ pub(crate) fn lower_body(
     // The declaration half of hoisting: record the name, emit no text (the value is an SSA id).
     let temp = |_ctype: &str, name: &str, rhs: &str| {
         let mut e = em.borrow_mut();
-        let w = e.resolve(rhs);
-        e.temps.insert(name.to_string(), w);
+        let w = e.temps.resolve(rhs);
+        e.temps.insert(name, w);
         String::new()
     };
     let vector = |op, _: ElementKind, lanes: u8, args: Vec<String>| {
         let mut e = em.borrow_mut();
-        let args: Vec<Word> = args.iter().map(|a| e.resolve(a)).collect();
+        let args: Vec<Word> = args.iter().map(|a| e.temps.resolve(a)).collect();
         e.vector(op, lanes, &args)
     };
     let lowering = Lowering::builder(&acc, &unary, &binary)
@@ -425,13 +437,13 @@ pub(crate) fn lower_body(
         .temp(&temp);
     let cast = |x: String, from: ElementKind, spec: unpopped::ir::CastSpec| {
         let mut e = em.borrow_mut();
-        let x = e.resolve(&x);
-        e.cast(x, from, spec)
+        let x = e.temps.resolve(&x);
+        Converter { em: &mut e }.cast(x, from, spec)
     };
     // The index arithmetic of a viewed kernel: wrapping 32-bit add, subtract and multiply. Anything else declines.
     let int_op = |op, t: ElementKind, args: Vec<String>| {
         let mut e = em.borrow_mut();
-        let args: Vec<Word> = args.iter().map(|a| e.resolve(a)).collect();
+        let args: Vec<Word> = args.iter().map(|a| e.temps.resolve(a)).collect();
         e.index_arith(op, t, &args)
     };
     let lowering = if em.borrow().int_leaves {
@@ -448,7 +460,7 @@ pub(crate) fn lower_body(
     let (prelude, root) = lower_dag(&ExprDag::from_expr(body), "spirv", &lowering.build())?;
     // The `temp` seam returns no text, so a prelude of empty lines is expected.
     debug_assert!(prelude.iter().all(String::is_empty), "no prelude text");
-    Ok(em.borrow().resolve(&root))
+    Ok(em.borrow().temps.resolve(&root))
 }
 
 /// Emit the module for the scalar contiguous Elementwise path.
@@ -472,17 +484,19 @@ fn emit_scalar(plan: &KernelPlan<'_>) -> Result<GeneratedKernel, LowerError> {
         glsl: sk.glsl,
         t: sk.t,
         boolean: sk.boolean,
-        zero_u32: sk.zero_u32,
-        inputs: sk.inputs,
-        index,
-        temps: HashMap::new(),
+        io: PlanIo {
+            zero_u32: sk.zero_u32,
+            inputs: sk.inputs,
+            index,
+        },
+        temps: Temps::default(),
         strict: false,
         int_leaves: false,
-        rte: [false; 3],
+        rte: Rte::default(),
     });
     let root = lower_body(&em, plan.body, None)?;
     let mut e = em.into_inner();
-    e.store_and_return(output, root)?;
+    e.io.store_and_return(&mut e.b, e.t, output, root)?;
 
     declare_entry(&mut e.b, fam, main, gid, &name);
     let module = e.b.module();

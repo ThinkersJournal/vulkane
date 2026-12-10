@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.44.1] — ADDED: MSL lowers Fma in F32 and F16 kernels
+
+ROADMAP 8e. `vulkane-msl-emit` lowers a kernel's `Fma`, scalar and vector, in `F32` and `F16` kernels as Metal `fma`,
+which the Metal Shading Language Specification 4.1 states is correctly rounded. A `Bf16` `Fma` stays declined by name.
+Also, with no change in output or public API: an internal type of `vulkane-spirv-emit` is split by concern (ROADMAP 9b).
+
 ## [0.44.0] — BREAKING: SPIR-V and GLSL kernels lower Fma as OpFmaKHR; RequiredFeatures gains shader_fma_f16/f32/f64
 
 ROADMAP 8e. `vulkane-spirv-emit` lowers a kernel's `Fma`, scalar and vector, in `F16`, `F32` and `F64` kernels as

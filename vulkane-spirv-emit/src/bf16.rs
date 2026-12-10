@@ -22,7 +22,7 @@ impl Em {
         if self.fam != Family::Bf16 {
             return Ok(x);
         }
-        self.rte[1] = true;
+        self.rte.need(Family::F32);
         let (u, bl) = (self.b.type_int(32, 0), self.boolean);
         let one = self.b.constant_bit32(u, 1);
         let sixteen = self.b.constant_bit32(u, 16);
