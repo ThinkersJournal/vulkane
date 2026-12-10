@@ -24,11 +24,15 @@ A typed wrapper takes the raw `Vk*Info` structure by reference, and panics if th
 
 ## Feature bits (21)
 
-All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Seven are named in a
-test: `with_maintenance5`, `with_maintenance6`, `with_push_descriptor`, `with_host_image_copy`
-(`vulkan14_compute_live.rs`), and `with_dynamic_rendering_local_read`, `with_bresenham_lines`,
-`with_stippled_bresenham_lines` (`vulkan14_graphics_live.rs`). The other 14 are not named in `vulkane/src`,
-`vulkane/tests` or `vulkane/examples`.
+All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method, and each is named in
+two tests. A unit test in `safe/features.rs` checks that each method sets its own field and no other.
+`every_reported_vulkan14_feature_bit_can_be_enabled` (`vulkan14_compute_live.rs`) creates a device with each bit the
+driver reports, checks that each bit it does not report is refused with `VK_ERROR_FEATURE_NOT_PRESENT`, then creates one
+device with every reported bit. On 2026-12-09 the NVIDIA GPU reported all 21; the AMD 610M did not report
+`rectangularLines`, `smoothLines`, `stippledRectangularLines`, `stippledSmoothLines`, `pipelineProtectedAccess` or
+`hostImageCopy`.
+
+Enabling a bit shows that the device accepts it, not that the feature behaves as specified.
 
 ## Not measured
 
@@ -44,5 +48,4 @@ accepted, not that a shader reads a different attachment.
 
 ## What is left
 
-1. The 14 feature bits no test names.
-2. `vkCmdSetRenderingInputAttachmentIndices` with a mapping that a shader can observe.
+1. `vkCmdSetRenderingInputAttachmentIndices` with a mapping that a shader can observe.
