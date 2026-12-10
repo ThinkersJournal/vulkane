@@ -1115,6 +1115,29 @@ impl PhysicalDeviceProperties {
         self.raw.limits.maxStorageBufferRange
     }
 
+    /// The largest local workgroup size a compute shader may declare, per
+    /// dimension, as `[x, y, z]`
+    /// (`VkPhysicalDeviceLimits::maxComputeWorkGroupSize`). Vulkan guarantees
+    /// at least `[128, 128, 64]`.
+    pub fn max_compute_work_group_size(&self) -> [u32; 3] {
+        self.raw.limits.maxComputeWorkGroupSize
+    }
+
+    /// The largest number of invocations in one local workgroup, the product of
+    /// its three sizes
+    /// (`VkPhysicalDeviceLimits::maxComputeWorkGroupInvocations`). Vulkan
+    /// guarantees at least 128.
+    pub fn max_compute_work_group_invocations(&self) -> u32 {
+        self.raw.limits.maxComputeWorkGroupInvocations
+    }
+
+    /// The shared (`groupshared`, `shared`) memory a compute pipeline may use,
+    /// in bytes (`VkPhysicalDeviceLimits::maxComputeSharedMemorySize`). Vulkan
+    /// guarantees at least 16384.
+    pub fn max_compute_shared_memory_size(&self) -> u32 {
+        self.raw.limits.maxComputeSharedMemorySize
+    }
+
     /// Human-readable device name.
     pub fn device_name(&self) -> String {
         // Safety: deviceName is a null-terminated array of c_char per spec.
