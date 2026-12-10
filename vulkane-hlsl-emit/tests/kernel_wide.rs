@@ -260,3 +260,17 @@ fn shared_64_bit_atomics_are_exact_on_a_device_through_hlsl() {
         .collect();
     assert_eq!(got, atomic_shared_wide_kernel::expected());
 }
+
+/// A constant outside the `i64` range is refused, never written as a truncated literal; the same
+/// kernel with a constant that fits lowers, so the constant is what is refused. The refusal's text is
+/// Slang's (it declines `U64` first, and the fallback to this crate's dialect keeps that error).
+#[test]
+fn a_constant_outside_the_i64_range_is_refused_not_truncated() {
+    use vulkane_test_support::wide_const_kernel::kernel;
+    let too_big = i128::from(i64::MAX) + 1;
+    if let Ok(g) = Hlsl.lower_kernel(&kernel(U64, too_big)) {
+        panic!("{too_big} was lowered, so it was truncated:\n{}", g.source);
+    }
+    Hlsl.lower_kernel(&kernel(U64, i128::from(i64::MAX)))
+        .expect("the control: a constant that fits lowers");
+}
