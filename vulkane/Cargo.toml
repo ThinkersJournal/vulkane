@@ -56,7 +56,7 @@ libloading = { workspace = true }
 kiss-vulkan-vocab = { version = "0.44", path = "../kiss-vulkan-vocab", optional = true }
 # Optional: GLSL/WGSL -> SPIR-V compilation via Naga (the wgpu shader translator).
 # Pulls in glsl-in, wgsl-in and spv-out features only — no other backends.
-naga = { version = "30", optional = true, default-features = false, features = ["glsl-in", "wgsl-in", "spv-out"] }
+naga = { version = "31", optional = true, default-features = false, features = ["glsl-in", "wgsl-in", "spv-out"] }
 # Optional: GLSL/HLSL -> SPIR-V compilation via shaderc (glslang).
 # Prefers a system libshaderc (Vulkan SDK) and falls back to building
 # glslang from source — see the `shaderc` feature documentation above.
