@@ -21,7 +21,8 @@ use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
     atomic_kernel, bf16_kernel, bitop_kernel, call_kernel, collective_kernel, div_kernel,
     float_collective_kernel, float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel,
-    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel, wide_kernel,
+    narrow_kernel, paged_kernel, private_kernel, raw_kernel, reverse_kernel, subgroup_kernel,
+    vector_kernel, wide_kernel,
 };
 
 const SENTINEL: u32 = 0xAAAA_AAAA;
@@ -533,8 +534,50 @@ fn bit_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// Row 8h: the paged gather (a `U64` element index through a page table) and the byte-addressed places. Each mutant
+/// is the near miss: a gather that skips the table, and a kernel that never reads its mirror thread's cell.
+fn indirection_cases(v: &mut Vec<Case>) {
+    let paged: Vec<u32> = (0..paged_kernel::THREADS)
+        .map(paged_kernel::expected)
+        .collect();
+    let mirrored: Vec<u32> = (0..raw_kernel::THREADS).map(raw_kernel::expected).collect();
+    let unmirrored: Vec<u32> = mirrored.iter().rev().copied().collect();
+    for (name, kernel, inputs, want, mutant) in [
+        (
+            "paged_gather",
+            paged_kernel::paged_kernel(),
+            vec![paged_kernel::table(), paged_kernel::data()],
+            paged,
+            paged_kernel::data(),
+        ),
+        (
+            "raw_places",
+            raw_kernel::raw_kernel(),
+            vec![raw_kernel::data()],
+            mirrored,
+            unmirrored,
+        ),
+    ] {
+        let out_cells = want.len();
+        for (name, check) in [
+            (name.to_string(), eq_words(want)),
+            (format!("{name}_vs_mutant"), differs_from(eq_words(mutant))),
+        ] {
+            v.push(Case {
+                name,
+                kernel: kernel.clone(),
+                grid: Some([1, 1, 1]),
+                inputs: inputs.clone(),
+                out_cells,
+                check,
+            });
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
+    indirection_cases(&mut v);
     bit_cases(&mut v);
     fma_cases(&mut v);
     call_cases(&mut v);
