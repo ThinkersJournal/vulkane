@@ -9,10 +9,11 @@ use vulkane::raw::bindings::*;
 use vulkane::safe::{
     AccessFlags, ApiVersion, AttachmentLoadOp, AttachmentStoreOp, Buffer, BufferCreateInfo,
     BufferImageCopy, BufferUsage, ClearValue, CommandBufferRecording,
-    CommandBufferRecordingSafeExt, Device, DeviceFeatures, DeviceMemory, Format, Image,
-    Image2dCreateInfo, ImageBarrier, ImageLayout, ImageUsage, ImageView, MemoryPropertyFlags,
-    PhysicalDevice, PipelineLayout, PipelineStage, QueueFlags, RenderingAttachment, RenderingInfo,
-    ShaderModule,
+    CommandBufferRecordingSafeExt, DescriptorPool, DescriptorPoolSize, DescriptorSet,
+    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, Device, DeviceFeatures,
+    DeviceMemory, Format, Image, Image2dCreateInfo, ImageBarrier, ImageLayout, ImageUsage,
+    ImageView, MemoryPropertyFlags, PhysicalDevice, PipelineLayout, PipelineStage, QueueFlags,
+    RenderingAttachment, RenderingInfo, ShaderModule, ShaderStageFlags,
 };
 use vulkane_test_support::common;
 
@@ -49,6 +50,12 @@ const RED_AT_0_GREEN_AT_1: &str = "#version 450
 layout(location = 0) out vec4 first;
 layout(location = 1) out vec4 second;
 void main() { first = vec4(1, 0, 0, 1); second = vec4(0, 1, 0, 1); }
+";
+
+const COPY_INPUT_0: &str = "#version 450
+layout(input_attachment_index = 0, set = 0, binding = 0) uniform subpassInput source;
+layout(location = 0) out vec4 first;
+void main() { first = subpassLoad(source); }
 ";
 
 /// `None` when `glslangValidator` is absent (a failure under `VULKANE_REQUIRE_GLSLANG`).
@@ -149,6 +156,8 @@ struct PipelineSpec<'a> {
     attachments: u32,
     /// `pColorAttachmentLocations`, one per attachment.
     locations: Option<&'a [u32]>,
+    /// `pColorAttachmentInputIndices`, one per attachment.
+    input_indices: Option<&'a [u32]>,
 }
 
 fn pipeline<'a>(device: &'a Device, layout: &PipelineLayout, spec: &PipelineSpec) -> Pipeline<'a> {
@@ -237,7 +246,11 @@ fn pipeline<'a>(device: &'a Device, layout: &PipelineLayout, spec: &PipelineSpec
         pDynamicStates: dynamic.as_ptr(),
         ..Default::default()
     };
-    let location_info = spec.locations.map(location_info);
+    let input_info = spec.input_indices.map(input_index_info);
+    let mut location_info = spec.locations.map(location_info);
+    if let (Some(l), Some(i)) = (location_info.as_mut(), input_info.as_ref()) {
+        l.pNext = std::ptr::from_ref(i).cast();
+    }
     let formats = vec![FORMAT; spec.attachments as usize];
     let rendering = VkPipelineRenderingCreateInfo {
         sType: VkStructureType::STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
@@ -293,6 +306,15 @@ fn location_info(locations: &[u32]) -> VkRenderingAttachmentLocationInfo {
     }
 }
 
+fn input_index_info(indices: &[u32]) -> VkRenderingInputAttachmentIndexInfo {
+    VkRenderingInputAttachmentIndexInfo {
+        sType: VkStructureType::STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
+        colorAttachmentCount: indices.len() as u32,
+        pColorAttachmentInputIndices: indices.as_ptr(),
+        ..Default::default()
+    }
+}
+
 fn bind(rec: &mut CommandBufferRecording<'_>, pipeline: &Pipeline) {
     rec.cmd_bind_pipeline(
         VkPipelineBindPoint::PIPELINE_BIND_POINT_GRAPHICS,
@@ -322,6 +344,16 @@ fn render(
     attachments: usize,
     draw: impl FnOnce(&mut CommandBufferRecording<'_>),
 ) -> Vec<Vec<[u8; 4]>> {
+    render_with(gpu, attachments, 0, |rec, _| draw(rec))
+}
+
+/// [`render`] with extra image usage, and the attachments' views handed to `draw`.
+fn render_with(
+    gpu: &Gpu,
+    attachments: usize,
+    extra_usage: u32,
+    draw: impl FnOnce(&mut CommandBufferRecording<'_>, &[&ImageView]),
+) -> Vec<Vec<[u8; 4]>> {
     const BYTES: u64 = (SIDE * SIDE * 4) as u64;
     let images: Vec<(Image, DeviceMemory, ImageView)> = (0..attachments)
         .map(|_| {
@@ -333,7 +365,9 @@ fn render(
                     width: SIDE,
                     height: SIDE,
                     usage: ImageUsage(
-                        IMAGE_USAGE_COLOR_ATTACHMENT_BIT | IMAGE_USAGE_TRANSFER_SRC_BIT,
+                        IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                            | IMAGE_USAGE_TRANSFER_SRC_BIT
+                            | extra_usage,
                     ),
                 },
                 MemoryPropertyFlags::DEVICE_LOCAL,
@@ -378,7 +412,8 @@ fn render(
                 depth_attachment: None,
                 stencil_attachment: None,
             })?;
-            draw(rec);
+            let views: Vec<&ImageView> = images.iter().map(|(_, _, view)| view).collect();
+            draw(rec, &views);
             rec.end_rendering()?;
             for ((image, _, _), (buffer, _)) in images.iter().zip(&buffers) {
                 rec.image_barrier(
@@ -447,6 +482,7 @@ fn bind_index_buffer2_draws_the_indices_at_its_offset() {
             stippled: false,
             attachments: 1,
             locations: None,
+            input_indices: None,
         },
     );
     let (indices, mut memory) = host_buffer(&gpu, 12, BufferUsage::INDEX_BUFFER);
@@ -502,6 +538,7 @@ fn set_line_stipple_leaves_gaps_in_a_line() {
             stippled: true,
             attachments: 1,
             locations: None,
+            input_indices: None,
         },
     );
     let row = |pattern: u16| {
@@ -556,19 +593,12 @@ fn rendering_attachment_locations_move_a_shader_output_to_another_attachment() {
                 stippled: false,
                 attachments: 2,
                 locations: Some(&locations),
+                input_indices: None,
             },
         );
         let images = render(&gpu, 2, |rec| {
             bind(rec, &pipeline);
             rec.cmd_set_rendering_attachment_locations(&location_info(&locations));
-            // The default mapping, so this run shows that the command records, not that it changes anything.
-            let identity = [0u32, 1];
-            rec.cmd_set_rendering_input_attachment_indices(&VkRenderingInputAttachmentIndexInfo {
-                sType: VkStructureType::STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
-                colorAttachmentCount: 2,
-                pColorAttachmentInputIndices: identity.as_ptr(),
-                ..Default::default()
-            });
             rec.draw(3, 1, 0, 0);
         });
         assert_eq!(texel(&images[0], 16, 32), first, "{locations:?}");
@@ -576,6 +606,129 @@ fn rendering_attachment_locations_move_a_shader_output_to_another_attachment() {
     }
     eprintln!(
         "RAN: rendering attachment locations on {}",
+        gpu.physical.properties().device_name()
+    );
+}
+
+/// `vkUpdateDescriptorSets` for an input attachment, which `DescriptorSet` has no method for.
+fn write_input_attachment(device: &Device, set: &DescriptorSet, view: &ImageView) {
+    let image = VkDescriptorImageInfo {
+        sampler: 0,
+        imageView: view.raw(),
+        imageLayout: ImageLayout::GENERAL.0,
+    };
+    let write = VkWriteDescriptorSet {
+        sType: VkStructureType::STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        dstSet: set.raw(),
+        dstBinding: 0,
+        descriptorCount: 1,
+        descriptorType: VkDescriptorType::DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+        pImageInfo: &image,
+        ..Default::default()
+    };
+    let update = device.dispatch().vkUpdateDescriptorSets.unwrap();
+    // SAFETY: the set and view are live, and no command buffer that binds the set has been submitted.
+    unsafe { update(device.raw(), 1, &write, 0, std::ptr::null()) };
+}
+
+/// Attachments 0 and 1 are drawn red and green, then a shader reads input attachment 0 into attachment 2, once under
+/// the identity mapping and once with the two swapped. The descriptor changes with the mapping, as Vulkan requires.
+///
+/// This does not show that the driver acts on the mapping: on an NVIDIA RTX 4070 Laptop GPU a descriptor left on the
+/// old image was still what the shader read, and the 1.4.350 validation layer did not report it (2026-12-09).
+#[test]
+fn a_shader_reads_an_input_attachment_under_identity_and_swapped_mappings() {
+    let features = DeviceFeatures::new()
+        .with_dynamic_rendering()
+        .with_dynamic_rendering_local_read()
+        .with_synchronization2();
+    let Some(gpu) = gpu(&features, "dynamicRenderingLocalRead") else {
+        return;
+    };
+    let (Some(vs), Some(write_fs), Some(read_fs)) = (
+        spirv("vert", TRIANGLES),
+        spirv("frag", RED_AT_0_GREEN_AT_1),
+        spirv("frag", COPY_INPUT_0),
+    ) else {
+        return common::skipped_unsupported("glslangValidator on PATH");
+    };
+    let vs = ShaderModule::from_spirv_bytes(&gpu.device, &vs).unwrap();
+    let write_fs = ShaderModule::from_spirv_bytes(&gpu.device, &write_fs).unwrap();
+    let read_fs = ShaderModule::from_spirv_bytes(&gpu.device, &read_fs).unwrap();
+    let kind = DescriptorType(VkDescriptorType::DESCRIPTOR_TYPE_INPUT_ATTACHMENT);
+    let set_layout = DescriptorSetLayout::new(
+        &gpu.device,
+        &[DescriptorSetLayoutBinding {
+            binding: 0,
+            descriptor_type: kind,
+            descriptor_count: 1,
+            stage_flags: ShaderStageFlags::FRAGMENT,
+        }],
+    )
+    .unwrap();
+    let layout = PipelineLayout::new(&gpu.device, &[&set_layout]).unwrap();
+    const UNUSED: u32 = u32::MAX;
+    for (indices, read, expected) in [([0, 1, UNUSED], 0, RED), ([1, 0, UNUSED], 1, GREEN)] {
+        let (write_locations, read_locations) = ([0, 1, UNUSED], [UNUSED, UNUSED, 0]);
+        let make = |fragment, locations| {
+            pipeline(
+                &gpu.device,
+                &layout,
+                &PipelineSpec {
+                    vertex: &vs,
+                    fragment,
+                    lines: false,
+                    stippled: false,
+                    attachments: 3,
+                    locations: Some(locations),
+                    input_indices: Some(&indices),
+                },
+            )
+        };
+        let writer = make(&write_fs, &write_locations);
+        let reader = make(&read_fs, &read_locations);
+        let pool = DescriptorPool::new(
+            &gpu.device,
+            1,
+            &[DescriptorPoolSize {
+                descriptor_type: kind,
+                descriptor_count: 1,
+            }],
+        )
+        .unwrap();
+        let set = pool.allocate(&set_layout).unwrap();
+        let images = render_with(&gpu, 3, IMAGE_USAGE_INPUT_ATTACHMENT_BIT, |rec, views| {
+            write_input_attachment(&gpu.device, &set, views[read]);
+            rec.cmd_set_rendering_input_attachment_indices(&input_index_info(&indices));
+            bind(rec, &writer);
+            rec.cmd_set_rendering_attachment_locations(&location_info(&write_locations));
+            rec.draw(3, 1, 0, 0);
+            let barrier = VkMemoryBarrier2 {
+                sType: VkStructureType::STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                srcStageMask: PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                srcAccessMask: ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                dstStageMask: PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                dstAccessMask: ACCESS_2_INPUT_ATTACHMENT_READ_BIT,
+                ..Default::default()
+            };
+            rec.cmd_pipeline_barrier2(&VkDependencyInfo {
+                sType: VkStructureType::STRUCTURE_TYPE_DEPENDENCY_INFO,
+                dependencyFlags: DEPENDENCY_BY_REGION_BIT,
+                memoryBarrierCount: 1,
+                pMemoryBarriers: &barrier,
+                ..Default::default()
+            });
+            bind(rec, &reader);
+            rec.cmd_set_rendering_attachment_locations(&location_info(&read_locations));
+            rec.bind_graphics_descriptor_sets(&layout, 0, &[&set]);
+            rec.draw(3, 1, 0, 0);
+        });
+        assert_eq!(texel(&images[0], 16, 32), RED, "{indices:?}");
+        assert_eq!(texel(&images[1], 16, 32), GREEN, "{indices:?}");
+        assert_eq!(texel(&images[2], 16, 32), expected, "{indices:?}");
+    }
+    eprintln!(
+        "RAN: vkCmdSetRenderingInputAttachmentIndices on {}",
         gpu.physical.properties().device_name()
     );
 }

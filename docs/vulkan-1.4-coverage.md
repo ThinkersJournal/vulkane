@@ -41,11 +41,16 @@ Whether a typed wrapper's signature is the best one: the tables say what exists 
 The compute tests passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU on 2026-12-07
 (`vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout`,
 `vkMapMemory2`). The rest were run on 2026-12-09 on the NVIDIA GPU only, with `VK_LAYER_KHRONOS_validation` reporting
-nothing for the template, unmap, layout, granularity and graphics tests.
+nothing for the template, unmap, layout, granularity and graphics tests. The graphics tests
+also passed on the AMD GPU that day, with nothing reported.
 
-`vkCmdSetRenderingInputAttachmentIndices` is recorded with the default mapping, so its test shows that the command is
-accepted, not that a shader reads a different attachment.
+`vkCmdSetRenderingInputAttachmentIndices` is run with the identity mapping and a swapped one, and a shader reads the
+expected attachment each time (NVIDIA RTX 4070 Laptop GPU and AMD Radeon 610M, 2026-12-09). The descriptor changes with
+the mapping, as Vulkan requires, so the test does not show that the driver acts on the mapping. With the descriptor
+deliberately left on the old image, the NVIDIA GPU read that image and `VK_LAYER_KHRONOS_validation` 1.4.350 reported
+nothing, although it did report a barrier flag removed from the same test.
 
 ## What is left
 
-1. `vkCmdSetRenderingInputAttachmentIndices` with a mapping that a shader can observe.
+1. An observation that depends on the `vkCmdSetRenderingInputAttachmentIndices` mapping alone. A valid program's
+   descriptor names the same image as the mapping, so a test of this kind cannot separate the two.
