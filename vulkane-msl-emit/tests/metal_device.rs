@@ -533,6 +533,46 @@ fn bit_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// Row 8h: type puns. `U32` storage read and written as `I32`, `F32` storage as `U32` and the reverse: the bits must
+/// arrive unchanged. Each mutant is the same words in the wrong order.
+fn pun_cases(v: &mut Vec<Case>) {
+    use unpopped_vocab::ElementKind::{F32, U32};
+    let high: Vec<u32> = (0..raw_kernel::THREADS)
+        .map(|t| raw_kernel::expected(t) | 0x8000_0000)
+        .collect();
+    let mut all = vec![(
+        "punned_places".to_string(),
+        raw_kernel::punned(),
+        raw_kernel::punned_data(),
+        high,
+    )];
+    for (name, storage, access) in [("float_as_uint", F32, U32), ("uint_as_float", U32, F32)] {
+        all.push((
+            name.to_string(),
+            raw_kernel::float_copy(storage, access),
+            raw_kernel::float_data(),
+            raw_kernel::float_data(),
+        ));
+    }
+    for (name, kernel, input, want) in all {
+        let mutant: Vec<u32> = want.iter().rev().copied().collect();
+        let out_cells = want.len();
+        for (name, check) in [
+            (name.clone(), eq_words(want)),
+            (format!("{name}_vs_mutant"), differs_from(eq_words(mutant))),
+        ] {
+            v.push(Case {
+                name,
+                kernel: kernel.clone(),
+                grid: Some([1, 1, 1]),
+                inputs: vec![input.clone()],
+                out_cells,
+                check,
+            });
+        }
+    }
+}
+
 /// Row 8h: the paged gather (a `U64` element index through a page table) and the byte-addressed places. Each mutant
 /// is the near miss: a gather that skips the table, and a kernel that never reads its mirror thread's cell.
 fn indirection_cases(v: &mut Vec<Case>) {
@@ -577,6 +617,7 @@ fn indirection_cases(v: &mut Vec<Case>) {
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
     indirection_cases(&mut v);
+    pun_cases(&mut v);
     bit_cases(&mut v);
     fma_cases(&mut v);
     call_cases(&mut v);

@@ -44,6 +44,21 @@ fn kernels() -> Vec<(String, KernelFn)> {
         ("masked".into(), masked_kernel::masked_kernel()),
         ("paged".into(), paged_kernel::paged_kernel()),
         ("raw_places".into(), raw_kernel::raw_kernel()),
+        ("punned_places".into(), raw_kernel::punned()),
+        (
+            "float_as_uint".into(),
+            raw_kernel::float_copy(
+                unpopped_vocab::ElementKind::F32,
+                unpopped_vocab::ElementKind::U32,
+            ),
+        ),
+        (
+            "uint_as_float".into(),
+            raw_kernel::float_copy(
+                unpopped_vocab::ElementKind::U32,
+                unpopped_vocab::ElementKind::F32,
+            ),
+        ),
         (
             "wide_conditions".into(),
             paged_kernel::wide_conditions_kernel(),

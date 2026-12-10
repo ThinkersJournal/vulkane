@@ -152,6 +152,22 @@ impl Dialect for WgslKernel {
         Some(at)
     }
 
+    fn raw_index(&self, byte_offset: &str) -> Option<String> {
+        // The shift count is `u32` whatever the offset's signedness.
+        Some(format!("(({byte_offset}) >> 2u)"))
+    }
+
+    fn bitcast(&self, x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
+        use ElementKind::{I32, U32};
+        // Float kernels are declined here, so only the two integers pun.
+        let t = match (from, to) {
+            (I32, U32) => "u32",
+            (U32, I32) => "i32",
+            _ => return None,
+        };
+        Some(format!("bitcast<{t}>({x})"))
+    }
+
     fn int_bits(&self, op: UnaryOp, x: &str, _signed: bool) -> Option<String> {
         // Each takes `i32` or `u32` and returns the type it was given.
         let f = match op {
@@ -291,11 +307,15 @@ impl Dialect for WgslKernel {
             let init = layout
                 .spec_init(i)
                 .map_or_else(|| self.lit(0, layout.signed), str::to_string);
-            // A viewed kernel's counters and extents keep their own signedness, as does an 8- or 16-bit local.
+            // A viewed kernel's counters and extents keep their own signedness, as does an 8- or 16-bit local and a
+            // type pun's value of the other signedness.
+            let other_sign = |e: ElementKind| {
+                matches!(e, ElementKind::I32 | ElementKind::U32) && is_signed(e) != layout.signed
+            };
             let own = layout
                 .local_elems
                 .get(i)
-                .filter(|e| self.params.is_some() || width(**e).is_some())
+                .filter(|e| self.params.is_some() || width(**e).is_some() || other_sign(**e))
                 .map(|e| is_signed(*e));
             let (t, init) = match own {
                 Some(signed) => (ty(signed), self.lit(0, signed)),

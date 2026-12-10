@@ -24,7 +24,7 @@ use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
 use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, SubgroupCollective, operator};
 
-use crate::dialect::{Ids, barrier, fence, params_struct, view_offset};
+use crate::dialect::{Ids, barrier, bitcast, fence, params_struct, raw_index, view_offset};
 
 /// The MSL dialect of an `F32`, `F16` or `Bf16` kernel; the integer one is [`crate::Msl`].
 #[derive(Debug, Default)]
@@ -135,6 +135,14 @@ impl Dialect for MslFloat {
 
     fn subgroup_collective(&self, c: &SubgroupCollective<'_>) -> Result<String, String> {
         spell_float_collective(c)
+    }
+
+    fn raw_index(&self, byte_offset: &str) -> Option<String> {
+        Some(raw_index(byte_offset))
+    }
+
+    fn bitcast(&self, x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
+        bitcast(x, from, to)
     }
 
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {

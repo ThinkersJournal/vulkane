@@ -311,8 +311,9 @@ pub(crate) fn place_ok(place: &Place) -> bool {
 /// The name the walker gives the buffer or array `place` addresses (`b0`, `a1`).
 pub(crate) fn place_name(place: &Place) -> Option<String> {
     match place {
-        Place::Logical { buffer, .. } => Some(format!("b{buffer}")),
-        Place::Alloc { alloc, .. } => Some(format!("a{alloc}")),
+        // A byte-addressed place reaches the same storage, so it is typed as that storage is (atomically, say).
+        Place::Logical { buffer, .. } | Place::Raw { buffer, .. } => Some(format!("b{buffer}")),
+        Place::Alloc { alloc, .. } | Place::AllocRaw { alloc, .. } => Some(format!("a{alloc}")),
         _ => None,
     }
 }
@@ -387,6 +388,8 @@ fn other_sign_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bo
     use ElementKind::{I32, U32};
     matches!((kernel.compute, elem), (I32, U32) | (U32, I32))
         && d.bitcast("", kernel.compute, elem).is_some()
+        // A dialect spells a collective at the kernel's signedness, so a kernel with one holds no other.
+        && !crate::stmt::uses_collective(&kernel.body)
 }
 
 /// Every local must be a scalar of the compute dtype.
@@ -398,7 +401,7 @@ fn locals(d: &dyn Dialect, kernel: &KernelFn, viewed: bool) -> Result<(), LowerE
         let ok = buffer_elem_ok(d, kernel, l.elem)
             || index(l.elem)
             || index64_local(d, kernel, l.elem)
-            || other_sign_local(d, kernel, l.elem);
+            || (l.lanes == 1 && other_sign_local(d, kernel, l.elem));
         (l.lanes != 1 && !vectors) || !ok
     }) {
         Some(i) => Err(refuse(
