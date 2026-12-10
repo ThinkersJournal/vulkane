@@ -755,8 +755,9 @@ fn unmap_memory2_ends_a_mapping_made_by_map_memory2() {
     };
     let mut data = std::ptr::null_mut();
     device.vk_map_memory2(&info, &mut data).unwrap();
+    let data = std::ptr::NonNull::new(data.cast::<u8>()).expect("vkMapMemory2 returned null");
     // SAFETY: the mapping is `BYTES` long and nothing else refers to it.
-    unsafe { std::ptr::write_bytes(data.cast::<u8>(), 0x5A, BYTES as usize) };
+    unsafe { data.write_bytes(0x5A, BYTES as usize) };
     device
         .unmap_memory2(&VkMemoryUnmapInfo {
             sType: VkStructureType::STRUCTURE_TYPE_MEMORY_UNMAP_INFO,
