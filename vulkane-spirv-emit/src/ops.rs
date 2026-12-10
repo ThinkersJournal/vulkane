@@ -948,7 +948,7 @@ impl IntOps<'_> {
         }
     }
 
-    /// Integer division is total (rules 1 and 2, see [`Em::int_div`]); the plan gate admits it
+    /// Integer division is total (rules 1 and 2, see [`Self::int_div`]); the plan gate admits it
     /// only for a backend that declares `total_integer_ops`, and this one does. The
     /// other arithmetic wraps.
     pub(crate) fn arith_int(
