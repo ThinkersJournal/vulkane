@@ -10,7 +10,8 @@ use unpopped::exec::{AllocDecl, ExecId, Extent, LaunchShape, MemorySpace, Scope}
 use unpopped::ir::BinaryOp::BitAnd;
 use unpopped::ir::ScalarExpr as E;
 use unpopped::kernel::{BarrierKind, Block, BufferRole, KernelFn, LocalDecl, Param, Place, Stmt};
-use unpopped_vocab::ElementKind::U32;
+use unpopped_vocab::ElementKind;
+use unpopped_vocab::ElementKind::{F32, I32, U32};
 
 /// Threads launched (one block) and the cells of each buffer.
 pub const THREADS: u32 = 64;
@@ -94,4 +95,72 @@ pub fn data() -> Vec<u32> {
 #[must_use]
 pub fn expected(t: u32) -> u32 {
     data()[(5 * (THREADS - 1 - t) % THREADS) as usize]
+}
+
+/// [`raw_kernel`] with every access and both locals at `I32`, over the same `U32` storage: a type pun.
+#[must_use]
+pub fn punned() -> KernelFn {
+    let mut k = raw_kernel();
+    k.locals = vec![LocalDecl::scalar(I32); 2];
+    for s in &mut k.body.0 {
+        let (Stmt::Load { place, .. } | Stmt::Store { place, .. }) = s else {
+            continue;
+        };
+        match place {
+            Place::Raw { elem, .. } | Place::AllocRaw { elem, .. } => *elem = I32,
+            other => panic!("not a raw place: {other:?}"),
+        }
+    }
+    k
+}
+
+/// The input of [`punned`]: [`data`] with the top bit set, so a conversion in place of a bitcast would show.
+#[must_use]
+pub fn punned_data() -> Vec<u32> {
+    data().iter().map(|w| w | 0x8000_0000).collect()
+}
+
+/// An `F32` kernel that copies `storage` buffers through `access` places (one of the two is `F32`, the other `U32`):
+/// the bits must arrive unchanged. One thread and constant byte offsets: a float kernel lowers no index multiply.
+#[must_use]
+pub fn float_copy(storage: ElementKind, access: ElementKind) -> KernelFn {
+    let at = |buffer, i: u32| Place::Raw {
+        buffer,
+        byte_offset: c(4 * i),
+        elem: access,
+    };
+    let body = (0..THREADS)
+        .flat_map(|i| {
+            [
+                Stmt::Load {
+                    local: i,
+                    place: at(0, i),
+                },
+                Stmt::Store {
+                    place: at(1, i),
+                    value: E::Local(i),
+                },
+            ]
+        })
+        .collect();
+    let mut k = KernelFn::new(
+        "float_pun",
+        F32,
+        vec![
+            Param::buffer("data", storage, BufferRole::Read, Some(1)),
+            Param::buffer("out", storage, BufferRole::Write, Some(1)),
+        ],
+        vec![LocalDecl::scalar(access); THREADS as usize],
+        Block(body),
+    );
+    k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+    k
+}
+
+/// The input of [`float_copy`]: normal floats of both signs, so no NaN payload or denormal is at stake.
+#[must_use]
+pub fn float_data() -> Vec<u32> {
+    (0..THREADS)
+        .map(|i| (if i % 2 == 0 { 1.5f32 } else { -2.25 } * (i + 1) as f32).to_bits())
+        .collect()
 }

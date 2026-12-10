@@ -333,6 +333,21 @@ impl Dialect for Text {
         Some(format!("(({byte_offset}) >> 2)"))
     }
 
+    fn bitcast(&self, x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
+        use ElementKind::{F32, I32, U32};
+        // Between `int` and `uint` a GLSL constructor keeps the bit pattern.
+        let f = match (from, to) {
+            (I32, U32) => "uint",
+            (U32, I32) => "int",
+            (F32, U32) => "floatBitsToUint",
+            (F32, I32) => "floatBitsToInt",
+            (U32, F32) => "uintBitsToFloat",
+            (I32, F32) => "intBitsToFloat",
+            _ => return None,
+        };
+        Some(format!("{f}({x})"))
+    }
+
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
         self.params.as_ref()?;
         let mut at = format!("params.b{buffer}_base");

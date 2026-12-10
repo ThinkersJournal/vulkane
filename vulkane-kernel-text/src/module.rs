@@ -352,6 +352,7 @@ fn function(
         float: false,
         viewed: false,
         index64: false,
+        other_sign: false,
         block: entry.block,
         grid: entry.grid,
         buffers: Vec::new(),

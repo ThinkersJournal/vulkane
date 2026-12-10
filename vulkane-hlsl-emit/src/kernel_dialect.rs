@@ -384,6 +384,17 @@ impl Dialect for HlslKernel {
         }
     }
 
+    fn bitcast(&self, x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
+        use ElementKind::{I32, U32};
+        // Float kernels are declined here, so only the two integers pun.
+        let f = match (from, to) {
+            (I32, U32) => "asuint",
+            (U32, I32) => "asint",
+            _ => return None,
+        };
+        Some(format!("{f}({x})"))
+    }
+
     fn raw_index(&self, byte_offset: &str) -> Option<String> {
         Some(format!("(({byte_offset}) >> 2)"))
     }

@@ -133,6 +133,13 @@ impl W<'_> {
         self.pinned_elem(value, elem)
     }
 
+    /// The bits of `x`, of type `from`, as `to`.
+    fn punned(&self, x: &str, from: ElementKind, to: ElementKind) -> Result<String, LowerError> {
+        self.d
+            .bitcast(x, from, to)
+            .ok_or_else(|| self.no(format!("a type pun {from:?} -> {to:?} is not lowered")))
+    }
+
     /// `value`, of element type `elem`, held in a temporary (see [`Self::pinned`]).
     fn pinned_elem(&mut self, value: String, elem: ElementKind) -> Result<String, LowerError> {
         let ty = self.d.type_name(elem);
@@ -159,7 +166,7 @@ impl W<'_> {
     /// multiplies and adds are not fused) or an integer leaf (a loop counter, an execution id).
     fn condition(&mut self, cond: &ScalarExpr) -> Result<String, LowerError> {
         let c = self.expr(cond)?;
-        if !self.sc.float && !self.sc.viewed && !self.sc.index64 {
+        if !self.sc.float && !self.sc.viewed && !self.sc.index64 && !self.sc.other_sign {
             return Ok(self.d.truthy(&c, self.sc.signed));
         }
         let elem = self.elem_of(cond)?;
@@ -314,17 +321,28 @@ impl W<'_> {
             }
             Stmt::Load { local, place } => {
                 let mut at = Places { w: self };
-                let e = at.accessed(place)?;
+                let (e, pun) = at.accessed(place)?;
                 let mut e = at.read_of(place, e)?;
+                if let Some((stored, value)) = pun {
+                    e = at.w.punned(&e, stored, value)?;
+                }
                 if let Some(elem) = at.buffer_elem(place) {
                     e = self.d.buffer_read(elem, e);
                 }
                 self.emit(&format!("l{local} = {e};"))
             }
             Stmt::Store { place, value } => {
-                let e = Places { w: self }.accessed(place)?;
+                let (e, pun) = Places { w: self }.accessed(place)?;
                 let v = self.expr(value)?;
-                let mut v = self.pinned(v, place)?;
+                let mut v = match pun {
+                    // A float is pinned before its bits are taken, so its multiplies and adds are not fused.
+                    Some((stored, value @ ElementKind::F32)) => {
+                        let v = self.pinned_elem(v, value)?;
+                        self.punned(&v, value, stored)?
+                    }
+                    Some((stored, value)) => self.punned(&v, value, stored)?,
+                    None => self.pinned(v, place)?,
+                };
                 if let Some(elem) = (Places { w: self }).buffer_elem(place) {
                     v = self.d.buffer_write(elem, v);
                 }
@@ -477,8 +495,12 @@ impl Places<'_, '_> {
     }
 
     /// The element a `Load` or `Store` reaches: [`Self::element`], or a byte-addressed place (ROADMAP 8h). Atomics call
-    /// `element` directly, so a raw atomic stays declined.
-    fn accessed(&mut self, place: &Place) -> Result<String, LowerError> {
+    /// `element` directly, so a raw atomic stays declined. The second value is `(stored type, accessed type)` when the
+    /// place puns.
+    fn accessed(
+        &mut self,
+        place: &Place,
+    ) -> Result<(String, Option<(ElementKind, ElementKind)>), LowerError> {
         let (name, offset, elem, base, is_buffer) = match place {
             Place::Raw {
                 buffer,
@@ -500,19 +522,22 @@ impl Places<'_, '_> {
                 let base = self.w.kernel.allocs[slot].elem;
                 (format!("a{alloc}"), byte_offset, *elem, base, false)
             }
-            _ => return self.element(place),
+            _ => return Ok((self.element(place)?, None)),
         };
         let offset = self.w.expr(offset)?;
-        let four_bytes = matches!(elem, ElementKind::I32 | ElementKind::U32);
-        let index = self
-            .w
-            .d
-            .raw_index(&offset)
-            .filter(|_| four_bytes && elem == base && elem == self.w.kernel.compute);
+        let int = |t| matches!(t, ElementKind::I32 | ElementKind::U32);
+        let word = |t| int(t) || t == ElementKind::F32;
+        let own = elem == base && int(elem) && elem == self.w.kernel.compute;
+        let puns =
+            elem != base && word(elem) && word(base) && self.w.d.bitcast("", base, elem).is_some();
+        let index = self.w.d.raw_index(&offset).filter(|_| own || puns);
         let Some(index) = index else {
             return Err(self.w.no(format!("place {place:?} is not lowered")));
         };
-        Ok(self.w.d.index(&name, &index, is_buffer))
+        Ok((
+            self.w.d.index(&name, &index, is_buffer),
+            puns.then_some((base, elem)),
+        ))
     }
 
     /// The element `place` names, as an lvalue or rvalue.
@@ -664,7 +689,7 @@ impl Control<'_, '_> {
     /// The counter local's element type and whether it is signed: the compute dtype's own, except in
     /// a float kernel, whose counters are `I32`/`U32` locals.
     fn counter(&self, local: u32) -> (ElementKind, bool) {
-        if !self.w.sc.float && !self.w.sc.viewed && !self.w.sc.index64 {
+        if !self.w.sc.float && !self.w.sc.viewed && !self.w.sc.index64 && !self.w.sc.other_sign {
             return (self.w.kernel.compute, self.w.sc.signed);
         }
         let kind = self.w.kernel.locals[usize::try_from(local).expect("local id fits usize")].elem;
@@ -681,7 +706,9 @@ impl Control<'_, '_> {
         let (kind, signed) = self.counter(local);
         let (start, end, step) = (self.w.expr(start)?, self.w.expr(end)?, self.w.expr(step)?);
         let (eb, sb) = (format!("e{n}"), format!("s{n}"));
-        let (end_decl, step_decl) = if self.w.sc.float || self.w.sc.viewed || self.w.sc.index64 {
+        let typed =
+            self.w.sc.float || self.w.sc.viewed || self.w.sc.index64 || self.w.sc.other_sign;
+        let (end_decl, step_decl) = if typed {
             let ty = self.w.d.type_name(kind).unwrap_or_default();
             (
                 self.w.d.temp_typed(&ty, &eb, &end),

@@ -22,6 +22,8 @@ pub(crate) struct Scope {
     pub(crate) viewed: bool,
     /// A 32-bit integer kernel with a 64-bit local, in a dialect that spells one.
     pub(crate) index64: bool,
+    /// A 32-bit integer kernel with a local of the other signedness (a type pun's value), in a dialect that spells one.
+    pub(crate) other_sign: bool,
     pub(crate) block: [u32; 3],
     pub(crate) grid: [u32; 3],
     pub(crate) buffers: Vec<Decl>,
@@ -379,14 +381,24 @@ fn index64_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bool 
         && matches!(elem, ElementKind::I64 | ElementKind::U64)
 }
 
+/// Whether `elem` is the 32-bit integer of the other signedness than a 32-bit integer kernel's, and `d` spells the
+/// type pun that produces one (ROADMAP 8h).
+fn other_sign_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bool {
+    use ElementKind::{I32, U32};
+    matches!((kernel.compute, elem), (I32, U32) | (U32, I32))
+        && d.bitcast("", kernel.compute, elem).is_some()
+}
+
 /// Every local must be a scalar of the compute dtype.
 fn locals(d: &dyn Dialect, kernel: &KernelFn, viewed: bool) -> Result<(), LowerError> {
     // A viewed kernel's counters and extents are 32-bit integers of either signedness.
     let index = |e| viewed && matches!(e, ElementKind::I32 | ElementKind::U32);
     let vectors = crate::vector::native(d, kernel);
     match kernel.locals.iter().position(|l| {
-        let ok =
-            buffer_elem_ok(d, kernel, l.elem) || index(l.elem) || index64_local(d, kernel, l.elem);
+        let ok = buffer_elem_ok(d, kernel, l.elem)
+            || index(l.elem)
+            || index64_local(d, kernel, l.elem)
+            || other_sign_local(d, kernel, l.elem);
         (l.lanes != 1 && !vectors) || !ok
     }) {
         Some(i) => Err(refuse(
@@ -496,8 +508,13 @@ pub(crate) fn checked(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, Lower
         .locals
         .iter()
         .any(|l| index64_local(d, kernel, l.elem));
-    // A wide index mixes widths as a narrow kernel does: typed temporaries and casts.
+    let other_sign = kernel
+        .locals
+        .iter()
+        .any(|l| other_sign_local(d, kernel, l.elem));
+    // A wide index mixes widths as a narrow kernel does: typed temporaries and casts. So does a punned local.
     let narrow = index64
+        || other_sign
         || buffers.iter().any(|b| is_narrow(b.elem))
         || kernel.locals.iter().any(|l| is_narrow(l.elem))
         // An integer viewed kernel mixes `I32` and `U32` as a narrow one does: typed temporaries and casts.
@@ -508,6 +525,7 @@ pub(crate) fn checked(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, Lower
         float,
         viewed,
         index64,
+        other_sign,
         block: launch.block,
         grid: launch.grid,
         buffers,
