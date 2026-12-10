@@ -19,7 +19,7 @@ use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
-    atomic_kernel, bf16_kernel, call_kernel, collective_kernel, div_kernel,
+    atomic_kernel, bf16_kernel, bitop_kernel, call_kernel, collective_kernel, div_kernel,
     float_collective_kernel, float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel,
     narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel, wide_kernel,
 };
@@ -497,8 +497,45 @@ fn fma_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// `Popc`, `Clz` and `Brev` at `I32` and `U32` over zero, all ones, the signed extremes and every single bit. Each
+/// mutant is a near miss that must differ: zeros counted for ones, trailing zeros for leading, bytes reversed for bits.
+fn bit_cases(v: &mut Vec<Case>) {
+    for (op_name, op) in bitop_kernel::OPS {
+        for (ty, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+            let data = bitop_kernel::data();
+            let want = data
+                .iter()
+                .map(|&x| bitop_kernel::expected(op, x))
+                .collect();
+            let mutant = data
+                .iter()
+                .map(|&x| match op_name {
+                    "Popc" => x.count_zeros(),
+                    "Clz" => x.trailing_zeros(),
+                    _ => x.swap_bytes(),
+                })
+                .collect();
+            let name = format!("bit_{}_{tag}", op_name.to_lowercase());
+            for (name, check) in [
+                (name.clone(), eq_words(want)),
+                (format!("{name}_vs_mutant"), differs_from(eq_words(mutant))),
+            ] {
+                v.push(Case {
+                    name,
+                    kernel: bitop_kernel::kernel(op, ty),
+                    grid: Some([1, 1, 1]),
+                    inputs: vec![data.clone()],
+                    out_cells: data.len(),
+                    check,
+                });
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
+    bit_cases(&mut v);
     fma_cases(&mut v);
     call_cases(&mut v);
     float_vector_cases(&mut v);

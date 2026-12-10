@@ -13,8 +13,8 @@ use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
-    atomic_kernel, call_kernel, float_kernel, flow_kernel, grid_kernel, masked_kernel,
-    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel,
+    atomic_kernel, bitop_kernel, call_kernel, float_kernel, flow_kernel, grid_kernel,
+    masked_kernel, narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel,
 };
 use vulkane_test_support::{paged_kernel, raw_kernel};
 
@@ -104,6 +104,14 @@ fn kernels() -> Vec<(String, KernelFn)> {
         let mut r = narrow_kernel::wrap_kernel(elem);
         r.name = "narrow_case".to_string();
         v.push((format!("narrow_wrap_{tag}"), r));
+    }
+    for (name, op) in bitop_kernel::OPS {
+        for (ty, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+            v.push((
+                format!("bit_{}_{tag}", name.to_lowercase()),
+                bitop_kernel::kernel(op, ty),
+            ));
+        }
     }
     // Unpopped's launch corpus (viewed kernels); what declines is skipped below.
     for case in unpopped::launch_cases::launch_cases() {

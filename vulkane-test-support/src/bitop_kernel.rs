@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The unpopped 0.61 integer bit operations (`UnaryOp::Popc`, `Clz`, `Brev`) as a test kernel: 64 threads, `out[t] = op(in[t])` over an
-//! `I32` or `U32` kernel. SPIR-V, GLSL and WGSL lower them and run it on a device; HLSL and MSL decline each by name. The facts are in
+//! `I32` or `U32` kernel. SPIR-V, GLSL, WGSL and MSL lower them and run it on a device; HLSL declines each by name. The facts are in
 //! `docs/design/unaryop-bitops-0.61.md`.
 
 use unpopped::exec::{ExecId, LaunchShape};

@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
-use unpopped::ir::{ArithOp, BinaryOp, ReduceOp, RoundMode};
+use unpopped::ir::{ArithOp, BinaryOp, ReduceOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
 use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
@@ -405,6 +405,21 @@ impl Dialect for IntKernel {
             "device {}* {name}",
             elem_ty(self.wide, signed, true)
         ))
+    }
+
+    fn int_bits(&self, op: UnaryOp, x: &str, signed: bool) -> Option<String> {
+        let f = match op {
+            UnaryOp::Popc => "popcount",
+            UnaryOp::Clz => "clz",
+            UnaryOp::Brev => "reverse_bits",
+            _ => return None,
+        };
+        // MSL defines these on "x", not on its bit pattern, so a signed operand goes through `uint` and back.
+        Some(if signed {
+            format!("as_type<int>({f}(as_type<uint>({x})))")
+        } else {
+            format!("{f}({x})")
+        })
     }
 
     fn scratch(&self, name: &str, signed: bool) -> String {
