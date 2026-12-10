@@ -5,3 +5,5 @@ kind: SPIR-V, GLSL, WGSL and MSL lower `Popc`, `Clz` and `Brev` (ROADMAP 8v)
 ones, the signed extremes and every single bit. They are lowered only where the operand is a 32-bit scalar: an 8-, 16-
 or 64-bit operand is still declined, as is any vector, and `vulkane-hlsl-emit` still declines all
 three. `vulkane-kernel-text`'s `Dialect` gains `int_bits`, whose default declines.
+
+Tests only: the MSL paged gather and byte-addressed places now run on the hosted Metal device, not just compile.
