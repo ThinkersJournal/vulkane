@@ -291,9 +291,8 @@ pub trait Dialect {
     ) -> Option<String> {
         None
     }
-    /// `Popc`, `Clz` or `Brev` of the 32-bit integer `x` (`signed` says which one), with a result of the same type:
-    /// the set bits, the leading zeros (32 for zero, 0 for a negative value) or the bits in reverse order. `None`
-    /// when not spelled. The walker asks only in a kernel whose every value is a 32-bit scalar.
+    /// `Popc` or `Brev` of the 32-bit integer `x` (`signed` says which one), with a result of the same type:
+    /// the set bits, or the bits in reverse order. `None` when not spelled. The walker asks only in a kernel whose every value is a 32-bit scalar.
     fn int_bits(&self, _op: UnaryOp, _x: &str, _signed: bool) -> Option<String> {
         None
     }

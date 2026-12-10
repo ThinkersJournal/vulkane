@@ -156,7 +156,6 @@ impl Dialect for WgslKernel {
         // Each takes `i32` or `u32` and returns the type it was given.
         let f = match op {
             UnaryOp::Popc => "countOneBits",
-            UnaryOp::Clz => "countLeadingZeros",
             UnaryOp::Brev => "reverseBits",
             _ => return None,
         };

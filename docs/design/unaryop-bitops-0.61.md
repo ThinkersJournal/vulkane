@@ -1,6 +1,6 @@
 # `UnaryOp::{Popc, Clz, Brev}` (unpopped 0.61.0): what each target says (facts, not a lowering)
 
-**Status: SPIR-V, GLSL, WGSL and MSL lower the 32-bit scalar forms (ROADMAP 8v); HLSL declines.** The rest of this file was written before any lowering, as facts. unpopped 0.61.0 is BREAKING (`UnaryOp` gains `Popc`, `Clz`, `Brev`, so every exhaustive
+**Status: SPIR-V, GLSL, WGSL and MSL lower the 32-bit scalar forms of `Popc` and `Brev` (ROADMAP 8v) and decline `Clz`; HLSL declines all three.** The rest of this file was written before any lowering, as facts. unpopped 0.61.0 is BREAKING (`UnaryOp` gains `Popc`, `Clz`, `Brev`, so every exhaustive
 `UnaryOp` match in this workspace breaks); vulkane cannot take it until `fishstringer-slang-emit` publishes on `unpopped ^0.61` (0.10.1 requires
 `^0.60.1`: two copies of `unpopped-vocab` otherwise). This file is read before that take PR so the decline rows or the lowerings quote text, not memory.
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `UnaryOp::{Popc, Clz, Brev}` through SPIR-V (ROADMAP 8v): each at `I32` and `U32`, run on a device over zero, all ones, the signed
+//! `UnaryOp::{Popc, Brev}` through SPIR-V (ROADMAP 8v): each at `I32` and `U32`, run on a device over zero, all ones, the signed
 //! extremes and every single bit. An operand that is not 32 bits wide is still declined by name.
 //!
 //! Without a device the live test follows `VULKANE_REQUIRE_DEVICE` like every other live test.
@@ -14,9 +14,9 @@ use unpopped_vocab::ElementKind::{I32, U32};
 use vulkane_spirv_emit::SpirV;
 
 #[test]
-fn popc_clz_and_brev_give_the_right_words_on_a_device() {
+fn popc_and_brev_give_the_right_words_on_a_device() {
     common::require_serialization_lock();
-    let modules: Vec<_> = bitop_kernel::OPS
+    let modules: Vec<_> = bitop_kernel::LOWERED
         .into_iter()
         .flat_map(|(name, op)| [I32, U32].map(|t| (name, op, t)))
         .map(|(name, op, t)| {
@@ -52,5 +52,14 @@ fn a_16_bit_operand_is_declined_by_name() {
         let got = SpirV.lower_kernel(&bitop_kernel::narrow(op));
         let text = format!("{got:?}");
         assert!(got.is_err() && text.contains(name), "{name}: {text}");
+    }
+}
+
+#[test]
+fn clz_is_declined_by_name() {
+    for t in [I32, U32] {
+        let got = SpirV.lower_kernel(&bitop_kernel::kernel(unpopped::ir::UnaryOp::Clz, t));
+        let text = format!("{got:?}");
+        assert!(got.is_err() && text.contains("Clz"), "{t:?}: {text}");
     }
 }

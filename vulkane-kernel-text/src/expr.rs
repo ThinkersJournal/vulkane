@@ -105,7 +105,7 @@ impl Spell<'_> {
             None => match self.int_bits(op, x) {
                 Some(s) => Ok(Spelling::Spelled(s)),
                 None => declined(format!(
-                    "unary op {op:?} is not lowered in {} for this integer kernel (Popc, Clz and Brev only, where the dialect spells them and every value is a 32-bit scalar)",
+                    "unary op {op:?} is not lowered in {} for this integer kernel (Popc and Brev only, where the dialect spells them and every value is a 32-bit scalar)",
                     self.d.name()
                 )),
             },

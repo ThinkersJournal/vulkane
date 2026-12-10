@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The unpopped 0.61 integer bit operations (`UnaryOp::Popc`, `Clz`, `Brev`) as a test kernel: 64 threads, `out[t] = op(in[t])` over an
-//! `I32` or `U32` kernel. SPIR-V, GLSL, WGSL and MSL lower them and run it on a device; HLSL declines each by name. The facts are in
-//! `docs/design/unaryop-bitops-0.61.md`.
+//! `I32` or `U32` kernel. SPIR-V, GLSL, WGSL and MSL lower `Popc` and `Brev` and run them on a device, and decline `Clz` by name;
+//! HLSL declines all three. The facts are in `docs/design/unaryop-bitops-0.61.md`.
 
 use unpopped::exec::{ExecId, LaunchShape};
 use unpopped::ir::{CastSpec, RoundMode, Saturation, ScalarExpr as E, UnaryOp};
@@ -17,6 +17,9 @@ pub const OPS: [(&str, UnaryOp); 3] = [
     ("Clz", UnaryOp::Clz),
     ("Brev", UnaryOp::Brev),
 ];
+
+/// The operations SPIR-V, GLSL, WGSL and MSL lower.
+pub const LOWERED: [(&str, UnaryOp); 2] = [("Popc", UnaryOp::Popc), ("Brev", UnaryOp::Brev)];
 
 /// `out[t] = op(in[t])` at integer type `t` (`I32` or `U32`).
 #[must_use]
@@ -62,14 +65,13 @@ pub fn data() -> Vec<u32> {
         .collect()
 }
 
-/// What `op` gives for the 32-bit pattern `x`, at `I32` or `U32` alike.
+/// What a lowered `op` gives for the 32-bit pattern `x`, at `I32` or `U32` alike.
 #[must_use]
 pub fn expected(op: UnaryOp, x: u32) -> u32 {
     match op {
         UnaryOp::Popc => x.count_ones(),
-        UnaryOp::Clz => x.leading_zeros(),
         UnaryOp::Brev => x.reverse_bits(),
-        other => panic!("not a bit operation: {other:?}"),
+        other => panic!("not a lowered bit operation: {other:?}"),
     }
 }
 

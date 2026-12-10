@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `UnaryOp::{Popc, Clz, Brev}` through WGSL (compiled by naga) (ROADMAP 8v): each at `I32` and `U32`, run on a device over zero, all ones, the signed
+//! `UnaryOp::{Popc, Brev}` through WGSL (compiled by naga) (ROADMAP 8v): each at `I32` and `U32`, run on a device over zero, all ones, the signed
 //! extremes and every single bit. An operand that is not 32 bits wide is still declined by name.
 //!
 //! Without a device the live test follows `VULKANE_REQUIRE_DEVICE` like every other live test.
@@ -27,9 +27,9 @@ fn naga_words(source: &str) -> Vec<u32> {
 }
 
 #[test]
-fn popc_clz_and_brev_give_the_right_words_on_a_device_through_wgsl() {
+fn popc_and_brev_give_the_right_words_on_a_device_through_wgsl() {
     common::require_serialization_lock();
-    let modules: Vec<_> = bitop_kernel::OPS
+    let modules: Vec<_> = bitop_kernel::LOWERED
         .into_iter()
         .flat_map(|(name, op)| [I32, U32].map(|t| (name, op, t)))
         .map(|(name, op, t)| {
@@ -66,5 +66,14 @@ fn a_16_bit_operand_is_declined() {
             got.is_err() && text.contains("every value is a 32-bit scalar"),
             "{name}: {text}"
         );
+    }
+}
+
+#[test]
+fn clz_is_declined_by_name() {
+    for t in [I32, U32] {
+        let got = Wgsl.lower_kernel(&bitop_kernel::kernel(unpopped::ir::UnaryOp::Clz, t));
+        let text = format!("{got:?}");
+        assert!(got.is_err() && text.contains("Clz"), "{t:?}: {text}");
     }
 }

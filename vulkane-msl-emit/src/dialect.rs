@@ -410,7 +410,6 @@ impl Dialect for IntKernel {
     fn int_bits(&self, op: UnaryOp, x: &str, signed: bool) -> Option<String> {
         let f = match op {
             UnaryOp::Popc => "popcount",
-            UnaryOp::Clz => "clz",
             UnaryOp::Brev => "reverse_bits",
             _ => return None,
         };

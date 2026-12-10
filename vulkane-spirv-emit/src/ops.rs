@@ -47,7 +47,6 @@ pub(crate) enum GLOp {
     SMax = 42,
     NMin = 79,
     NMax = 80,
-    FindUMsb = 75,
 }
 
 /// Unary ops that are one GLSL.std.450 call **and** defined at 64 bits.
@@ -647,7 +646,7 @@ impl FloatOps<'_> {
         }
     }
 
-    /// `Popc`, `Clz` or `Brev` of a 32-bit integer scalar of the compute type, or `None` for anything else: a
+    /// `Popc` or `Brev` of a 32-bit integer scalar of the compute type, or `None` for anything else: a
     /// vector, another width (the operand's own type is read, so a narrow value cannot pass) or another op.
     fn int_bits(&mut self, op: UnaryOp, x: Word) -> Result<Option<Word>, LowerError> {
         let t = self.em.t;
@@ -657,12 +656,6 @@ impl FloatOps<'_> {
         let r = match op {
             UnaryOp::Popc => lo(self.em.b.bit_count(t, None, x))?,
             UnaryOp::Brev => lo(self.em.b.bit_reverse(t, None, x))?,
-            UnaryOp::Clz => {
-                // `FindUMsb` reads the pattern and gives all ones for zero, so `31 - it` wraps to 32.
-                let msb = self.em.gl(GLOp::FindUMsb, &[x])?;
-                let top = self.em.b.constant_bit32(t, 31);
-                lo(self.em.b.i_sub(t, None, top, msb))?
-            }
             _ => return Ok(None),
         };
         Ok(Some(r))

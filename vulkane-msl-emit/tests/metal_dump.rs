@@ -105,7 +105,7 @@ fn kernels() -> Vec<(String, KernelFn)> {
         r.name = "narrow_case".to_string();
         v.push((format!("narrow_wrap_{tag}"), r));
     }
-    for (name, op) in bitop_kernel::OPS {
+    for (name, op) in bitop_kernel::LOWERED {
         for (ty, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
             v.push((
                 format!("bit_{}_{tag}", name.to_lowercase()),

@@ -498,10 +498,10 @@ fn fma_cases(v: &mut Vec<Case>) {
     }
 }
 
-/// `Popc`, `Clz` and `Brev` at `I32` and `U32` over zero, all ones, the signed extremes and every single bit. Each
-/// mutant is a near miss that must differ: zeros counted for ones, trailing zeros for leading, bytes reversed for bits.
+/// `Popc` and `Brev` at `I32` and `U32` over zero, all ones, the signed extremes and every single bit. Each
+/// mutant is a near miss that must differ: zeros counted for ones, bytes reversed for bits.
 fn bit_cases(v: &mut Vec<Case>) {
-    for (op_name, op) in bitop_kernel::OPS {
+    for (op_name, op) in bitop_kernel::LOWERED {
         for (ty, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
             let data = bitop_kernel::data();
             let want = data
@@ -512,7 +512,6 @@ fn bit_cases(v: &mut Vec<Case>) {
                 .iter()
                 .map(|&x| match op_name {
                     "Popc" => x.count_zeros(),
-                    "Clz" => x.trailing_zeros(),
                     _ => x.swap_bytes(),
                 })
                 .collect();
