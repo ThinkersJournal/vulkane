@@ -65,6 +65,16 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Assume { .. }
         // Lowered BY OMISSION (unpopped 0.66, U55): a scheduling hint means nothing and ignoring it is always correct.
         | Stmt::ScheduleHint { .. } => Coverage::Lowered,
+        Stmt::LetGroup { .. } | Stmt::AssignGroup { .. } | Stmt::StoreAggregate { .. } => Coverage::Row(
+            "aggregate statements (unpopped U52: `LetGroup`, `AssignGroup`, `StoreAggregate`) are not lowered yet",
+        ),
+        Stmt::Trap | Stmt::Print { .. } | Stmt::Sleep { .. } => Coverage::Row(
+            "the device effects `Trap`, `Print` and `Sleep` (unpopped U48) are not lowered yet",
+        ),
+        Stmt::Sample { .. } => Coverage::Row("filtered buffer reads (`Sample`) are not lowered yet"),
+        Stmt::MatVec { .. } | Stmt::OuterAccumulate { .. } => Coverage::Row(
+            "the matrix-vector statements (`MatVec`, `OuterAccumulate`) are not lowered yet",
+        ),
         Stmt::SetPtr { .. } => Coverage::Row(
             "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
         ),
@@ -183,6 +193,12 @@ mod tests {
             n.contains("US12405770B2") && n.contains("no transpose option"),
             "{n}"
         );
+    }
+
+    #[test]
+    fn the_device_effects_are_not_lowered_and_say_so() {
+        let n = not_lowered_note(&Stmt::Trap).expect("a note");
+        assert!(n.contains("`Trap`") && n.contains("not lowered"), "{n}");
     }
 
     #[test]
