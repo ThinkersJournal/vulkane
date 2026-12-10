@@ -24,11 +24,15 @@ A typed wrapper takes the raw `Vk*Info` structure by reference, and panics if th
 
 ## Feature bits (21)
 
-All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Seven are named in a
-test: `with_maintenance5`, `with_maintenance6`, `with_push_descriptor`, `with_host_image_copy`
-(`vulkan14_compute_live.rs`), and `with_dynamic_rendering_local_read`, `with_bresenham_lines`,
-`with_stippled_bresenham_lines` (`vulkan14_graphics_live.rs`). The other 14 are not named in `vulkane/src`,
-`vulkane/tests` or `vulkane/examples`.
+All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method, and each is named in
+two tests. A unit test in `safe/features.rs` checks that each method sets its own field and no other.
+`every_reported_vulkan14_feature_bit_can_be_enabled` (`vulkan14_compute_live.rs`) creates a device with each bit the
+driver reports, checks that each bit it does not report is refused with `VK_ERROR_FEATURE_NOT_PRESENT`, then creates one
+device with every reported bit. On 2026-12-09 the NVIDIA GPU reported all 21; the AMD 610M did not report
+`rectangularLines`, `smoothLines`, `stippledRectangularLines`, `stippledSmoothLines`, `pipelineProtectedAccess` or
+`hostImageCopy`.
+
+Enabling a bit shows that the device accepts it, not that the feature behaves as specified.
 
 ## Not measured
 
@@ -37,12 +41,16 @@ Whether a typed wrapper's signature is the best one: the tables say what exists 
 The compute tests passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU on 2026-12-07
 (`vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout`,
 `vkMapMemory2`). The rest were run on 2026-12-09 on the NVIDIA GPU only, with `VK_LAYER_KHRONOS_validation` reporting
-nothing for the template, unmap, layout, granularity and graphics tests.
+nothing for the template, unmap, layout, granularity and graphics tests. The graphics tests
+also passed on the AMD GPU that day, with nothing reported.
 
-`vkCmdSetRenderingInputAttachmentIndices` is recorded with the default mapping, so its test shows that the command is
-accepted, not that a shader reads a different attachment.
+`vkCmdSetRenderingInputAttachmentIndices` is run with the identity mapping and a swapped one, and a shader reads the
+expected attachment each time (NVIDIA RTX 4070 Laptop GPU and AMD Radeon 610M, 2026-12-09). The descriptor changes with
+the mapping, as Vulkan requires, so the test does not show that the driver acts on the mapping. With the descriptor
+deliberately left on the old image, the NVIDIA GPU read that image and `VK_LAYER_KHRONOS_validation` 1.4.350 reported
+nothing, although it did report a barrier flag removed from the same test.
 
 ## What is left
 
-1. The 14 feature bits no test names.
-2. `vkCmdSetRenderingInputAttachmentIndices` with a mapping that a shader can observe.
+1. An observation that depends on the `vkCmdSetRenderingInputAttachmentIndices` mapping alone. A valid program's
+   descriptor names the same image as the mapping, so a test of this kind cannot separate the two.

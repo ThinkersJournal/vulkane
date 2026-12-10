@@ -7,13 +7,15 @@
 
 use std::process::Command;
 
+use vulkane::raw::PNextChainable;
 use vulkane::raw::bindings::*;
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandBufferRecordingSafeExt,
     ComputePipeline, DescriptorPool, DescriptorPoolSize, DescriptorSetLayout,
-    DescriptorSetLayoutBinding, DescriptorType, DeviceExt, DeviceFeatures, DeviceMemory,
-    DeviceSafeExt, Error, Format, Image, Image2dCreateInfo, ImageUsage, MemoryPropertyFlags,
-    PipelineLayout, PipelineStage, PushConstantRange, ShaderModule, ShaderStageFlags,
+    DescriptorSetLayoutBinding, DescriptorType, DeviceCreateInfo, DeviceExt, DeviceFeatures,
+    DeviceMemory, DeviceSafeExt, Error, Format, Image, Image2dCreateInfo, ImageUsage,
+    MemoryPropertyFlags, PNextChain, PipelineLayout, PipelineStage, PushConstantRange,
+    QueueCreateInfo, ShaderModule, ShaderStageFlags,
 };
 use vulkane_test_support::common;
 
@@ -845,6 +847,165 @@ fn an_image_reports_its_layout_and_a_rendering_area_its_granularity() {
     );
     eprintln!(
         "RAN: image layout2 and rendering area granularity on {}",
+        physical.properties().device_name()
+    );
+}
+
+/// Each Vulkan 1.4 feature bit, alone: a device that reports it creates with it, and one that does not report it
+/// refuses with `VK_ERROR_FEATURE_NOT_PRESENT`. Then one device with every reported bit.
+#[test]
+fn every_reported_vulkan14_feature_bit_can_be_enabled() {
+    let Some((instance, physical, qf, _device)) = device14(&DeviceFeatures::new(), "Vulkan 1.4")
+    else {
+        return;
+    };
+    let mut chain = PNextChain::new();
+    chain.push(VkPhysicalDeviceVulkan14Features::new_pnext());
+    let mut features2 = VkPhysicalDeviceFeatures2 {
+        sType: VkStructureType::STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+        pNext: chain.head_mut().cast(),
+        ..Default::default()
+    };
+    let get = instance.dispatch().vkGetPhysicalDeviceFeatures2.unwrap();
+    // SAFETY: the handle is live, and `features2` and its chain outlive the call.
+    unsafe { get(physical.raw(), &mut features2) };
+    let v = chain.get::<VkPhysicalDeviceVulkan14Features>().unwrap();
+
+    type Setter = fn(DeviceFeatures) -> DeviceFeatures;
+    let bits: [(&str, VkBool32, Setter); 21] = [
+        (
+            "globalPriorityQuery",
+            v.globalPriorityQuery,
+            DeviceFeatures::with_global_priority_query,
+        ),
+        (
+            "shaderSubgroupRotate",
+            v.shaderSubgroupRotate,
+            DeviceFeatures::with_shader_subgroup_rotate,
+        ),
+        (
+            "shaderSubgroupRotateClustered",
+            v.shaderSubgroupRotateClustered,
+            DeviceFeatures::with_shader_subgroup_rotate_clustered,
+        ),
+        (
+            "shaderFloatControls2",
+            v.shaderFloatControls2,
+            DeviceFeatures::with_shader_float_controls2,
+        ),
+        (
+            "shaderExpectAssume",
+            v.shaderExpectAssume,
+            DeviceFeatures::with_shader_expect_assume,
+        ),
+        (
+            "rectangularLines",
+            v.rectangularLines,
+            DeviceFeatures::with_rectangular_lines,
+        ),
+        (
+            "bresenhamLines",
+            v.bresenhamLines,
+            DeviceFeatures::with_bresenham_lines,
+        ),
+        (
+            "smoothLines",
+            v.smoothLines,
+            DeviceFeatures::with_smooth_lines,
+        ),
+        (
+            "stippledRectangularLines",
+            v.stippledRectangularLines,
+            DeviceFeatures::with_stippled_rectangular_lines,
+        ),
+        (
+            "stippledBresenhamLines",
+            v.stippledBresenhamLines,
+            DeviceFeatures::with_stippled_bresenham_lines,
+        ),
+        (
+            "stippledSmoothLines",
+            v.stippledSmoothLines,
+            DeviceFeatures::with_stippled_smooth_lines,
+        ),
+        (
+            "vertexAttributeInstanceRateDivisor",
+            v.vertexAttributeInstanceRateDivisor,
+            DeviceFeatures::with_vertex_attribute_instance_rate_divisor,
+        ),
+        (
+            "vertexAttributeInstanceRateZeroDivisor",
+            v.vertexAttributeInstanceRateZeroDivisor,
+            DeviceFeatures::with_vertex_attribute_instance_rate_zero_divisor,
+        ),
+        (
+            "indexTypeUint8",
+            v.indexTypeUint8,
+            DeviceFeatures::with_index_type_uint8,
+        ),
+        (
+            "dynamicRenderingLocalRead",
+            v.dynamicRenderingLocalRead,
+            DeviceFeatures::with_dynamic_rendering_local_read,
+        ),
+        (
+            "maintenance5",
+            v.maintenance5,
+            DeviceFeatures::with_maintenance5,
+        ),
+        (
+            "maintenance6",
+            v.maintenance6,
+            DeviceFeatures::with_maintenance6,
+        ),
+        (
+            "pipelineProtectedAccess",
+            v.pipelineProtectedAccess,
+            DeviceFeatures::with_pipeline_protected_access,
+        ),
+        (
+            "pipelineRobustness",
+            v.pipelineRobustness,
+            DeviceFeatures::with_pipeline_robustness,
+        ),
+        (
+            "hostImageCopy",
+            v.hostImageCopy,
+            DeviceFeatures::with_host_image_copy,
+        ),
+        (
+            "pushDescriptor",
+            v.pushDescriptor,
+            DeviceFeatures::with_push_descriptor,
+        ),
+    ];
+    let create = |features: &DeviceFeatures| {
+        physical
+            .create_device(DeviceCreateInfo {
+                queue_create_infos: &[QueueCreateInfo::single(qf)],
+                enabled_features: Some(features),
+                ..Default::default()
+            })
+            .map(drop)
+    };
+    let mut all = DeviceFeatures::new();
+    let mut absent = Vec::new();
+    for (name, reported, set) in bits {
+        let result = create(&set(DeviceFeatures::new()));
+        if reported != 0 {
+            assert!(result.is_ok(), "{name} is reported: {result:?}");
+            all = set(all);
+        } else {
+            assert!(
+                matches!(result, Err(Error::Vk(VkResult::ERROR_FEATURE_NOT_PRESENT))),
+                "{name} is not reported: {result:?}"
+            );
+            absent.push(name);
+        }
+    }
+    create(&all).unwrap();
+    eprintln!(
+        "RAN: Vulkan 1.4 feature bits on {}; not reported: {absent:?}",
         physical.properties().device_name()
     );
 }

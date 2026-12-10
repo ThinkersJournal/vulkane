@@ -255,4 +255,109 @@ mod tests {
             .expect("coop struct auto-pushed");
         assert_eq!(coop.cooperativeMatrix, 1);
     }
+
+    /// Every Vulkan 1.4 setter turns on its own field of `VkPhysicalDeviceVulkan14Features` and no other.
+    #[test]
+    fn each_vulkan14_setter_sets_only_its_own_bit() {
+        use crate::raw::bindings::VkPhysicalDeviceVulkan14Features;
+        type Setter = fn(DeviceFeatures) -> DeviceFeatures;
+        // In the struct's field order, which `fields` below repeats.
+        let setters: [(&str, Setter); 21] = [
+            (
+                "globalPriorityQuery",
+                DeviceFeatures::with_global_priority_query,
+            ),
+            (
+                "shaderSubgroupRotate",
+                DeviceFeatures::with_shader_subgroup_rotate,
+            ),
+            (
+                "shaderSubgroupRotateClustered",
+                DeviceFeatures::with_shader_subgroup_rotate_clustered,
+            ),
+            (
+                "shaderFloatControls2",
+                DeviceFeatures::with_shader_float_controls2,
+            ),
+            (
+                "shaderExpectAssume",
+                DeviceFeatures::with_shader_expect_assume,
+            ),
+            ("rectangularLines", DeviceFeatures::with_rectangular_lines),
+            ("bresenhamLines", DeviceFeatures::with_bresenham_lines),
+            ("smoothLines", DeviceFeatures::with_smooth_lines),
+            (
+                "stippledRectangularLines",
+                DeviceFeatures::with_stippled_rectangular_lines,
+            ),
+            (
+                "stippledBresenhamLines",
+                DeviceFeatures::with_stippled_bresenham_lines,
+            ),
+            (
+                "stippledSmoothLines",
+                DeviceFeatures::with_stippled_smooth_lines,
+            ),
+            (
+                "vertexAttributeInstanceRateDivisor",
+                DeviceFeatures::with_vertex_attribute_instance_rate_divisor,
+            ),
+            (
+                "vertexAttributeInstanceRateZeroDivisor",
+                DeviceFeatures::with_vertex_attribute_instance_rate_zero_divisor,
+            ),
+            ("indexTypeUint8", DeviceFeatures::with_index_type_uint8),
+            (
+                "dynamicRenderingLocalRead",
+                DeviceFeatures::with_dynamic_rendering_local_read,
+            ),
+            ("maintenance5", DeviceFeatures::with_maintenance5),
+            ("maintenance6", DeviceFeatures::with_maintenance6),
+            (
+                "pipelineProtectedAccess",
+                DeviceFeatures::with_pipeline_protected_access,
+            ),
+            (
+                "pipelineRobustness",
+                DeviceFeatures::with_pipeline_robustness,
+            ),
+            ("hostImageCopy", DeviceFeatures::with_host_image_copy),
+            ("pushDescriptor", DeviceFeatures::with_push_descriptor),
+        ];
+        let fields = |v: &VkPhysicalDeviceVulkan14Features| {
+            [
+                v.globalPriorityQuery,
+                v.shaderSubgroupRotate,
+                v.shaderSubgroupRotateClustered,
+                v.shaderFloatControls2,
+                v.shaderExpectAssume,
+                v.rectangularLines,
+                v.bresenhamLines,
+                v.smoothLines,
+                v.stippledRectangularLines,
+                v.stippledBresenhamLines,
+                v.stippledSmoothLines,
+                v.vertexAttributeInstanceRateDivisor,
+                v.vertexAttributeInstanceRateZeroDivisor,
+                v.indexTypeUint8,
+                v.dynamicRenderingLocalRead,
+                v.maintenance5,
+                v.maintenance6,
+                v.pipelineProtectedAccess,
+                v.pipelineRobustness,
+                v.hostImageCopy,
+                v.pushDescriptor,
+            ]
+        };
+        for (i, (name, set)) in setters.iter().enumerate() {
+            let f = set(DeviceFeatures::new());
+            let v = f
+                .chain()
+                .get::<VkPhysicalDeviceVulkan14Features>()
+                .expect(name);
+            let mut expected = [0; 21];
+            expected[i] = 1;
+            assert_eq!(fields(v), expected, "{name}");
+        }
+    }
 }
