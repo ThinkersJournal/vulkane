@@ -97,3 +97,24 @@ fn byte_addressed_loads_and_stores_reach_the_right_cells_through_hlsl() {
         assert_eq!(w, raw_kernel::expected(t as u32), "thread {t}");
     }
 }
+
+#[test]
+fn a_punned_load_and_store_keep_the_bits_through_hlsl() {
+    common::require_serialization_lock();
+    let (name, source, words) = compile(&raw_kernel::punned());
+    assert!(
+        source.contains("asint(") && source.contains("asuint("),
+        "{source}"
+    );
+    let Some(words) = words else {
+        return;
+    };
+    let Some(gpu) = gpu::Gpu::open_with("hlsl_kernel_pun", None) else {
+        return;
+    };
+    let got = gpu.run(&name, &words, &[&raw_kernel::punned_data()]);
+    for (t, &w) in got.iter().enumerate() {
+        let want = raw_kernel::expected(t as u32) | 0x8000_0000;
+        assert_eq!(w, want, "thread {t}");
+    }
+}

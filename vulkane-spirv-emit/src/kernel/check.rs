@@ -262,8 +262,23 @@ pub(super) fn has_wide_index(kernel: &KernelFn, fam: Family) -> bool {
     kernel.locals.iter().any(|l| wide_index(fam, l.elem))
 }
 
+/// Whether `elem` is the 32-bit integer of the other signedness than a 32-bit integer kernel's: the value of a type
+/// pun (ROADMAP 8h). Of the operators, only the index add, subtract and multiply take it; a `Cast` reaches the compute
+/// dtype.
+fn other_sign(fam: Family, elem: ElementKind) -> bool {
+    matches!(
+        (fam, elem),
+        (Family::I32, ElementKind::U32) | (Family::U32, ElementKind::I32)
+    )
+}
+
+/// Whether `kernel` has such a local.
+pub(super) fn has_other_sign(kernel: &KernelFn, fam: Family) -> bool {
+    kernel.locals.iter().any(|l| other_sign(fam, l.elem))
+}
+
 /// Every parameter must be a buffer of the compute dtype or an extent scalar, every local a scalar of the dtype
-/// (or a [`wide_index`]).
+/// (or a [`wide_index`], or the [`other_sign`] integer).
 pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<(), LowerError> {
     let viewed = viewed(kernel);
     if viewed {
@@ -277,7 +292,10 @@ pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<
     for (i, l) in kernel.locals.iter().enumerate() {
         // A viewed integer kernel's loop counters and extents are 32-bit integers of either sign.
         let counter = viewed && matches!(l.elem, ElementKind::I32 | ElementKind::U32);
-        let fits = counter || wide_index(fam, l.elem) || storage_ok(fam, l.elem);
+        let fits = counter
+            || wide_index(fam, l.elem)
+            || other_sign(fam, l.elem)
+            || storage_ok(fam, l.elem);
         if (l.lanes != 1 && !vectors) || !fits {
             return Err(refuse(
                 kernel,

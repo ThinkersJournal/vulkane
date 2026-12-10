@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.44.5] — SPIR-V, GLSL and HLSL lower a type pun through a byte-addressed place (ROADMAP 8h)
+
+`vulkane-spirv-emit` and `vulkane-glsl-emit` lower `Place::Raw` and `Place::AllocRaw` whose element type differs from
+the storage type, when both are `I32`, `U32` or `F32`, as a bitcast; `vulkane-hlsl-emit` does so between `I32` and
+`U32`. An `I32` or `U32` kernel may now have a local of the other signedness to hold the value.
+`vulkane-kernel-text`'s `Dialect` gains `bitcast`, whose default declines. A pun between sizes is still declined, as is
+any pun on MSL.
+
 ## [0.44.4] — Tests for every Vulkan 1.4 feature bit and a swapped input attachment mapping (ROADMAP 4)
 
 Test and documentation only; no API change. A unit test checks that each of the 21 Vulkan 1.4 `DeviceFeatures` setters

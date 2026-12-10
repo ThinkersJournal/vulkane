@@ -489,7 +489,7 @@ pub(crate) fn lower(
     // through one. A 32-bit kernel keeps the walker's typed decline.
     let lowering = if d.wide() || sc.float || sc.narrow {
         let builder = builder.cast(&cast).type_name(&type_name).fma(&fma);
-        if sc.viewed || sc.index64 {
+        if sc.viewed || sc.index64 || sc.other_sign {
             builder.int_op(&int_op).build()
         } else {
             builder.build()

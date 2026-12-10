@@ -153,6 +153,13 @@ pub trait Dialect {
     fn raw_index(&self, _byte_offset: &str) -> Option<String> {
         None
     }
+    /// The 32 bits of `x`, of type `from`, read as `to` (two different types of `I32`, `U32` and `F32`): a type pun
+    /// through a byte-addressed place (ROADMAP 8h). `None` (the default) means the dialect lowers no such pun: it
+    /// stays a typed decline. A dialect that spells `I32` and `U32` also gets `I32`/`U32` kernels a local of the
+    /// other signedness to hold the value.
+    fn bitcast(&self, _x: &str, _from: ElementKind, _to: ElementKind) -> Option<String> {
+        None
+    }
     /// The value of the scalar parameter `param`, read from that params block.
     fn scalar_param(&self, _param: usize) -> Option<String> {
         None
