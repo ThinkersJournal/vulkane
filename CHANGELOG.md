@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.44.2] — INTERNAL: split two oversized emitter types by concern
+
+ROADMAP 9b. With no change in output or public API, an internal type of `vulkane-spirv-emit` (`Kc`) and one of
+`vulkane-kernel-text` (`W`) are split by concern.
+
 ## [0.44.1] — ADDED: MSL lowers Fma in F32 and F16 kernels
 
 ROADMAP 8e. `vulkane-msl-emit` lowers a kernel's `Fma`, scalar and vector, in `F32` and `F16` kernels as Metal `fma`,
