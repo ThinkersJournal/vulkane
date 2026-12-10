@@ -27,7 +27,7 @@ Licensed under either of Apache-2.0 or MIT, at your option.
 
 Board 506 A (narrowed; CireSnave 2026-11-26): lifted by CireSnave as his risk call; "outside as read" is a reading of public documents, not a clearance; no attorney; findings, not advice. Lifted: subgroup-scope `Reduce` (Sum, Prod, Max, Min, And, Or, Xor), `Shuffle`, `Vote` and `Broadcast`. Still declined by name with the 434 C marker: `Scan`, `ReduceWith`, `ScanWith`, `CollectiveTuple`, every block-scope collective, and every collective on GLSL and SPIR-V.
 
-**Emitted, not validated, not run on a device.** The WGSL text (`enable subgroups;`, `subgroupAdd` and the rest, explicit selects where the IR defines an edge WGSL leaves undefined) is pinned by tests against the WebGPU specification; no WGSL compiler in this repository's CI accepts `enable subgroups;` yet (naga 30.0.2 rejects it, which a test pins), so Tint or Dawn validation is a recorded ROADMAP row, not a claim.
+**Emitted, not validated, not run on a device.** The WGSL text (`enable subgroups;`, `subgroupAdd` and the rest, explicit selects where the IR defines an edge WGSL leaves undefined) is pinned by tests against the WebGPU specification; no WGSL compiler in this repository's CI accepts `enable subgroups;` yet (naga 31.0.1 rejects it, which a test pins), so Tint or Dawn validation is a recorded ROADMAP row, not a claim.
 
 ## Declined: possible patent exposure (board 434 C and its extension)
 

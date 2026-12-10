@@ -124,7 +124,7 @@ fn naga_accepts_both_kernels() {
     }
 }
 
-/// ROADMAP 8b's "naga negative" did not hold when measured: naga 30.0 (all validation flags, all
+/// ROADMAP 8b's "naga negative" did not hold when measured: naga 31.0.1 (all validation flags, all
 /// capabilities) ACCEPTS a `workgroupBarrier()` under thread-dependent control flow, although the
 /// WGSL spec requires uniform control flow there (Tint rejects it). So the guard is the walker's
 /// own: `check_kernel`'s `BarrierDivergent` stops the kernel before any text is written.
@@ -158,7 +158,7 @@ fn a_barrier_under_divergent_control_is_declined_before_any_text_is_written() {
 }
 ";
     eprintln!(
-        "naga 30.0 on a divergent barrier: accepted = {}",
+        "naga 31.0 on a divergent barrier: accepted = {}",
         naga_words("k", src).is_ok()
     );
 }
@@ -447,7 +447,7 @@ fn a_stronger_order_or_a_subgroup_scope_is_a_typed_decline() {
     declined(&k, "Subgroup scope is not lowered");
 }
 
-/// Row 8c: the subgroup ids need WGSL `enable subgroups;`, which naga 30 (this emitter's validity
+/// Row 8c: the subgroup ids need WGSL `enable subgroups;`, which naga 31 (this emitter's validity
 /// oracle) rejects as "not yet implemented", so a kernel reading them is a typed decline naming the
 /// id; the probe below pins the reason so the decline is lifted when naga accepts it.
 /// ROADMAP 9e: a masked access is a guarded access, so the element is not touched where the mask is false.
@@ -504,7 +504,7 @@ fn the_subgroup_ids_are_a_typed_decline_while_naga_rejects_enable_subgroups() {
 @compute @workgroup_size(1)
 fn k() {}
 ";
-    let err = naga::front::wgsl::parse_str(probe).expect_err("naga 30 rejects it");
+    let err = naga::front::wgsl::parse_str(probe).expect_err("naga 31 rejects it");
     assert!(
         err.emit_to_string(probe).contains("not yet supported"),
         "naga now accepts `enable subgroups;`? lift the decline"

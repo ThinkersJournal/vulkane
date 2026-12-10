@@ -17,4 +17,4 @@ include      = ["src/**", "README.md", "LICENSE-*", "THIRD-PARTY-NOTICES.md"]
 wgsl-parse = "0.6.0"
 
 [dev-dependencies]
-naga = { version = "30.0", features = ["wgsl-in"] }
+naga = { version = "31.0", features = ["wgsl-in"] }

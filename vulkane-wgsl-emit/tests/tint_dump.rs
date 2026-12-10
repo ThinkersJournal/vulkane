@@ -7,7 +7,7 @@
 //!
 //! Three kinds of case, so a validator that accepts or rejects everything is caught: `collective_*` (the 14 ruled kinds; expect `accept`),
 //! `control_plain` (a kernel with no collective; expect `accept`) and `control_broken` (this file's own text with one token damaged;
-//! expect `reject`). Nothing here validates anything: naga 30.0.2 rejects `enable subgroups;`, and Tint is the one validator this
+//! expect `reject`). Nothing here validates anything: naga 31.0.1 rejects `enable subgroups;`, and Tint is the one validator this
 //! repository can run on a hosted runner.
 //!
 //! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call; "outside as read" is a reading of public documents, not a
