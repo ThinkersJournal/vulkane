@@ -14,27 +14,35 @@ All 19 are in the raw bindings and in the thin extension traits (`DeviceExt`, `C
 | `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkMapMemory2` | **no** | `DeviceMemory::map_range` | yes (`vulkan14_compute_live.rs`) |
-| the other 13 | yes | no | no |
-
-The other 13: `vkUnmapMemory2`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
-`vkCopyImageToMemory`, `vkCopyImageToImage`, `vkTransitionImageLayout`, `vkCmdPushDescriptorSetWithTemplate`,
-`vkCmdPushDescriptorSetWithTemplate2`,
-`vkCmdSetLineStipple`, `vkCmdBindIndexBuffer2`, `vkGetRenderingAreaGranularity`, `vkCmdSetRenderingAttachmentLocations`,
-`vkCmdSetRenderingInputAttachmentIndices`.
+| `vkCopyMemoryToImage`, `vkCopyImageToMemory`, `vkCopyImageToImage`, `vkTransitionImageLayout` | yes | no | yes (`vulkan14_compute_live.rs`) |
+| `vkUnmapMemory2`, `vkGetImageSubresourceLayout2`, `vkGetRenderingAreaGranularity` | yes | no | yes (`vulkan14_compute_live.rs`) |
+| `vkCmdPushDescriptorSetWithTemplate`, `vkCmdPushDescriptorSetWithTemplate2` | yes | no | yes (`vulkan14_compute_live.rs`) |
+| `vkCmdBindIndexBuffer2`, `vkCmdSetLineStipple` | yes | no | yes (`vulkan14_graphics_live.rs`) |
+| `vkCmdSetRenderingAttachmentLocations`, `vkCmdSetRenderingInputAttachmentIndices` | yes | no | yes (`vulkan14_graphics_live.rs`) |
 
 A typed wrapper takes the raw `Vk*Info` structure by reference, and panics if the command was not loaded.
 
 ## Feature bits (21)
 
-All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Apart from `with_maintenance5`, `with_maintenance6` and `with_push_descriptor` (in `vulkan14_compute_live.rs`), none of those methods is
-named in `vulkane/src`, `vulkane/tests` or `vulkane/examples`.
+All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Seven are named in a
+test: `with_maintenance5`, `with_maintenance6`, `with_push_descriptor`, `with_host_image_copy`
+(`vulkan14_compute_live.rs`), and `with_dynamic_rendering_local_read`, `with_bresenham_lines`,
+`with_stippled_bresenham_lines` (`vulkan14_graphics_live.rs`). The other 14 are not named in `vulkane/src`,
+`vulkane/tests` or `vulkane/examples`.
 
 ## Not measured
 
-The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` and `vkMapMemory2` were run
-for this document: `vulkan14_compute_live.rs` passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU (2026-12-07).
+Whether a typed wrapper's signature is the best one: the tables say what exists and what has been run.
 
-## What is left, in order for a compute consumer
+The compute tests passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU on 2026-12-07
+(`vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout`,
+`vkMapMemory2`). The rest were run on 2026-12-09 on the NVIDIA GPU only, with `VK_LAYER_KHRONOS_validation` reporting
+nothing for the template, unmap, layout, granularity and graphics tests.
 
-1. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
-2. The graphics commands (line stipple, index buffer, rendering areas and attachments).
+`vkCmdSetRenderingInputAttachmentIndices` is recorded with the default mapping, so its test shows that the command is
+accepted, not that a shader reads a different attachment.
+
+## What is left
+
+1. The 14 feature bits no test names.
+2. `vkCmdSetRenderingInputAttachmentIndices` with a mapping that a shader can observe.
