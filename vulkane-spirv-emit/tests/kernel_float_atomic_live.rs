@@ -9,6 +9,7 @@ use vulkane_test_support::glslang::validates;
 use vulkane_test_support::{common, gpu};
 
 use unpopped::backend::Backend;
+use unpopped::kernel::{AtomicOp, Stmt, check_kernel};
 use unpopped_vocab::ElementKind::{self, F16, F32, F64};
 use vulkane::safe::{DeviceExtensions, DeviceFeatures};
 use vulkane_spirv_emit::{SpirV, required_features};
@@ -98,6 +99,25 @@ fn the_capability_follows_the_width_and_f16_is_declined() {
         .lower_kernel(&atomic_float_kernel(F16))
         .expect_err("declined");
     assert!(format!("{err:?}").to_lowercase().contains("f16"), "{err:?}");
+}
+
+/// `unpopped`'s checker admits no `F32`/`F64` atomic `Min`/`Max`, so there is no kernel to lower; `Add`, from
+/// the same fixture, is the control. This fails the day the IR admits one, which is when ROADMAP 8d gets a
+/// lowering to write.
+#[test]
+fn the_ir_admits_no_float_atomic_min_or_max() {
+    for ty in [F32, F64] {
+        assert_eq!(check_kernel(&atomic_float_kernel(ty)), Ok(()), "{ty:?} Add");
+        for swapped in [AtomicOp::Min, AtomicOp::Max] {
+            let mut k = atomic_float_kernel(ty);
+            let Some(Stmt::AtomicRmw { op, .. }) = k.body.0.first_mut() else {
+                panic!("the fixture's first statement is the atomic add");
+            };
+            *op = swapped;
+            assert!(check_kernel(&k).is_err(), "{ty:?} {swapped:?}");
+            assert!(SpirV.lower_kernel(&k).is_err(), "{ty:?} {swapped:?}");
+        }
+    }
 }
 
 fn run_shared(ty: ElementKind, features: DeviceFeatures, tag: &str, label: &str) {
