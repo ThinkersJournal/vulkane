@@ -14,10 +14,10 @@ All 19 are in the raw bindings and in the thin extension traits (`DeviceExt`, `C
 | `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` | yes | no | yes (`vulkan14_compute_live.rs`) |
 | `vkMapMemory2` | **no** | `DeviceMemory::map_range` | yes (`vulkan14_compute_live.rs`) |
-| the other 13 | yes | no | no |
+| `vkCopyMemoryToImage`, `vkCopyImageToMemory`, `vkCopyImageToImage`, `vkTransitionImageLayout` | yes | no | yes (`vulkan14_compute_live.rs`) |
+| the other 9 | yes | no | no |
 
-The other 13: `vkUnmapMemory2`, `vkGetImageSubresourceLayout2`, `vkCopyMemoryToImage`,
-`vkCopyImageToMemory`, `vkCopyImageToImage`, `vkTransitionImageLayout`, `vkCmdPushDescriptorSetWithTemplate`,
+The other 9: `vkUnmapMemory2`, `vkGetImageSubresourceLayout2`, `vkCmdPushDescriptorSetWithTemplate`,
 `vkCmdPushDescriptorSetWithTemplate2`,
 `vkCmdSetLineStipple`, `vkCmdBindIndexBuffer2`, `vkGetRenderingAreaGranularity`, `vkCmdSetRenderingAttachmentLocations`,
 `vkCmdSetRenderingInputAttachmentIndices`.
@@ -26,15 +26,16 @@ A typed wrapper takes the raw `Vk*Info` structure by reference, and panics if th
 
 ## Feature bits (21)
 
-All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Apart from `with_maintenance5`, `with_maintenance6` and `with_push_descriptor` (in `vulkan14_compute_live.rs`), none of those methods is
+All 21 bits of `VkPhysicalDeviceVulkan14Features` have a generated `DeviceFeatures::with_*` method. Apart from `with_maintenance5`, `with_maintenance6`, `with_push_descriptor` and `with_host_image_copy` (in `vulkan14_compute_live.rs`), none of those methods is
 named in `vulkane/src`, `vulkane/tests` or `vulkane/examples`.
 
 ## Not measured
 
 The tables are a reading of source and generated code. Only `vkCmdBindDescriptorSets2`, `vkCmdPushConstants2`, `vkCmdPushDescriptorSet2`, `vkGetDeviceImageSubresourceLayout` and `vkMapMemory2` were run
 for this document: `vulkan14_compute_live.rs` passed on an AMD Radeon 610M and an NVIDIA RTX 4070 Laptop GPU (2026-12-07).
+The four host image copy commands were run later (2026-12-09) on the NVIDIA GPU only: the AMD Radeon 610M does not report
+`hostImageCopy`, so the test skips there.
 
 ## What is left, in order for a compute consumer
 
-1. Host image copy (`vkCopyMemoryToImage` and the three beside it): image work, so after the compute items.
-2. The graphics commands (line stipple, index buffer, rendering areas and attachments).
+1. The graphics commands (line stipple, index buffer, rendering areas and attachments).

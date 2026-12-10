@@ -12,8 +12,8 @@ use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandBufferRecordingSafeExt,
     ComputePipeline, DescriptorPool, DescriptorPoolSize, DescriptorSetLayout,
     DescriptorSetLayoutBinding, DescriptorType, DeviceFeatures, DeviceMemory, DeviceSafeExt, Error,
-    MemoryPropertyFlags, PipelineLayout, PipelineStage, PushConstantRange, ShaderModule,
-    ShaderStageFlags,
+    Format, Image, Image2dCreateInfo, ImageUsage, MemoryPropertyFlags, PipelineLayout,
+    PipelineStage, PushConstantRange, ShaderModule, ShaderStageFlags,
 };
 use vulkane_test_support::common;
 
@@ -429,6 +429,147 @@ fn map_range_sees_the_bytes_at_its_offset() {
     assert_eq!(memory.map().unwrap().as_slice()[99..102], [99, 200, 101]);
     eprintln!(
         "RAN: vkMapMemory2 on {}",
+        physical.properties().device_name()
+    );
+}
+
+#[test]
+fn host_image_copy_round_trips_through_two_images() {
+    let features = DeviceFeatures::new().with_host_image_copy();
+    let Some((_instance, physical, _qf, device)) = device14(&features, "hostImageCopy") else {
+        return;
+    };
+    const W: u32 = 64;
+    const H: u32 = 32;
+    let layout = VkImageLayout::IMAGE_LAYOUT_GENERAL;
+    let extent = VkExtent3D {
+        width: W,
+        height: H,
+        depth: 1,
+    };
+    let origin = VkOffset3D { x: 0, y: 0, z: 0 };
+    let layers = VkImageSubresourceLayers {
+        aspectMask: IMAGE_ASPECT_COLOR_BIT,
+        mipLevel: 0,
+        baseArrayLayer: 0,
+        layerCount: 1,
+    };
+
+    // The memory is bound to its image and has to live as long as it does.
+    let make = || {
+        let image = Image::new_2d(
+            &device,
+            Image2dCreateInfo {
+                format: Format(VkFormat::FORMAT_R8G8B8A8_UNORM),
+                width: W,
+                height: H,
+                usage: ImageUsage(IMAGE_USAGE_HOST_TRANSFER_BIT),
+            },
+        )
+        .unwrap();
+        let req = image.memory_requirements();
+        let memory_type = physical
+            .find_memory_type(req.memory_type_bits, MemoryPropertyFlags::DEVICE_LOCAL)
+            .unwrap();
+        let memory = DeviceMemory::allocate(&device, req.size, memory_type).unwrap();
+        image.bind_memory(&memory, 0).unwrap();
+        (image, memory)
+    };
+    let (first, _first_memory) = make();
+    let (second, _second_memory) = make();
+
+    let transitions = [first.raw(), second.raw()].map(|image| VkHostImageLayoutTransitionInfo {
+        sType: VkStructureType::STRUCTURE_TYPE_HOST_IMAGE_LAYOUT_TRANSITION_INFO,
+        image,
+        oldLayout: VkImageLayout::IMAGE_LAYOUT_UNDEFINED,
+        newLayout: layout,
+        subresourceRange: VkImageSubresourceRange {
+            aspectMask: IMAGE_ASPECT_COLOR_BIT,
+            baseMipLevel: 0,
+            levelCount: 1,
+            baseArrayLayer: 0,
+            layerCount: 1,
+        },
+        ..Default::default()
+    });
+    device.transition_image_layout(&transitions).unwrap();
+
+    let upload = |image: VkImage, texels: &[u8]| {
+        let region = VkMemoryToImageCopy {
+            sType: VkStructureType::STRUCTURE_TYPE_MEMORY_TO_IMAGE_COPY,
+            pHostPointer: texels.as_ptr().cast(),
+            imageSubresource: layers,
+            imageOffset: origin,
+            imageExtent: extent,
+            ..Default::default()
+        };
+        device
+            .copy_memory_to_image(&VkCopyMemoryToImageInfo {
+                sType: VkStructureType::STRUCTURE_TYPE_COPY_MEMORY_TO_IMAGE_INFO,
+                dstImage: image,
+                dstImageLayout: layout,
+                regionCount: 1,
+                pRegions: &region,
+                ..Default::default()
+            })
+            .unwrap();
+    };
+    let download = |image: VkImage| {
+        let mut texels = vec![0u8; (W * H * 4) as usize];
+        let region = VkImageToMemoryCopy {
+            sType: VkStructureType::STRUCTURE_TYPE_IMAGE_TO_MEMORY_COPY,
+            pHostPointer: texels.as_mut_ptr().cast(),
+            imageSubresource: layers,
+            imageOffset: origin,
+            imageExtent: extent,
+            ..Default::default()
+        };
+        device
+            .copy_image_to_memory(&VkCopyImageToMemoryInfo {
+                sType: VkStructureType::STRUCTURE_TYPE_COPY_IMAGE_TO_MEMORY_INFO,
+                srcImage: image,
+                srcImageLayout: layout,
+                regionCount: 1,
+                pRegions: &region,
+                ..Default::default()
+            })
+            .unwrap();
+        texels
+    };
+
+    // 251 is prime, so no two rows of the pattern line up.
+    let wanted: Vec<u8> = (0..W * H * 4).map(|i| (i % 251) as u8).collect();
+    let other = vec![0xEEu8; wanted.len()];
+    upload(first.raw(), &wanted);
+    upload(second.raw(), &other);
+    assert_eq!(download(first.raw()), wanted);
+    // Control: the second image holds something else until the copy.
+    assert_eq!(download(second.raw()), other);
+
+    let region = VkImageCopy2 {
+        sType: VkStructureType::STRUCTURE_TYPE_IMAGE_COPY_2,
+        srcSubresource: layers,
+        srcOffset: origin,
+        dstSubresource: layers,
+        dstOffset: origin,
+        extent,
+        ..Default::default()
+    };
+    device
+        .copy_image_to_image(&VkCopyImageToImageInfo {
+            sType: VkStructureType::STRUCTURE_TYPE_COPY_IMAGE_TO_IMAGE_INFO,
+            srcImage: first.raw(),
+            srcImageLayout: layout,
+            dstImage: second.raw(),
+            dstImageLayout: layout,
+            regionCount: 1,
+            pRegions: &region,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(download(second.raw()), wanted);
+    eprintln!(
+        "RAN: host image copy on {}",
         physical.properties().device_name()
     );
 }
