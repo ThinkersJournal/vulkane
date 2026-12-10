@@ -275,6 +275,23 @@ impl IntKernel {
     }
 }
 
+/// The element index of a byte offset into 4-byte elements.
+pub(crate) fn raw_index(byte_offset: &str) -> String {
+    format!("(({byte_offset}) >> 2)")
+}
+
+/// A type pun between two of `int`, `uint` and `float`: `as_type` keeps the bits.
+pub(crate) fn bitcast(x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
+    use ElementKind::{F32, I32, U32};
+    let t = match (from, to) {
+        (I32 | F32, U32) => "uint",
+        (U32 | F32, I32) => "int",
+        (I32 | U32, F32) => "float",
+        _ => return None,
+    };
+    Some(format!("as_type<{t}>({x})"))
+}
+
 impl Dialect for IntKernel {
     fn name(&self) -> &'static str {
         "msl"
@@ -309,7 +326,11 @@ impl Dialect for IntKernel {
     }
 
     fn raw_index(&self, byte_offset: &str) -> Option<String> {
-        Some(format!("(({byte_offset}) >> 2)"))
+        Some(raw_index(byte_offset))
+    }
+
+    fn bitcast(&self, x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
+        bitcast(x, from, to)
     }
 
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
@@ -494,7 +515,12 @@ impl Dialect for IntKernel {
                 .filter(|_| self.index64)
             {
                 let _ = writeln!(s, "    {lt} l{i} = ({lt})0;");
-            } else if let Some(e) = layout.local_elems.get(i).filter(|_| self.params.is_some()) {
+            } else if let Some(e) = layout.local_elems.get(i).filter(|e| {
+                // A type pun's value is held at its own type: in a float or other-signedness local it would be
+                // converted, not reinterpreted.
+                let int = matches!(e, ElementKind::I32 | ElementKind::U32);
+                self.params.is_some() || (int && !self.wide)
+            }) {
                 // A viewed kernel's counters and extents keep their own signedness.
                 let signed = *e == ElementKind::I32;
                 let _ = writeln!(s, "    {} l{i} = {};", ty(signed), self.lit(0, signed));
