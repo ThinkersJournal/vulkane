@@ -26,7 +26,7 @@ use std::fmt::Write;
 
 use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
-use unpopped::ir::{BinaryOp, ReduceOp, RoundMode};
+use unpopped::ir::{BinaryOp, ReduceOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
 use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
@@ -132,6 +132,17 @@ impl Dialect for WgslKernel {
             );
         }
         Some(at)
+    }
+
+    fn int_bits(&self, op: UnaryOp, x: &str, _signed: bool) -> Option<String> {
+        // Each takes `i32` or `u32` and returns the type it was given.
+        let f = match op {
+            UnaryOp::Popc => "countOneBits",
+            UnaryOp::Clz => "countLeadingZeros",
+            UnaryOp::Brev => "reverseBits",
+            _ => return None,
+        };
+        Some(format!("{f}({x})"))
     }
 
     fn scalar_param(&self, param: usize) -> Option<String> {

@@ -333,6 +333,19 @@ impl Dialect for Text {
         Some(format!("(({byte_offset}) >> 2)"))
     }
 
+    fn int_bits(&self, op: UnaryOp, x: &str, signed: bool) -> Option<String> {
+        // `bitCount` and `findMSB` return `int` whatever they are given. `findMSB` of a negative `int` finds a
+        // zero bit, so `Clz` reads the pattern as `uint`; for zero it returns -1, and `31 - -1` is 32.
+        Some(match (op, signed) {
+            (UnaryOp::Popc, true) => format!("bitCount({x})"),
+            (UnaryOp::Popc, false) => format!("uint(bitCount({x}))"),
+            (UnaryOp::Clz, true) => format!("(31 - findMSB(uint({x})))"),
+            (UnaryOp::Clz, false) => format!("uint(31 - findMSB({x}))"),
+            (UnaryOp::Brev, _) => format!("bitfieldReverse({x})"),
+            _ => return None,
+        })
+    }
+
     fn bitcast(&self, x: &str, from: ElementKind, to: ElementKind) -> Option<String> {
         use ElementKind::{F32, I32, U32};
         // Between `int` and `uint` a GLSL constructor keeps the bit pattern.

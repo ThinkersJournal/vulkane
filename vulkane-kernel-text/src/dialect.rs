@@ -260,6 +260,12 @@ pub trait Dialect {
     ) -> Option<String> {
         None
     }
+    /// `Popc`, `Clz` or `Brev` of the 32-bit integer `x` (`signed` says which one), with a result of the same type:
+    /// the set bits, the leading zeros (32 for zero, 0 for a negative value) or the bits in reverse order. `None`
+    /// when not spelled. The walker asks only in a kernel whose every value is a 32-bit scalar.
+    fn int_bits(&self, _op: UnaryOp, _x: &str, _signed: bool) -> Option<String> {
+        None
+    }
     /// A float unary op on `x`, or `None` when there is no exact spelling (the walker declines by name).
     fn float_unary(&self, _op: UnaryOp, _x: &str) -> Option<String> {
         None
