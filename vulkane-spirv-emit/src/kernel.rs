@@ -475,8 +475,13 @@ impl Memory<'_, '_> {
     }
 
     fn load_stmt(&self, local: u32, place: &Place) -> Result<(), LowerError> {
-        if let Some((ptr, t)) = self.raw(place)? {
-            let v = lo(self.kc.em.borrow_mut().b.load(t, None, ptr, None, []))?;
+        if let Some(raw) = self.raw(place)? {
+            let mut e = self.kc.em.borrow_mut();
+            let mut v = lo(e.b.load(raw.stored, None, raw.ptr, None, []))?;
+            if raw.value != raw.stored {
+                v = lo(e.b.bitcast(raw.value, None, v))?;
+            }
+            drop(e);
             return self.kc.store_local(local, v);
         }
         let ptr = self.pointer(place)?;
@@ -489,9 +494,13 @@ impl Memory<'_, '_> {
     }
 
     fn store_stmt(&self, place: &Place, value: &ScalarExpr) -> Result<(), LowerError> {
-        if let Some((ptr, _)) = self.raw(place)? {
-            let v = self.kc.expr(value)?;
-            return lo(self.kc.em.borrow_mut().b.store(ptr, v, None, []));
+        if let Some(raw) = self.raw(place)? {
+            let mut v = self.kc.expr(value)?;
+            let mut e = self.kc.em.borrow_mut();
+            if raw.value != raw.stored {
+                v = lo(e.b.bitcast(raw.stored, None, v))?;
+            }
+            return lo(e.b.store(raw.ptr, v, None, []));
         }
         let ptr = self.pointer(place)?;
         let mut v = self.kc.expr(value)?;
@@ -653,7 +662,9 @@ fn begin_body<'k>(
         },
         temps: Temps::default(),
         strict: true,
-        int_leaves: m.params.is_some() || check::has_wide_index(kernel, m.fam),
+        int_leaves: m.params.is_some()
+            || check::has_wide_index(kernel, m.fam)
+            || check::has_other_sign(kernel, m.fam),
         rte: Rte::default(),
     });
     let kc = Kc {

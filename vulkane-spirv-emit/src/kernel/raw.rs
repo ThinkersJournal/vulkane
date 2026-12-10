@@ -2,9 +2,9 @@
 //! `Place::Raw` and `Place::AllocRaw` (ROADMAP row 8h): a byte offset into a buffer or a shared/private array, lowered
 //! as the element index `byte_offset >> log2(size)`.
 //!
-//! This slice takes an access of the base's own element type. A type pun, a raw access in a viewed kernel and a raw
-//! atomic are declined. A misaligned or out-of-range
-//! offset traps in the IR; here, as for an out-of-range element index, nothing checks it.
+//! An access takes the base's own element type, or puns between two of `I32`, `U32` and `F32` (an `OpBitcast` of the
+//! loaded or stored value). A pun between sizes, a raw access in a viewed kernel and a raw atomic are declined. A
+//! misaligned or out-of-range offset traps in the IR; here, as for an out-of-range element index, nothing checks it.
 
 use rspirv::spirv::{StorageClass, Word};
 use unpopped::backend::LowerError;
@@ -14,6 +14,7 @@ use unpopped::kernel::{ParamKind, Place};
 use unpopped_vocab::ElementKind;
 
 use super::{Memory, refuse};
+use crate::family::Family;
 use crate::operands::type_of;
 use crate::ops::lo;
 
@@ -29,9 +30,38 @@ fn shift_of(elem: ElementKind) -> Option<u32> {
     }
 }
 
+/// Whether the same 32 bits may be read as `elem` where the storage holds `base`.
+fn puns(base: ElementKind, elem: ElementKind) -> bool {
+    use ElementKind::{F32, I32, U32};
+    matches!(base, I32 | U32 | F32) && matches!(elem, I32 | U32 | F32)
+}
+
+/// A byte-addressed place: a pointer to an element of type `stored`, accessed as a value of type `value`.
+pub(super) struct Raw {
+    pub(super) ptr: Word,
+    pub(super) stored: Word,
+    pub(super) value: Word,
+}
+
 impl Memory<'_, '_> {
-    /// `Some((pointer, element type))` when `place` is byte-addressed.
-    pub(super) fn raw(&self, place: &Place) -> Result<Option<(Word, Word)>, LowerError> {
+    /// The SPIR-V type of an `elem` value accessed in storage of type `stored`, holding `base`.
+    fn value_ty(&self, stored: Word, base: ElementKind, elem: ElementKind) -> Word {
+        match Family::of(elem) {
+            Some(f) if base != elem => {
+                let u32_t = self.kc.builtins.u32_t;
+                let mut e = self.kc.em.borrow_mut();
+                if f == e.fam {
+                    e.t
+                } else {
+                    crate::skeleton::element_type(&mut e.b, f, u32_t)
+                }
+            }
+            _ => stored,
+        }
+    }
+
+    /// `Some` when `place` is byte-addressed.
+    pub(super) fn raw(&self, place: &Place) -> Result<Option<Raw>, LowerError> {
         match place {
             Place::Raw {
                 buffer,
@@ -50,12 +80,13 @@ impl Memory<'_, '_> {
                 }
                 let stored = self.kc.buf_elem[slot];
                 let idx = self.raw_index("Raw", byte_offset, base, *elem)?;
+                let value = self.value_ty(stored, base, *elem);
                 let zero = self.kc.u32_const(0);
                 let mut e = self.kc.em.borrow_mut();
                 let ptr_t = e.b.type_pointer(None, StorageClass::StorageBuffer, stored);
                 let ptr =
                     lo(e.b.access_chain(ptr_t, None, self.kc.bufs[slot], [zero, idx]))?;
-                Ok(Some((ptr, stored)))
+                Ok(Some(Raw { ptr, stored, value }))
             }
             Place::AllocRaw {
                 alloc,
@@ -70,10 +101,11 @@ impl Memory<'_, '_> {
                 };
                 let stored = self.kc.t();
                 let idx = self.raw_index("AllocRaw", byte_offset, decl.elem, *elem)?;
+                let value = self.value_ty(stored, decl.elem, *elem);
                 let mut e = self.kc.em.borrow_mut();
                 let ptr_t = e.b.type_pointer(None, class, stored);
                 let ptr = lo(e.b.access_chain(ptr_t, None, self.kc.allocs[slot], [idx]))?;
-                Ok(Some((ptr, stored)))
+                Ok(Some(Raw { ptr, stored, value }))
             }
             _ => Ok(None),
         }
@@ -87,7 +119,7 @@ impl Memory<'_, '_> {
         base: ElementKind,
         elem: ElementKind,
     ) -> Result<Word, LowerError> {
-        let Some(shift) = shift_of(elem).filter(|_| base == elem) else {
+        let Some(shift) = shift_of(elem).filter(|_| base == elem || puns(base, elem)) else {
             return Err(refuse(
                 self.kc.kernel,
                 format!("a {name} place reading {elem:?} out of {base:?} storage is not lowered"),

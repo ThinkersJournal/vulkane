@@ -31,7 +31,7 @@ fn an_nvidia_specific_statement_is_refused_by_name_with_its_reason() {
     }
 }
 
-/// Byte-addressed places are lowered at the base's width (ROADMAP row 8h); a type pun is refused by name.
+/// Byte-addressed places are lowered at the base's width (ROADMAP row 8h); a pun between sizes is refused by name.
 #[test]
 fn a_punned_raw_place_is_refused_by_name_not_lowered_to_a_wrong_address() {
     for (name, mut k) in vulkane_test_support::stmt_kernel::raw_place_kernels() {
