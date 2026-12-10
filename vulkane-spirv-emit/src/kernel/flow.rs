@@ -52,18 +52,6 @@ impl Kc<'_> {
         Ok(false)
     }
 
-    fn id(&self) -> Word {
-        self.em.borrow_mut().b.id()
-    }
-
-    fn branch(&self, to: Word) -> Result<(), LowerError> {
-        lo(self.em.borrow_mut().b.branch(to))
-    }
-
-    fn begin(&self, label: Word) -> Result<(), LowerError> {
-        lo(self.em.borrow_mut().b.begin_block(Some(label))).map(drop)
-    }
-
     /// The element type of `e` in this kernel.
     pub(super) fn elem_of(&self, e: &ScalarExpr) -> Result<ElementKind, LowerError> {
         let tys: Vec<Ty> = self.kernel.locals.iter().map(|l| l.ty()).collect();
@@ -75,23 +63,42 @@ impl Kc<'_> {
             )),
         }
     }
+}
+
+/// The structured statements.
+pub(super) struct Flow<'a, 'k> {
+    pub(super) kc: &'a Kc<'k>,
+}
+
+impl Flow<'_, '_> {
+    fn id(&self) -> Word {
+        self.kc.em.borrow_mut().b.id()
+    }
+
+    fn branch(&self, to: Word) -> Result<(), LowerError> {
+        lo(self.kc.em.borrow_mut().b.branch(to))
+    }
+
+    fn begin(&self, label: Word) -> Result<(), LowerError> {
+        lo(self.kc.em.borrow_mut().b.begin_block(Some(label))).map(drop)
+    }
 
     /// `cond != 0` as a boolean id: unordered `!=` for a float (a NaN is true, as `Select` has it),
     /// integer `!=` for an integer leaf of a float kernel (a loop counter, an execution id).
     fn truthy(&self, cond: &ScalarExpr) -> Result<Word, LowerError> {
-        let elem = self.elem_of(cond)?;
+        let elem = self.kc.elem_of(cond)?;
         let (float_cond, fam) = {
-            let e = self.em.borrow();
+            let e = self.kc.em.borrow();
             (e.fam.is_float(), e.fam)
         };
-        let v = self.expr(cond)?;
-        let mut e = self.em.borrow_mut();
+        let v = self.kc.expr(cond)?;
+        let mut e = self.kc.em.borrow_mut();
         let bl = e.boolean;
         if float_cond && Family::of(elem).is_some_and(Family::is_float) {
             if Family::of(elem) != Some(fam) {
                 drop(e);
                 return Err(refuse(
-                    self.kernel,
+                    self.kc.kernel,
                     format!("a {elem:?} condition in a {fam:?} kernel is not lowered"),
                 ));
             }
@@ -105,7 +112,7 @@ impl Kc<'_> {
 
     /// Lower `body`, then branch to `to` unless it ended in a terminator.
     fn arm(&self, body: &Block, to: Word) -> Result<(), LowerError> {
-        if !self.block(body)? {
+        if !self.kc.block(body)? {
             self.branch(to)?;
         }
         Ok(())
@@ -124,17 +131,18 @@ impl Kc<'_> {
                 ..
             } => self.lower_for(*local, [start, end, step], body),
             Stmt::Break | Stmt::Continue => self.jump(matches!(s, Stmt::Break)),
-            _ => self.leave(),
+            _ => self.kc.leave(),
         }
     }
 
     /// `Break` (to the innermost loop's merge block) or `Continue` (to its continue block).
     fn jump(&self, is_break: bool) -> Result<(), LowerError> {
         let &(merge, cont) = self
+            .kc
             .loops
             .borrow()
             .last()
-            .ok_or_else(|| refuse(self.kernel, "Break/Continue outside a loop"))?;
+            .ok_or_else(|| refuse(self.kc.kernel, "Break/Continue outside a loop"))?;
         self.branch(if is_break { merge } else { cont })
     }
 
@@ -145,8 +153,12 @@ impl Kc<'_> {
         [start, end, step]: [&ScalarExpr; 3],
         body: &Block,
     ) -> Result<(), LowerError> {
-        let (start, end, step) = (self.expr(start)?, self.expr(end)?, self.expr(step)?);
-        self.store_local(local, start)?;
+        let (start, end, step) = (
+            self.kc.expr(start)?,
+            self.kc.expr(end)?,
+            self.kc.expr(step)?,
+        );
+        self.kc.store_local(local, start)?;
         self.lower_loop(&Head::Counted(local, end, step), body)
     }
 
@@ -159,7 +171,7 @@ impl Kc<'_> {
         let c = self.truthy(cond)?;
         let (t, f, merge) = (self.id(), self.id(), self.id());
         {
-            let mut e = self.em.borrow_mut();
+            let mut e = self.kc.em.borrow_mut();
             lo(e.b.selection_merge(merge, SelectionControl::NONE))?;
             lo(e.b.branch_conditional(c, t, f, []))?;
         }
@@ -174,20 +186,20 @@ impl Kc<'_> {
     /// one (`I32` only); a zero step is false.
     fn counted_test(&self, local: u32, end: Word, step: Word) -> Result<Word, LowerError> {
         let slot = usize::try_from(local).expect("local id fits usize");
-        let var = self.locals[slot];
+        let var = self.kc.locals[slot];
         // The counter's own type: the compute dtype, or in a float kernel an `I32`/`U32` local.
         let (t, signed, kind) = (
-            self.local_ty[slot],
-            Family::of(self.kernel.locals[slot].elem).is_some_and(Family::is_signed),
-            self.kernel.locals[slot].elem,
+            self.kc.local_ty[slot],
+            Family::of(self.kc.kernel.locals[slot].elem).is_some_and(Family::is_signed),
+            self.kc.kernel.locals[slot].elem,
         );
-        let i = lo(self.em.borrow_mut().b.load(t, None, var, None, []))?;
+        let i = lo(self.kc.em.borrow_mut().b.load(t, None, var, None, []))?;
         if !signed {
             self.unsigned_test(i, end, step, kind)
         } else {
             let up = self.directed(i, end, step, true, kind)?;
             let down = self.directed(i, end, step, false, kind)?;
-            let mut e = self.em.borrow_mut();
+            let mut e = self.kc.em.borrow_mut();
             let bl = e.boolean;
             lo(e.b.logical_or(bl, None, up, down))
         }
@@ -201,7 +213,7 @@ impl Kc<'_> {
         step: Word,
         kind: ElementKind,
     ) -> Result<Word, LowerError> {
-        let mut e = self.em.borrow_mut();
+        let mut e = self.kc.em.borrow_mut();
         let bl = e.boolean;
         let (_, zero) = e.int_zero(kind);
         let moving = lo(e.b.i_not_equal(bl, None, step, zero))?;
@@ -218,7 +230,7 @@ impl Kc<'_> {
         up: bool,
         kind: ElementKind,
     ) -> Result<Word, LowerError> {
-        let mut e = self.em.borrow_mut();
+        let mut e = self.kc.em.borrow_mut();
         let bl = e.boolean;
         let (_, zero) = e.int_zero(kind);
         let (sign, order) = if up {
@@ -241,6 +253,7 @@ impl Kc<'_> {
         self.branch(header)?;
         self.begin(header)?;
         lo(self
+            .kc
             .em
             .borrow_mut()
             .b
@@ -259,9 +272,9 @@ impl Kc<'_> {
 
     /// The body, with `(merge, cont)` the targets of `Break` and `Continue` inside it.
     fn loop_body(&self, body: &Block, merge: Word, cont: Word) -> Result<(), LowerError> {
-        self.loops.borrow_mut().push((merge, cont));
+        self.kc.loops.borrow_mut().push((merge, cont));
         let ended = self.arm(body, cont);
-        self.loops.borrow_mut().pop();
+        self.kc.loops.borrow_mut().pop();
         ended
     }
 
@@ -270,6 +283,7 @@ impl Kc<'_> {
         self.open_loop([header, check, cont, merge])?;
         let c = self.loop_test(head)?;
         lo(self
+            .kc
             .em
             .borrow_mut()
             .b
@@ -296,8 +310,8 @@ impl Kc<'_> {
     /// `local += step`.
     fn advance(&self, local: u32, step: Word) -> Result<(), LowerError> {
         let slot = usize::try_from(local).expect("local id fits usize");
-        let (var, t) = (self.locals[slot], self.local_ty[slot]);
-        let mut e = self.em.borrow_mut();
+        let (var, t) = (self.kc.locals[slot], self.kc.local_ty[slot]);
+        let mut e = self.kc.em.borrow_mut();
         let i = lo(e.b.load(t, None, var, None, []))?;
         let next = lo(e.b.i_add(t, None, i, step))?;
         lo(e.b.store(var, next, None, []))

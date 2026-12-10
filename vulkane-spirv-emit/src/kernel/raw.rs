@@ -13,7 +13,7 @@ use unpopped::ir::ScalarExpr;
 use unpopped::kernel::{ParamKind, Place};
 use unpopped_vocab::ElementKind;
 
-use super::{Kc, refuse};
+use super::{Memory, refuse};
 use crate::operands::type_of;
 use crate::ops::lo;
 
@@ -29,7 +29,7 @@ fn shift_of(elem: ElementKind) -> Option<u32> {
     }
 }
 
-impl Kc<'_> {
+impl Memory<'_, '_> {
     /// `Some((pointer, element type))` when `place` is byte-addressed.
     pub(super) fn raw(&self, place: &Place) -> Result<Option<(Word, Word)>, LowerError> {
         match place {
@@ -39,21 +39,22 @@ impl Kc<'_> {
                 elem,
             } => {
                 let slot = usize::try_from(*buffer).expect("buffer id fits usize");
-                let ParamKind::Buffer { elem: base, .. } = self.kernel.params[slot].kind else {
-                    return Err(refuse(self.kernel, "a Raw place over a non-buffer"));
+                let ParamKind::Buffer { elem: base, .. } = self.kc.kernel.params[slot].kind else {
+                    return Err(refuse(self.kc.kernel, "a Raw place over a non-buffer"));
                 };
-                if self.params.is_some() {
+                if self.kc.params.is_some() {
                     return Err(refuse(
-                        self.kernel,
+                        self.kc.kernel,
                         "a Raw place in a viewed kernel is not lowered",
                     ));
                 }
-                let stored = self.buf_elem[slot];
+                let stored = self.kc.buf_elem[slot];
                 let idx = self.raw_index("Raw", byte_offset, base, *elem)?;
-                let zero = self.u32_const(0);
-                let mut e = self.em.borrow_mut();
+                let zero = self.kc.u32_const(0);
+                let mut e = self.kc.em.borrow_mut();
                 let ptr_t = e.b.type_pointer(None, StorageClass::StorageBuffer, stored);
-                let ptr = lo(e.b.access_chain(ptr_t, None, self.bufs[slot], [zero, idx]))?;
+                let ptr =
+                    lo(e.b.access_chain(ptr_t, None, self.kc.bufs[slot], [zero, idx]))?;
                 Ok(Some((ptr, stored)))
             }
             Place::AllocRaw {
@@ -62,16 +63,16 @@ impl Kc<'_> {
                 elem,
             } => {
                 let slot = usize::try_from(*alloc).expect("alloc id fits usize");
-                let decl = &self.kernel.allocs[slot];
+                let decl = &self.kc.kernel.allocs[slot];
                 let class = match decl.space {
                     MemorySpace::Private => StorageClass::Private,
                     _ => StorageClass::Workgroup,
                 };
-                let stored = self.t();
+                let stored = self.kc.t();
                 let idx = self.raw_index("AllocRaw", byte_offset, decl.elem, *elem)?;
-                let mut e = self.em.borrow_mut();
+                let mut e = self.kc.em.borrow_mut();
                 let ptr_t = e.b.type_pointer(None, class, stored);
-                let ptr = lo(e.b.access_chain(ptr_t, None, self.allocs[slot], [idx]))?;
+                let ptr = lo(e.b.access_chain(ptr_t, None, self.kc.allocs[slot], [idx]))?;
                 Ok(Some((ptr, stored)))
             }
             _ => Ok(None),
@@ -88,17 +89,17 @@ impl Kc<'_> {
     ) -> Result<Word, LowerError> {
         let Some(shift) = shift_of(elem).filter(|_| base == elem) else {
             return Err(refuse(
-                self.kernel,
+                self.kc.kernel,
                 format!("a {name} place reading {elem:?} out of {base:?} storage is not lowered"),
             ));
         };
-        let mut idx = self.expr(byte_offset)?;
+        let mut idx = self.kc.expr(byte_offset)?;
         if shift > 0 {
-            let by = self.u32_const(shift);
-            let mut e = self.em.borrow_mut();
+            let by = self.kc.u32_const(shift);
+            let mut e = self.kc.em.borrow_mut();
             let Some(ty) = type_of(&e.b, idx) else {
                 return Err(refuse(
-                    self.kernel,
+                    self.kc.kernel,
                     format!("a {name} offset of no known type"),
                 ));
             };

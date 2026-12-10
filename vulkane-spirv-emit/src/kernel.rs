@@ -67,8 +67,10 @@ use crate::cast::Rte;
 use crate::family::Family;
 use crate::ops::{Em, PlanIo, Temps, lo};
 use crate::{KernelSeams, lower_body};
+use atomic::Atomics;
 use check::check_scope;
 use declare::{Module, declare};
+use flow::Flow;
 pub(crate) use module::lower_module;
 
 /// A typed refusal of the kernel layer: `UnsupportedKernel` carrying `what`.
@@ -173,16 +175,84 @@ fn widen(e: &mut Em, u32_t: Word, x: Word) -> Result<Word, LowerError> {
     }
 }
 
-/// Everything the statement walk needs: the expression emitter and the module-level ids.
-struct Kc<'k> {
-    kernel: &'k KernelFn,
-    em: RefCell<Em>,
+/// The execution ids: the builtin variables and the launch shape.
+struct Builtins {
     u32_t: Word,
     vec3: Word,
     local_id: Word,
     group_id: Word,
     /// `[SubgroupLocalInvocationId, SubgroupId, SubgroupSize]` when the launch names a subgroup range.
     subgroup: Option<[Word; 3]>,
+    block: [u32; 3],
+    grid: [u32; 3],
+}
+
+impl Builtins {
+    /// The `axis` component of a builtin vector as the compute dtype.
+    fn builtin_axis(&self, em: &RefCell<Em>, var: Word, axis: u8) -> Result<Spelling, LowerError> {
+        let mut e = em.borrow_mut();
+        let v = lo(e.b.load(self.vec3, None, var, None, []))?;
+        let x =
+            lo(e.b.composite_extract(self.u32_t, None, v, [u32::from(axis)]))?;
+        let x = widen(&mut e, self.u32_t, x)?;
+        Ok(Spelling::Spelled(x.to_string()))
+    }
+
+    /// The subgroup builtin `which` (lane, subgroup index, size) as the compute dtype.
+    fn subgroup_builtin(&self, em: &RefCell<Em>, which: usize) -> Result<Spelling, LowerError> {
+        let Some(var) = self.subgroup.map(|v| v[which]) else {
+            return Ok(Spelling::Declined(Decline::UnsupportedOp {
+                op: DeclinedOp::Kernel,
+                why: "a subgroup id needs a launch that names a subgroup size range".to_string(),
+            }));
+        };
+        let mut e = em.borrow_mut();
+        let x = lo(e.b.load(self.u32_t, None, var, None, []))?;
+        let x = widen(&mut e, self.u32_t, x)?;
+        Ok(Spelling::Spelled(x.to_string()))
+    }
+
+    /// The spelling of an execution id.
+    fn exec(&self, em: &RefCell<Em>, id: ExecId) -> Result<Spelling, LowerError> {
+        let axis = |a: u8| (a < 3).then_some(usize::from(a));
+        match id {
+            ExecId::ThreadIdx(a) if axis(a).is_some() => self.builtin_axis(em, self.local_id, a),
+            ExecId::BlockIdx(a) if axis(a).is_some() => self.builtin_axis(em, self.group_id, a),
+            ExecId::BlockDim(a) | ExecId::GridDim(a) if axis(a).is_some() => {
+                let v = if matches!(id, ExecId::BlockDim(_)) {
+                    self.block
+                } else {
+                    self.grid
+                };
+                let dim = v[usize::from(a)];
+                if em.borrow().fam.keeps_u32_ids() {
+                    // An execution id is a `u32`; a wide or float kernel keeps it so.
+                    return Ok(Spelling::Spelled(
+                        em.borrow_mut()
+                            .b
+                            .constant_bit32(self.u32_t, dim)
+                            .to_string(),
+                    ));
+                }
+                let dtype = em.borrow().dtype;
+                Ok(em.borrow_mut().constant_int(i64::from(dim), dtype))
+            }
+            ExecId::LaneId => self.subgroup_builtin(em, 0),
+            ExecId::SubgroupId => self.subgroup_builtin(em, 1),
+            ExecId::SubgroupSize => self.subgroup_builtin(em, 2),
+            other => Ok(Spelling::Declined(Decline::UnsupportedOp {
+                op: DeclinedOp::Kernel,
+                why: format!("execution id {other:?} is not lowered by the spirv backend v1"),
+            })),
+        }
+    }
+}
+
+/// Everything the statement walk needs: the expression emitter and the module-level ids.
+struct Kc<'k> {
+    kernel: &'k KernelFn,
+    em: RefCell<Em>,
+    builtins: Builtins,
     /// The params block of a viewed kernel.
     params: Option<views::Params>,
     /// One storage-buffer variable per parameter.
@@ -195,14 +265,10 @@ struct Kc<'k> {
     allocs: Vec<Word>,
     /// One function-scope variable per local.
     locals: Vec<Word>,
-    block: [u32; 3],
-    grid: [u32; 3],
     /// `(merge, continue)` labels of the enclosing loops, innermost last.
     loops: RefCell<Vec<(Word, Word)>>,
-    /// Whether `Int64Atomics` has been declared (a 64-bit atomic was lowered).
-    wide_atomics: std::cell::Cell<bool>,
-    /// Whether the float-atomic-add capability has been declared.
-    float_atomics: std::cell::Cell<bool>,
+    /// The atomic capabilities declared so far.
+    declared: atomic::Declared,
     /// The device functions a `Call` can reach (ROADMAP 8g); `None` in a kernel lowered alone.
     calls: Option<module::Calls>,
 }
@@ -214,61 +280,10 @@ impl Kc<'_> {
 
     /// A `u32` constant.
     fn u32_const(&self, v: u32) -> Word {
-        self.em.borrow_mut().b.constant_bit32(self.u32_t, v)
-    }
-
-    /// The `axis` component of a builtin vector as the compute dtype.
-    fn builtin_axis(&self, var: Word, axis: u8) -> Result<Spelling, LowerError> {
-        let mut e = self.em.borrow_mut();
-        let v = lo(e.b.load(self.vec3, None, var, None, []))?;
-        let x =
-            lo(e.b.composite_extract(self.u32_t, None, v, [u32::from(axis)]))?;
-        let x = widen(&mut e, self.u32_t, x)?;
-        Ok(Spelling::Spelled(x.to_string()))
-    }
-
-    /// The subgroup builtin `which` (lane, subgroup index, size) as the compute dtype.
-    fn subgroup_builtin(&self, which: usize) -> Result<Spelling, LowerError> {
-        let Some(var) = self.subgroup.map(|v| v[which]) else {
-            return Ok(Spelling::Declined(Decline::UnsupportedOp {
-                op: DeclinedOp::Kernel,
-                why: "a subgroup id needs a launch that names a subgroup size range".to_string(),
-            }));
-        };
-        let mut e = self.em.borrow_mut();
-        let x = lo(e.b.load(self.u32_t, None, var, None, []))?;
-        let x = widen(&mut e, self.u32_t, x)?;
-        Ok(Spelling::Spelled(x.to_string()))
-    }
-
-    /// The spelling of an execution id.
-    fn exec(&self, id: ExecId) -> Result<Spelling, LowerError> {
-        let axis = |a: u8| (a < 3).then_some(usize::from(a));
-        match id {
-            ExecId::ThreadIdx(a) if axis(a).is_some() => self.builtin_axis(self.local_id, a),
-            ExecId::BlockIdx(a) if axis(a).is_some() => self.builtin_axis(self.group_id, a),
-            ExecId::BlockDim(a) | ExecId::GridDim(a) if axis(a).is_some() => {
-                let v = if matches!(id, ExecId::BlockDim(_)) {
-                    self.block
-                } else {
-                    self.grid
-                };
-                let dim = v[usize::from(a)];
-                if self.em.borrow().fam.keeps_u32_ids() {
-                    // An execution id is a `u32`; a wide or float kernel keeps it so.
-                    return Ok(Spelling::Spelled(self.u32_const(dim).to_string()));
-                }
-                let dtype = self.em.borrow().dtype;
-                Ok(self.em.borrow_mut().constant_int(i64::from(dim), dtype))
-            }
-            ExecId::LaneId => self.subgroup_builtin(0),
-            ExecId::SubgroupId => self.subgroup_builtin(1),
-            ExecId::SubgroupSize => self.subgroup_builtin(2),
-            other => Ok(Spelling::Declined(Decline::UnsupportedOp {
-                op: DeclinedOp::Kernel,
-                why: format!("execution id {other:?} is not lowered by the spirv backend v1"),
-            })),
-        }
+        self.em
+            .borrow_mut()
+            .b
+            .constant_bit32(self.builtins.u32_t, v)
     }
 
     /// The value of local `i`.
@@ -284,7 +299,7 @@ impl Kc<'_> {
     /// Lower an expression to its result id.
     fn expr(&self, e: &unpopped::ir::ScalarExpr) -> Result<Word, LowerError> {
         let tys: Vec<Ty> = self.kernel.locals.iter().map(|l| l.ty()).collect();
-        let (local, exec) = (|i| self.local(i), |id| self.exec(id));
+        let (local, exec) = (|i| self.local(i), |id| self.builtins.exec(&self.em, id));
         let dtype = self.em.borrow().dtype;
         let seams = KernelSeams {
             local: &local,
@@ -295,107 +310,9 @@ impl Kc<'_> {
         lower_body(&self.em, e, Some(&seams))
     }
 
-    /// The SPIR-V type of the element `place` names.
-    fn place_ty(&self, place: &Place) -> Word {
-        match place {
-            Place::Logical { buffer, .. } => {
-                self.buf_elem[usize::try_from(*buffer).expect("buffer id fits usize")]
-            }
-            _ => self.t(),
-        }
-    }
-
-    /// Whether `place` is an element of a `Bf16` buffer, held as its 16 bits.
-    fn bf16_element(&self, place: &Place) -> bool {
-        let Place::Logical { buffer, .. } = place else {
-            return false;
-        };
-        let slot = usize::try_from(*buffer).expect("buffer id fits usize");
-        matches!(
-            self.kernel.params[slot].kind,
-            ParamKind::Buffer {
-                elem: ElementKind::Bf16,
-                ..
-            }
-        )
-    }
-
-    /// A pointer to the element `place` names.
-    fn pointer(&self, place: &Place) -> Result<Word, LowerError> {
-        let t = self.place_ty(place);
-        match place {
-            Place::Logical { buffer, coords } if self.params.is_some() || coords.len() == 1 => {
-                let idx = match &self.params {
-                    Some(p) => self.view_offset(p, *buffer, coords)?,
-                    None => self.expr(&coords[0])?,
-                };
-                let zero = self.u32_const(0);
-                let mut e = self.em.borrow_mut();
-                let ptr_t = e.b.type_pointer(None, StorageClass::StorageBuffer, t);
-                let base = self.bufs[usize::try_from(*buffer).expect("buffer id fits usize")];
-                lo(e.b.access_chain(ptr_t, None, base, [zero, idx]))
-            }
-            Place::Alloc { alloc, index } => {
-                let idx = self.expr(index)?;
-                let slot = usize::try_from(*alloc).expect("alloc id fits usize");
-                let class = match self.kernel.allocs[slot].space {
-                    MemorySpace::Private => StorageClass::Private,
-                    _ => StorageClass::Workgroup,
-                };
-                let mut e = self.em.borrow_mut();
-                let ptr_t = e.b.type_pointer(None, class, t);
-                let base = self.allocs[slot];
-                lo(e.b.access_chain(ptr_t, None, base, [idx]))
-            }
-            other => Err(refuse(
-                self.kernel,
-                format!("place {other:?} is not lowered (v1: one-coordinate global or shared)"),
-            )),
-        }
-    }
-
     fn store_local(&self, local: u32, value: Word) -> Result<(), LowerError> {
         let var = self.locals[usize::try_from(local).expect("local id fits usize")];
         lo(self.em.borrow_mut().b.store(var, value, None, []))
-    }
-
-    /// `OpControlBarrier` at `scope` ordering workgroup and buffer memory.
-    fn barrier(&self, scope: SpvScope) -> Result<(), LowerError> {
-        let sem = MemorySemantics::ACQUIRE_RELEASE
-            | MemorySemantics::WORKGROUP_MEMORY
-            | MemorySemantics::UNIFORM_MEMORY;
-        let (s, m) = (self.u32_const(scope as u32), self.u32_const(scope as u32));
-        let sem = self.u32_const(sem.bits());
-        lo(self.em.borrow_mut().b.control_barrier(s, m, sem))
-    }
-
-    /// `OpMemoryBarrier` at `scope` with `order` (`SeqCst` collapses to `AcquireRelease`).
-    fn fence(&self, scope: Scope, order: MemoryOrder) -> Result<(), LowerError> {
-        let spv = match scope {
-            Scope::Subgroup => SpvScope::Subgroup,
-            Scope::Block => SpvScope::Workgroup,
-            Scope::Device => SpvScope::Device,
-            other => {
-                return Err(refuse(
-                    self.kernel,
-                    format!("a fence at scope {other:?} is not lowered"),
-                ));
-            }
-        };
-        let ord = match order {
-            MemoryOrder::Acquire => MemorySemantics::ACQUIRE,
-            MemoryOrder::Release => MemorySemantics::RELEASE,
-            MemoryOrder::AcqRel | MemoryOrder::SeqCst => MemorySemantics::ACQUIRE_RELEASE,
-            other => {
-                return Err(refuse(
-                    self.kernel,
-                    format!("a {other:?} fence is not lowered"),
-                ));
-            }
-        };
-        let sem = ord | MemorySemantics::WORKGROUP_MEMORY | MemorySemantics::UNIFORM_MEMORY;
-        let (s, sem) = (self.u32_const(spv as u32), self.u32_const(sem.bits()));
-        lo(self.em.borrow_mut().b.memory_barrier(s, sem))
     }
 
     fn stmt(&self, s: &Stmt) -> Result<(), LowerError> {
@@ -404,14 +321,14 @@ impl Kc<'_> {
                 self.data(s)
             }
             Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
-            Stmt::Barrier { .. } | Stmt::Fence { .. } => self.sync(s),
-            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => self.atomic(s),
+            Stmt::Barrier { .. } | Stmt::Fence { .. } => Barriers { kc: self }.sync(s),
+            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { kc: self }.atomic(s),
             Stmt::If { .. }
             | Stmt::For { .. }
             | Stmt::While { .. }
             | Stmt::Break
             | Stmt::Continue
-            | Stmt::Return => self.flow(s),
+            | Stmt::Return => Flow { kc: self }.flow(s),
             Stmt::Call {
                 callee,
                 args,
@@ -446,8 +363,8 @@ impl Kc<'_> {
             Stmt::Let { local, init: value } | Stmt::Assign { local, value } => {
                 self.assign(*local, value)
             }
-            Stmt::Load { local, place } => self.load_stmt(*local, place),
-            Stmt::Store { place, value } => self.store_stmt(place, value),
+            Stmt::Load { local, place } => Memory { kc: self }.load_stmt(*local, place),
+            Stmt::Store { place, value } => Memory { kc: self }.store_stmt(place, value),
             _ => unreachable!("`stmt` routes only data statements here"),
         }
     }
@@ -483,39 +400,154 @@ impl Kc<'_> {
             ),
             _ => unreachable!("`stmt` routes only masked statements here"),
         };
-        self.lower_if(mask, &then, &els)
+        Flow { kc: self }.lower_if(mask, &then, &els)
     }
 
     fn assign(&self, local: u32, value: &ScalarExpr) -> Result<(), LowerError> {
         let v = self.expr(value)?;
         self.store_local(local, v)
     }
+}
+
+/// Places: pointers into buffers and arrays, and the loads and stores through them.
+struct Memory<'a, 'k> {
+    kc: &'a Kc<'k>,
+}
+
+impl Memory<'_, '_> {
+    /// The SPIR-V type of the element `place` names.
+    fn place_ty(&self, place: &Place) -> Word {
+        match place {
+            Place::Logical { buffer, .. } => {
+                self.kc.buf_elem[usize::try_from(*buffer).expect("buffer id fits usize")]
+            }
+            _ => self.kc.t(),
+        }
+    }
+
+    /// Whether `place` is an element of a `Bf16` buffer, held as its 16 bits.
+    fn bf16_element(&self, place: &Place) -> bool {
+        let Place::Logical { buffer, .. } = place else {
+            return false;
+        };
+        let slot = usize::try_from(*buffer).expect("buffer id fits usize");
+        matches!(
+            self.kc.kernel.params[slot].kind,
+            ParamKind::Buffer {
+                elem: ElementKind::Bf16,
+                ..
+            }
+        )
+    }
+
+    /// A pointer to the element `place` names.
+    pub(super) fn pointer(&self, place: &Place) -> Result<Word, LowerError> {
+        let t = self.place_ty(place);
+        match place {
+            Place::Logical { buffer, coords } if self.kc.params.is_some() || coords.len() == 1 => {
+                let idx = match &self.kc.params {
+                    Some(p) => self.view_offset(p, *buffer, coords)?,
+                    None => self.kc.expr(&coords[0])?,
+                };
+                let zero = self.kc.u32_const(0);
+                let mut e = self.kc.em.borrow_mut();
+                let ptr_t = e.b.type_pointer(None, StorageClass::StorageBuffer, t);
+                let base = self.kc.bufs[usize::try_from(*buffer).expect("buffer id fits usize")];
+                lo(e.b.access_chain(ptr_t, None, base, [zero, idx]))
+            }
+            Place::Alloc { alloc, index } => {
+                let idx = self.kc.expr(index)?;
+                let slot = usize::try_from(*alloc).expect("alloc id fits usize");
+                let class = match self.kc.kernel.allocs[slot].space {
+                    MemorySpace::Private => StorageClass::Private,
+                    _ => StorageClass::Workgroup,
+                };
+                let mut e = self.kc.em.borrow_mut();
+                let ptr_t = e.b.type_pointer(None, class, t);
+                let base = self.kc.allocs[slot];
+                lo(e.b.access_chain(ptr_t, None, base, [idx]))
+            }
+            other => Err(refuse(
+                self.kc.kernel,
+                format!("place {other:?} is not lowered (v1: one-coordinate global or shared)"),
+            )),
+        }
+    }
 
     fn load_stmt(&self, local: u32, place: &Place) -> Result<(), LowerError> {
         if let Some((ptr, t)) = self.raw(place)? {
-            let v = lo(self.em.borrow_mut().b.load(t, None, ptr, None, []))?;
-            return self.store_local(local, v);
+            let v = lo(self.kc.em.borrow_mut().b.load(t, None, ptr, None, []))?;
+            return self.kc.store_local(local, v);
         }
         let ptr = self.pointer(place)?;
         let t = self.place_ty(place);
-        let mut v = lo(self.em.borrow_mut().b.load(t, None, ptr, None, []))?;
+        let mut v = lo(self.kc.em.borrow_mut().b.load(t, None, ptr, None, []))?;
         if self.bf16_element(place) {
-            v = self.em.borrow_mut().widen_bf16(v)?;
+            v = self.kc.em.borrow_mut().widen_bf16(v)?;
         }
-        self.store_local(local, v)
+        self.kc.store_local(local, v)
     }
 
     fn store_stmt(&self, place: &Place, value: &ScalarExpr) -> Result<(), LowerError> {
         if let Some((ptr, _)) = self.raw(place)? {
-            let v = self.expr(value)?;
-            return lo(self.em.borrow_mut().b.store(ptr, v, None, []));
+            let v = self.kc.expr(value)?;
+            return lo(self.kc.em.borrow_mut().b.store(ptr, v, None, []));
         }
         let ptr = self.pointer(place)?;
-        let mut v = self.expr(value)?;
+        let mut v = self.kc.expr(value)?;
         if self.bf16_element(place) {
-            v = self.em.borrow_mut().narrow_bf16(v)?;
+            v = self.kc.em.borrow_mut().narrow_bf16(v)?;
         }
-        lo(self.em.borrow_mut().b.store(ptr, v, None, []))
+        lo(self.kc.em.borrow_mut().b.store(ptr, v, None, []))
+    }
+}
+
+/// `Barrier` and `Fence`.
+struct Barriers<'a, 'k> {
+    kc: &'a Kc<'k>,
+}
+
+impl Barriers<'_, '_> {
+    /// `OpControlBarrier` at `scope` ordering workgroup and buffer memory.
+    fn barrier(&self, scope: SpvScope) -> Result<(), LowerError> {
+        let sem = MemorySemantics::ACQUIRE_RELEASE
+            | MemorySemantics::WORKGROUP_MEMORY
+            | MemorySemantics::UNIFORM_MEMORY;
+        let (s, m) = (
+            self.kc.u32_const(scope as u32),
+            self.kc.u32_const(scope as u32),
+        );
+        let sem = self.kc.u32_const(sem.bits());
+        lo(self.kc.em.borrow_mut().b.control_barrier(s, m, sem))
+    }
+
+    /// `OpMemoryBarrier` at `scope` with `order` (`SeqCst` collapses to `AcquireRelease`).
+    fn fence(&self, scope: Scope, order: MemoryOrder) -> Result<(), LowerError> {
+        let spv = match scope {
+            Scope::Subgroup => SpvScope::Subgroup,
+            Scope::Block => SpvScope::Workgroup,
+            Scope::Device => SpvScope::Device,
+            other => {
+                return Err(refuse(
+                    self.kc.kernel,
+                    format!("a fence at scope {other:?} is not lowered"),
+                ));
+            }
+        };
+        let ord = match order {
+            MemoryOrder::Acquire => MemorySemantics::ACQUIRE,
+            MemoryOrder::Release => MemorySemantics::RELEASE,
+            MemoryOrder::AcqRel | MemoryOrder::SeqCst => MemorySemantics::ACQUIRE_RELEASE,
+            other => {
+                return Err(refuse(
+                    self.kc.kernel,
+                    format!("a {other:?} fence is not lowered"),
+                ));
+            }
+        };
+        let sem = ord | MemorySemantics::WORKGROUP_MEMORY | MemorySemantics::UNIFORM_MEMORY;
+        let (s, sem) = (self.kc.u32_const(spv as u32), self.kc.u32_const(sem.bits()));
+        lo(self.kc.em.borrow_mut().b.memory_barrier(s, sem))
     }
 
     /// `Barrier` (block or subgroup, full) and `Fence`.
@@ -531,7 +563,7 @@ impl Kc<'_> {
             } => self.barrier(SpvScope::Subgroup),
             Stmt::Fence { scope, order } => self.fence(*scope, *order),
             other => Err(refuse(
-                self.kernel,
+                self.kc.kernel,
                 format!(
                     "`Stmt::{}` at this scope or kind is not lowered (v1: full Barrier at block or subgroup scope)",
                     stmt_name(other)
@@ -627,22 +659,23 @@ fn begin_body<'k>(
     let kc = Kc {
         kernel,
         em,
-        u32_t: m.u32_t,
-        vec3: m.vec3,
-        local_id: m.local_id,
-        group_id: m.group_id,
-        subgroup: m.subgroup,
+        builtins: Builtins {
+            u32_t: m.u32_t,
+            vec3: m.vec3,
+            local_id: m.local_id,
+            group_id: m.group_id,
+            subgroup: m.subgroup,
+            block,
+            grid,
+        },
         params: m.params,
         bufs: m.bufs,
         buf_elem: m.buf_elem,
         local_ty,
         allocs: m.allocs,
         locals,
-        block,
-        grid,
         loops: RefCell::new(Vec::new()),
-        wide_atomics: std::cell::Cell::new(false),
-        float_atomics: std::cell::Cell::new(false),
+        declared: atomic::Declared::default(),
         calls: None,
     };
     Ok((kc, main))
@@ -675,8 +708,8 @@ fn finish(
     if let Some(instances) = instances {
         kc.functions(instances)?;
     }
-    let mut interface = vec![kc.local_id, kc.group_id];
-    interface.extend(kc.subgroup.into_iter().flatten());
+    let mut interface = vec![kc.builtins.local_id, kc.builtins.group_id];
+    interface.extend(kc.builtins.subgroup.into_iter().flatten());
     let mut e = kc.em.into_inner();
     e.b.entry_point(ExecutionModel::GLCompute, main, &kernel.name, interface);
     e.b.execution_mode(main, ExecutionMode::LocalSize, block);
