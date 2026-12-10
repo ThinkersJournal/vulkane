@@ -636,6 +636,20 @@ fn test_max_push_constants_size_meets_spec_minimum() {
 }
 
 #[test]
+fn test_compute_limits_meet_spec_minimums() {
+    let Some((_inst, physical, _dev, _q, _qf)) = compute_or_skip() else {
+        return;
+    };
+    let props = physical.properties();
+    let [x, y, z] = props.max_compute_work_group_size();
+    assert!(x >= 128 && y >= 128 && z >= 64, "got [{x}, {y}, {z}]");
+    let invocations = props.max_compute_work_group_invocations();
+    assert!(invocations >= 128, "spec minimum is 128, got {invocations}");
+    let shared = props.max_compute_shared_memory_size();
+    assert!(shared >= 16384, "spec minimum is 16384 bytes, got {shared}");
+}
+
+#[test]
 fn test_pipeline_layout_with_push_constants() {
     let Some((_inst, _physical, device, _q, _qf)) = compute_or_skip() else {
         return;
