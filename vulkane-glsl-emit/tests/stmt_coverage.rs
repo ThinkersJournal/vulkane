@@ -252,3 +252,25 @@ fn the_coverage_table_reports_launch_grid_as_a_board_539_decline() {
     let note = not_lowered_note(stmt).expect("a declined statement has a note");
     assert!(note.contains("board 539"), "{note}");
 }
+
+/// A constant outside the `i64` range is a typed refusal that names it, never a truncated literal;
+/// the same kernel with a constant that fits lowers.
+#[test]
+fn a_constant_outside_the_i64_range_is_refused_not_truncated() {
+    use unpopped::backend::Backend as _;
+    use unpopped_vocab::ElementKind::U64;
+    use vulkane_test_support::wide_const_kernel::kernel;
+    let too_big = i128::from(i64::MAX) + 1;
+    match vulkane_glsl_emit::Glsl.lower_kernel(&kernel(U64, too_big)) {
+        Err(e) => assert!(
+            format!("{e:?}").contains(&format!(
+                "ConstInt({too_big}, U64) is outside the i64 range"
+            )),
+            "the refusal must name the constant: {e:?}"
+        ),
+        Ok(g) => panic!("{too_big} was lowered, so it was truncated:\n{}", g.source),
+    }
+    vulkane_glsl_emit::Glsl
+        .lower_kernel(&kernel(U64, i128::from(i64::MAX)))
+        .expect("the control: a constant that fits lowers");
+}

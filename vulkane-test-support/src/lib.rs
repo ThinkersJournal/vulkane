@@ -34,4 +34,5 @@ pub mod reverse_kernel;
 pub mod stmt_kernel;
 pub mod subgroup_kernel;
 pub mod vector_kernel;
+pub mod wide_const_kernel;
 pub mod wide_kernel;

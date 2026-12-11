@@ -242,3 +242,25 @@ fn the_coverage_table_agrees_with_this_emitter_on_every_ruled_collective() {
         assert!(lowered.is_ok(), "{name}: the emitter ({lowered:?})");
     }
 }
+
+/// A constant outside the `i64` range is a typed refusal that names it, never a truncated literal;
+/// the same kernel with a constant that fits lowers.
+#[test]
+fn a_constant_outside_the_i64_range_is_refused_not_truncated() {
+    use unpopped::backend::Backend as _;
+    use unpopped_vocab::ElementKind::U64;
+    use vulkane_test_support::wide_const_kernel::kernel;
+    let too_big = i128::from(i64::MAX) + 1;
+    match vulkane_msl_emit::Msl.lower_kernel(&kernel(U64, too_big)) {
+        Err(e) => assert!(
+            format!("{e:?}").contains(&format!(
+                "ConstInt({too_big}, U64) is outside the i64 range"
+            )),
+            "the refusal must name the constant: {e:?}"
+        ),
+        Ok(g) => panic!("{too_big} was lowered, so it was truncated:\n{}", g.source),
+    }
+    vulkane_msl_emit::Msl
+        .lower_kernel(&kernel(U64, i128::from(i64::MAX)))
+        .expect("the control: a constant that fits lowers");
+}

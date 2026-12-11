@@ -26,7 +26,7 @@ use std::fmt::Write;
 
 use unpopped::backend::VectorOp;
 use unpopped::exec::{ExecId, Scope};
-use unpopped::ir::{BinaryOp, ReduceOp, RoundMode};
+use unpopped::ir::{BinaryOp, ReduceOp, RoundMode, UnaryOp};
 use unpopped::kernel::{AtomicOp, BufferRole, CollectiveKind, MemoryOrder, ShuffleMode, VoteKind};
 use unpopped::kernel_interface::ParamsBlock;
 use unpopped_vocab::ElementKind;
@@ -49,6 +49,20 @@ fn axis(a: u8) -> Option<char> {
     ["x", "y", "z"]
         .get(usize::from(a))
         .and_then(|s| s.chars().next())
+}
+
+/// The bits of an 8- or 16-bit integer type; `None` for any other.
+fn width(e: ElementKind) -> Option<u32> {
+    match e {
+        ElementKind::I8 | ElementKind::U8 => Some(8),
+        ElementKind::I16 | ElementKind::U16 => Some(16),
+        _ => None,
+    }
+}
+
+/// Whether a value of integer type `e` is held in an `i32`.
+fn is_signed(e: ElementKind) -> bool {
+    matches!(e, ElementKind::I8 | ElementKind::I16 | ElementKind::I32)
 }
 
 /// The element type of a buffer or array: `atomic<T>` when the kernel applies an atomic to it.
@@ -75,12 +89,16 @@ impl WgslKernel {
             } else {
                 "read_write"
             };
+            // An 8- or 16-bit buffer is its bytes in `u32` words, atomic when written (see `packed_store`).
+            let elem = if width(b.elem).is_some() {
+                element("u32", b.role != BufferRole::Read)
+            } else {
+                element(t, b.atomic)
+            };
             let _ = writeln!(
                 s,
-                "@group(0) @binding({}) var<storage, {access}> {}: array<{}>;",
-                b.binding,
-                b.name,
-                element(t, b.atomic)
+                "@group(0) @binding({}) var<storage, {access}> {}: array<{elem}>;",
+                b.binding, b.name
             );
         }
         if let Some(p) = &self.params {
@@ -134,14 +152,23 @@ impl Dialect for WgslKernel {
         Some(at)
     }
 
+    fn int_bits(&self, op: UnaryOp, x: &str, _signed: bool) -> Option<String> {
+        // Each takes `i32` or `u32` and returns the type it was given.
+        let f = match op {
+            UnaryOp::Popc => "countOneBits",
+            UnaryOp::Brev => "reverseBits",
+            _ => return None,
+        };
+        Some(format!("{f}({x})"))
+    }
+
     fn scalar_param(&self, param: usize) -> Option<String> {
         self.params.as_ref().map(|_| format!("params.p{param}"))
     }
 
     fn type_name(&self, t: ElementKind) -> Option<String> {
-        self.params.as_ref()?;
-        matches!(t, ElementKind::I32 | ElementKind::U32)
-            .then(|| ty(t == ElementKind::I32).to_string())
+        (matches!(t, ElementKind::I32 | ElementKind::U32) || width(t).is_some())
+            .then(|| ty(is_signed(t)).to_string())
     }
 
     fn temp_typed(&self, t: &str, name: &str, rhs: &str) -> String {
@@ -155,16 +182,70 @@ impl Dialect for WgslKernel {
         to: ElementKind,
         _round: RoundMode,
     ) -> Option<String> {
-        self.params.as_ref()?;
-        // `i32(u32)` and `u32(i32)` reinterpret the bits, so this wraps.
-        let word = |t| matches!(t, ElementKind::I32 | ElementKind::U32);
-        (word(from) && word(to)).then(|| format!("{}({x})", ty(to == ElementKind::I32)))
+        // `i32(u32)` and `u32(i32)` reinterpret the bits, so this wraps. A narrow value is already extended in its
+        // word; narrowing takes the low bits, and `extractBits` extends them by the signedness it is given.
+        let int = |t| matches!(t, ElementKind::I32 | ElementKind::U32) || width(t).is_some();
+        if !int(from) || !int(to) {
+            return None;
+        }
+        let word = format!("{}({x})", ty(is_signed(to)));
+        Some(match width(to) {
+            Some(bits) => format!("extractBits({word}, 0u, {bits}u)"),
+            None => word,
+        })
     }
 
-    fn narrow_refusal(&self) -> Option<&'static str> {
-        Some(
-            "WGSL has no 8- or 16-bit integer types (its scalar types are `i32`, `u32`, `f32`, `bool` and, with `enable f16;`, `f16`), so such a buffer or local cannot be spelled; the data would have to be packed into `u32` words, which is a rewrite of the access, not a decline",
-        )
+    fn narrow_ints(&self) -> bool {
+        true
+    }
+
+    fn packed_narrow(&self) -> bool {
+        true
+    }
+
+    fn packed_load(
+        &self,
+        name: &str,
+        index: &str,
+        elem: ElementKind,
+        writable: bool,
+    ) -> Option<String> {
+        let bits = width(elem)?;
+        let per = 32 / bits;
+        let at = format!("{name}[u32({index}) / {per}u]");
+        let word = if writable {
+            format!("atomicLoad(&{at})")
+        } else {
+            at
+        };
+        let word = if is_signed(elem) {
+            format!("bitcast<i32>({word})")
+        } else {
+            word
+        };
+        Some(format!(
+            "extractBits({word}, (u32({index}) % {per}u) * {bits}u, {bits}u)"
+        ))
+    }
+
+    /// Two atomics, clearing the element's bits and then setting them, so a store to a neighbouring element of the
+    /// same word is never lost. Two invocations storing to ONE element is a data race in the IR already.
+    fn packed_store(
+        &self,
+        name: &str,
+        index: &str,
+        elem: ElementKind,
+        value: &str,
+    ) -> Option<Vec<String>> {
+        let bits = width(elem)?;
+        let per = 32 / bits;
+        let mask = (1u32 << bits) - 1;
+        let at = format!("&{name}[u32({index}) / {per}u]");
+        let shift = format!("((u32({index}) % {per}u) * {bits}u)");
+        Some(vec![
+            format!("atomicAnd({at}, ~({mask}u << {shift}));"),
+            format!("atomicOr({at}, (u32({value}) & {mask}u) << {shift});"),
+        ])
     }
 
     fn float_refusal(&self) -> Option<&'static str> {
@@ -210,12 +291,12 @@ impl Dialect for WgslKernel {
             let init = layout
                 .spec_init(i)
                 .map_or_else(|| self.lit(0, layout.signed), str::to_string);
-            // A viewed kernel's counters and extents keep their own signedness.
+            // A viewed kernel's counters and extents keep their own signedness, as does an 8- or 16-bit local.
             let own = layout
                 .local_elems
                 .get(i)
-                .filter(|_| self.params.is_some())
-                .map(|e| *e == ElementKind::I32);
+                .filter(|e| self.params.is_some() || width(**e).is_some())
+                .map(|e| is_signed(*e));
             let (t, init) = match own {
                 Some(signed) => (ty(signed), self.lit(0, signed)),
                 None => (t, init),

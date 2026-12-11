@@ -102,8 +102,25 @@ impl Spell<'_> {
                 "float unary op {op:?} is not lowered in {} (exact ops only: Neg, Abs, Sqr, Floor, Ceil, Trunc, Round; Sqrt, Recip, Rsqrt and the transcendentals have a Vulkan bound looser than the contract tier)",
                 self.d.name()
             )),
-            None => declined(format!("unary op {op:?} is not lowered (integer kernels)")),
+            None => match self.int_bits(op, x) {
+                Some(s) => Ok(Spelling::Spelled(s)),
+                None => declined(format!(
+                    "unary op {op:?} is not lowered in {} for this integer kernel (Popc and Brev only, where the dialect spells them and every value is a 32-bit scalar)",
+                    self.d.name()
+                )),
+            },
         }
+    }
+
+    /// The dialect's bit operation, in a kernel where the operand can only be a 32-bit scalar: the seam carries no
+    /// operand type, and an 8-, 16- or 64-bit one would count the wrong number of bits.
+    fn int_bits(&self, op: UnaryOp, x: &str) -> Option<String> {
+        let word = matches!(self.kernel.compute, ElementKind::I32 | ElementKind::U32)
+            && !self.sc.narrow
+            && !self.sc.viewed
+            && self.kernel.locals.iter().all(|l| l.lanes == 1);
+        word.then(|| self.d.int_bits(op, x, self.sc.signed))
+            .flatten()
     }
 
     /// A float literal, exact at `f32`, or a decline.

@@ -12,7 +12,7 @@ use unpopped_vocab::ElementKind;
 use crate::accuracy::{arith_refusal, binary_refusal, unary_refusal};
 use crate::cast::Rte;
 use crate::family::Family;
-use crate::operands::is_wide_value;
+use crate::operands::{is_wide_value, type_of};
 
 /// GLSL.std.450 instruction numbers this backend uses, from `extinst.glsl.std.450.grammar.json`
 /// (SPIR-V Headers, Vulkan SDK 1.4.350). `rspirv` 0.13 ships no enum for them.
@@ -646,7 +646,25 @@ impl FloatOps<'_> {
         }
     }
 
+    /// `Popc` or `Brev` of a 32-bit integer scalar of the compute type, or `None` for anything else: a
+    /// vector, another width (the operand's own type is read, so a narrow value cannot pass) or another op.
+    fn int_bits(&mut self, op: UnaryOp, x: Word) -> Result<Option<Word>, LowerError> {
+        let t = self.em.t;
+        if !matches!(self.em.fam, Family::I32 | Family::U32) || type_of(&self.em.b, x) != Some(t) {
+            return Ok(None);
+        }
+        let r = match op {
+            UnaryOp::Popc => lo(self.em.b.bit_count(t, None, x))?,
+            UnaryOp::Brev => lo(self.em.b.bit_reverse(t, None, x))?,
+            _ => return Ok(None),
+        };
+        Ok(Some(r))
+    }
+
     pub(crate) fn unary(&mut self, op: UnaryOp, x: Word) -> Result<Spelling, LowerError> {
+        if let Some(r) = self.int_bits(op, x)? {
+            return Ok(sp(r));
+        }
         if !self.em.fam.is_float() {
             return Ok(decline_unary(
                 op,

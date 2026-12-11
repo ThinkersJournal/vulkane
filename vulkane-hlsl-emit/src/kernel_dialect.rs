@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The HLSL spellings the shared walker (`vulkane-kernel-text`) asks for, for the two families
-//! `fishstringer-slang-emit` declines: a 32-bit integer kernel holding 16-bit integer buffers or
-//! locals (`I16`/`U16`, ROADMAP row 8e), and the `I64`/`U64` kernels it does not lower, atomics
-//! included (rows 8d, 8e).
+//! `fishstringer-slang-emit` declines: a 32-bit integer kernel holding 8- or 16-bit integer buffers or
+//! locals (ROADMAP row 8e), and the `I64`/`U64` kernels it does not lower, atomics included
+//! (rows 8d, 8e).
 //!
 //! `dxc` compiles `int16_t`/`uint16_t` with `-enable-16bit-types` (SPIR-V `Int16` and
-//! `StorageBuffer16BitAccess`), and has no 8-bit integer type at all, so an `I8`/`U8` kernel stays a
-//! typed decline, named, with the reason. The compute dtype stays 32-bit: a 16-bit value is reached
-//! and left through a wrapping `Cast`, exactly as in the GLSL and SPIR-V arms.
+//! `StorageBuffer16BitAccess`), and has no 8-bit integer type at all, so a kernel holding an `I8` or
+//! `U8` keeps every narrow buffer, 16-bit ones too, as its bytes in `uint` words
+//! ([`Dialect::packed_narrow`]) and needs neither the flag nor a device feature. The compute dtype
+//! stays 32-bit: a narrow value is reached and left through a wrapping `Cast`, exactly as in the other
+//! arms.
 //!
 //! **Gaps stated, not hidden:** atomics only in a 64-bit kernel (`Interlocked*`, relaxed), no subgroup
 //! ids, no scalar parameters (a specialization constant would be declared here but is untested, so it
@@ -28,8 +30,8 @@ use vulkane_kernel_text::{BIT_OPS, COMPARISONS, Dialect, Layout, operator};
 /// The `dxc` flag a 16-bit integer kernel needs: without it `int16_t` is a 32-bit alias.
 const FLAG_16BIT: &str = "-enable-16bit-types";
 
-/// The HLSL dialect of [`vulkane_kernel_text::lower_kernel`]: 32-bit integer kernels with 16-bit
-/// storage, or (`wide`) `I64`/`U64` kernels.
+/// The HLSL dialect of [`vulkane_kernel_text::lower_kernel`]: 32-bit integer kernels with 8- or
+/// 16-bit storage, or (`wide`) `I64`/`U64` kernels.
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct HlslKernel {
     wide: bool,
@@ -37,6 +39,8 @@ pub(crate) struct HlslKernel {
     signed: bool,
     /// Whether a 32-bit integer kernel has a 64-bit local (an element index).
     index64: bool,
+    /// Whether narrow buffers are packed in `uint` words: the kernel holds an 8-bit type.
+    packed: bool,
 }
 
 /// Whether `kernel` is a 32-bit integer kernel with a 64-bit local (ROADMAP row 8h).
@@ -87,16 +91,20 @@ pub(crate) fn narrow_elems(kernel: &KernelFn) -> Vec<ElementKind> {
         .collect()
 }
 
-/// The extra `dxc` arguments `kernel` needs (beyond `-T cs_6_2 -E <entry> -spirv`): `-enable-16bit-types`
-/// when it holds a 16-bit integer buffer or local, none otherwise.
-pub(crate) fn dxc_args(kernel: &KernelFn) -> &'static [&'static str] {
-    if narrow_elems(kernel)
+fn has_8bit(narrow: &[ElementKind]) -> bool {
+    narrow
         .iter()
-        .any(|t| matches!(t, ElementKind::I16 | ElementKind::U16))
-    {
-        &[FLAG_16BIT]
-    } else {
+        .any(|t| matches!(t, ElementKind::I8 | ElementKind::U8))
+}
+
+/// The extra `dxc` arguments `kernel` needs (beyond `-T cs_6_2 -E <entry> -spirv`): `-enable-16bit-types`
+/// when it holds a 16-bit integer buffer or local and no 8-bit one, none otherwise.
+pub(crate) fn dxc_args(kernel: &KernelFn) -> &'static [&'static str] {
+    let narrow = narrow_elems(kernel);
+    if narrow.is_empty() || has_8bit(&narrow) {
         &[]
+    } else {
+        &[FLAG_16BIT]
     }
 }
 
@@ -109,25 +117,19 @@ pub(crate) fn lower(
     let decline = |detail: String| LowerError::UnsupportedKernel {
         detail: format!("{backend} backend: {detail} (kernel `{}`)", kernel.name),
     };
-    if let Some(e) = narrow
-        .iter()
-        .find(|t| matches!(t, ElementKind::I8 | ElementKind::U8))
-    {
-        return Err(decline(format!(
-            "a {e:?} buffer or local is not lowered: dxc has no 8-bit integer type (`int8_t` and `uint8_t` are undeclared, with or without `-enable-16bit-types`)"
-        )));
-    }
     if kernel
         .params
         .iter()
         .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
     {
         return Err(decline(
-            "a scalar parameter beside a 16-bit integer buffer is not lowered in HLSL".to_string(),
+            "a scalar parameter beside an 8- or 16-bit integer buffer is not lowered in HLSL"
+                .to_string(),
         ));
     }
     let dialect = HlslKernel {
         index64: has_index64(kernel),
+        packed: has_8bit(narrow),
         ..HlslKernel::default()
     };
     vulkane_kernel_text::lower_kernel(&dialect, kernel)
@@ -163,7 +165,7 @@ pub(crate) fn lower_wide(kernel: &KernelFn) -> Option<GeneratedKernel> {
     let dialect = HlslKernel {
         wide: true,
         signed: kernel.compute == ElementKind::I64,
-        index64: false,
+        ..HlslKernel::default()
     };
     vulkane_kernel_text::lower_kernel(&dialect, kernel).ok()
 }
@@ -177,13 +179,17 @@ fn long_ty(elem: ElementKind) -> Option<&'static str> {
     }
 }
 
-/// The HLSL type of a 16-bit integer element.
-fn narrow_ty(elem: ElementKind) -> Option<&'static str> {
+/// The width in bits of an 8- or 16-bit integer element.
+fn narrow_bits(elem: ElementKind) -> Option<u32> {
     match elem {
-        ElementKind::I16 => Some("int16_t"),
-        ElementKind::U16 => Some("uint16_t"),
+        ElementKind::I8 | ElementKind::U8 => Some(8),
+        ElementKind::I16 | ElementKind::U16 => Some(16),
         _ => None,
     }
+}
+
+fn narrow_signed(elem: ElementKind) -> bool {
+    matches!(elem, ElementKind::I8 | ElementKind::I16)
 }
 
 fn axis(a: u8) -> Option<char> {
@@ -203,6 +209,20 @@ impl HlslKernel {
         }
     }
 
+    /// The HLSL type of a narrow local: the 16-bit type itself, or the 32-bit type of its signedness
+    /// when narrow values are packed.
+    fn narrow_ty(self, elem: ElementKind) -> Option<&'static str> {
+        if self.packed {
+            narrow_bits(elem).map(|_| if narrow_signed(elem) { "int" } else { "uint" })
+        } else {
+            match elem {
+                ElementKind::I16 => Some("int16_t"),
+                ElementKind::U16 => Some("uint16_t"),
+                _ => None,
+            }
+        }
+    }
+
     fn declarations(self, layout: &Layout) -> String {
         let t = self.ty(layout.signed);
         let mut s = String::new();
@@ -212,7 +232,11 @@ impl HlslKernel {
             } else {
                 "RWStructuredBuffer"
             };
-            let bt = narrow_ty(b.elem).unwrap_or(t);
+            let bt = match self.narrow_ty(b.elem) {
+                Some(_) if self.packed => "uint",
+                Some(nt) => nt,
+                None => t,
+            };
             let _ = writeln!(
                 s,
                 "[[vk::binding({}, 0)]] {class}<{bt}> {};",
@@ -259,7 +283,9 @@ impl Dialect for HlslKernel {
         let name = match t {
             ElementKind::I32 => "int",
             ElementKind::U32 => "uint",
-            other => narrow_ty(other).or_else(|| long_ty(other).filter(|_| self.index64))?,
+            other => self
+                .narrow_ty(other)
+                .or_else(|| long_ty(other).filter(|_| self.index64))?,
         };
         Some(name.to_string())
     }
@@ -282,12 +308,67 @@ impl Dialect for HlslKernel {
     ) -> Option<String> {
         // A C-style cast between integer widths: truncating (wrapping) to 16 bits, sign-extending a
         // signed 16-bit source and zero-extending an unsigned one when widening.
+        if let Some(bits) = narrow_bits(to).filter(|_| self.packed) {
+            // A packed narrow value is held already extended: take the low bits and extend them.
+            return Some(if narrow_signed(to) {
+                let up = 32 - bits;
+                format!("(((int)((uint)({x}) << {up})) >> {up})")
+            } else {
+                format!("(((uint)({x})) & {}u)", (1u32 << bits) - 1)
+            });
+        }
         let target = match to {
             ElementKind::I32 => "int",
             ElementKind::U32 => "uint",
-            other => narrow_ty(other).or_else(|| long_ty(other).filter(|_| self.index64))?,
+            other => self
+                .narrow_ty(other)
+                .or_else(|| long_ty(other).filter(|_| self.index64))?,
         };
         Some(format!("(({target})({x}))"))
+    }
+
+    fn packed_narrow(&self) -> bool {
+        self.packed
+    }
+
+    fn packed_load(
+        &self,
+        name: &str,
+        index: &str,
+        elem: ElementKind,
+        _writable: bool,
+    ) -> Option<String> {
+        let bits = narrow_bits(elem)?;
+        let per = 32 / bits;
+        let word = format!("{name}[(uint)({index}) / {per}u]");
+        let shift = format!("(((uint)({index}) % {per}u) * {bits}u)");
+        Some(if narrow_signed(elem) {
+            // Move the element to the top of the word, then shift back arithmetically.
+            let up = 32 - bits;
+            format!("(((int)({word} << ({up}u - {shift}))) >> {up})")
+        } else {
+            format!("(({word} >> {shift}) & {}u)", (1u32 << bits) - 1)
+        })
+    }
+
+    /// Two atomics, clearing the element's bits and then setting them, so a store to a neighbouring element of the
+    /// same word is never lost. Two invocations storing to ONE element is a data race in the IR already.
+    fn packed_store(
+        &self,
+        name: &str,
+        index: &str,
+        elem: ElementKind,
+        value: &str,
+    ) -> Option<Vec<String>> {
+        let bits = narrow_bits(elem)?;
+        let per = 32 / bits;
+        let mask = (1u32 << bits) - 1;
+        let at = format!("{name}[(uint)({index}) / {per}u]");
+        let shift = format!("(((uint)({index}) % {per}u) * {bits}u)");
+        Some(vec![
+            format!("InterlockedAnd({at}, ~({mask}u << {shift}));"),
+            format!("InterlockedOr({at}, ((uint)({value}) & {mask}u) << {shift});"),
+        ])
     }
 
     fn function(
@@ -329,12 +410,13 @@ impl Dialect for HlslKernel {
         let [x, y, z] = layout.block;
         let mut s =
             String::from("// Generated by vulkane-hlsl-emit (lower_kernel): do not edit.\n");
-        let sixteen = layout
-            .buffers
-            .iter()
-            .map(|b| b.elem)
-            .chain(layout.local_elems.iter().copied())
-            .any(|e| narrow_ty(e).is_some());
+        let sixteen = !self.packed
+            && layout
+                .buffers
+                .iter()
+                .map(|b| b.elem)
+                .chain(layout.local_elems.iter().copied())
+                .any(|e| self.narrow_ty(e).is_some());
         if sixteen {
             s.push_str("// dxc: -enable-16bit-types\n");
         }
@@ -346,7 +428,12 @@ impl Dialect for HlslKernel {
             layout.name
         );
         for i in 0..layout.locals {
-            if let Some(nt) = layout.local_elems.get(i).copied().and_then(narrow_ty) {
+            if let Some(nt) = layout
+                .local_elems
+                .get(i)
+                .copied()
+                .and_then(|e| self.narrow_ty(e))
+            {
                 let _ = writeln!(s, "    {nt} l{i} = ({nt})0;");
             } else if let Some(lt) = layout
                 .local_elems

@@ -181,6 +181,37 @@ pub trait Dialect {
     fn narrow_ints(&self) -> bool {
         false
     }
+    /// Whether this dialect has no 8- or 16-bit types of its own and keeps such a buffer packed in 32-bit words, its
+    /// locals holding the value sign- or zero-extended (only asked when [`Self::narrow_ints`] is true). The walker then
+    /// reaches a buffer element through [`Self::packed_load`] and [`Self::packed_store`], and declines a condition or a
+    /// collective on a narrow value (an operator on one is refused for every dialect without an integer seam), so a
+    /// value meets arithmetic only after a `Cast`.
+    /// [`Self::convert`] must return a narrow result already extended. The default is no.
+    fn packed_narrow(&self) -> bool {
+        false
+    }
+    /// The value of element `index` of the packed buffer `name` of 8- or 16-bit type `elem`; `writable` says the kernel
+    /// may store to it. Element `i` is the bytes at `i * size`, little-endian, as a native narrow buffer holds it.
+    fn packed_load(
+        &self,
+        _name: &str,
+        _index: &str,
+        _elem: ElementKind,
+        _writable: bool,
+    ) -> Option<String> {
+        None
+    }
+    /// The lines storing `value` to element `index` of the packed buffer `name`, leaving every other element of the
+    /// word as it was, including one another invocation is storing to.
+    fn packed_store(
+        &self,
+        _name: &str,
+        _index: &str,
+        _elem: ElementKind,
+        _value: &str,
+    ) -> Option<Vec<String>> {
+        None
+    }
     /// Whether this dialect instance lowers float kernels (`F32`, or `F64` when [`Self::double`]). The default is no: such a kernel is then a
     /// typed decline naming the dialect. A dialect that says yes spells [`Self::lit_float`],
     /// [`Self::float_unary`] and [`Self::float_minmax`], keeps every float add, subtract and multiply
@@ -258,6 +289,11 @@ pub trait Dialect {
         _to: ElementKind,
         _round: RoundMode,
     ) -> Option<String> {
+        None
+    }
+    /// `Popc` or `Brev` of the 32-bit integer `x` (`signed` says which one), with a result of the same type:
+    /// the set bits, or the bits in reverse order. `None` when not spelled. The walker asks only in a kernel whose every value is a 32-bit scalar.
+    fn int_bits(&self, _op: UnaryOp, _x: &str, _signed: bool) -> Option<String> {
         None
     }
     /// A float unary op on `x`, or `None` when there is no exact spelling (the walker declines by name).
@@ -469,6 +505,13 @@ pub trait Dialect {
     }
     /// A memory fence at `scope`, or `None` when the dialect has none without a barrier.
     fn fence(&self, scope: Scope, order: MemoryOrder) -> Option<String>;
+}
+
+pub(crate) fn is_narrow_int(t: ElementKind) -> bool {
+    matches!(
+        t,
+        ElementKind::I8 | ElementKind::U8 | ElementKind::I16 | ElementKind::U16
+    )
 }
 
 pub(crate) fn is_fp8(t: ElementKind) -> bool {

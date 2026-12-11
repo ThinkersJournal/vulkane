@@ -19,9 +19,10 @@ use unpopped::kernel::KernelFn;
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 use vulkane_test_support::{
-    atomic_kernel, bf16_kernel, call_kernel, collective_kernel, div_kernel,
+    atomic_kernel, bf16_kernel, bitop_kernel, call_kernel, collective_kernel, div_kernel,
     float_collective_kernel, float_kernel, flow_kernel, grid_kernel, half_kernel, masked_kernel,
-    narrow_kernel, private_kernel, reverse_kernel, subgroup_kernel, vector_kernel, wide_kernel,
+    narrow_kernel, paged_kernel, private_kernel, raw_kernel, reverse_kernel, subgroup_kernel,
+    vector_kernel, wide_kernel,
 };
 
 const SENTINEL: u32 = 0xAAAA_AAAA;
@@ -497,8 +498,86 @@ fn fma_cases(v: &mut Vec<Case>) {
     }
 }
 
+/// `Popc` and `Brev` at `I32` and `U32` over zero, all ones, the signed extremes and every single bit. Each
+/// mutant is a near miss that must differ: zeros counted for ones, bytes reversed for bits.
+fn bit_cases(v: &mut Vec<Case>) {
+    for (op_name, op) in bitop_kernel::LOWERED {
+        for (ty, tag) in [(ElementKind::I32, "i32"), (ElementKind::U32, "u32")] {
+            let data = bitop_kernel::data();
+            let want = data
+                .iter()
+                .map(|&x| bitop_kernel::expected(op, x))
+                .collect();
+            let mutant = data
+                .iter()
+                .map(|&x| match op_name {
+                    "Popc" => x.count_zeros(),
+                    _ => x.swap_bytes(),
+                })
+                .collect();
+            let name = format!("bit_{}_{tag}", op_name.to_lowercase());
+            for (name, check) in [
+                (name.clone(), eq_words(want)),
+                (format!("{name}_vs_mutant"), differs_from(eq_words(mutant))),
+            ] {
+                v.push(Case {
+                    name,
+                    kernel: bitop_kernel::kernel(op, ty),
+                    grid: Some([1, 1, 1]),
+                    inputs: vec![data.clone()],
+                    out_cells: data.len(),
+                    check,
+                });
+            }
+        }
+    }
+}
+
+/// Row 8h: the paged gather (a `U64` element index through a page table) and the byte-addressed places. Each mutant
+/// is the near miss: a gather that skips the table, and a kernel that never reads its mirror thread's cell.
+fn indirection_cases(v: &mut Vec<Case>) {
+    let paged: Vec<u32> = (0..paged_kernel::THREADS)
+        .map(paged_kernel::expected)
+        .collect();
+    let mirrored: Vec<u32> = (0..raw_kernel::THREADS).map(raw_kernel::expected).collect();
+    let unmirrored: Vec<u32> = mirrored.iter().rev().copied().collect();
+    for (name, kernel, inputs, want, mutant) in [
+        (
+            "paged_gather",
+            paged_kernel::paged_kernel(),
+            vec![paged_kernel::table(), paged_kernel::data()],
+            paged,
+            paged_kernel::data(),
+        ),
+        (
+            "raw_places",
+            raw_kernel::raw_kernel(),
+            vec![raw_kernel::data()],
+            mirrored,
+            unmirrored,
+        ),
+    ] {
+        let out_cells = want.len();
+        for (name, check) in [
+            (name.to_string(), eq_words(want)),
+            (format!("{name}_vs_mutant"), differs_from(eq_words(mutant))),
+        ] {
+            v.push(Case {
+                name,
+                kernel: kernel.clone(),
+                grid: Some([1, 1, 1]),
+                inputs: inputs.clone(),
+                out_cells,
+                check,
+            });
+        }
+    }
+}
+
 fn cases() -> Vec<Case> {
     let mut v = Vec::new();
+    indirection_cases(&mut v);
+    bit_cases(&mut v);
     fma_cases(&mut v);
     call_cases(&mut v);
     float_vector_cases(&mut v);
