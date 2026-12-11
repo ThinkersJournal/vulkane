@@ -1,6 +1,6 @@
 [package]
 name         = "vulkane-msl-emit"
-version = "0.44.6"
+version = "0.45.0"
 edition      = "2024"
 rust-version = "1.85"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
@@ -16,7 +16,7 @@ include      = ["src/**", "README.md", "LICENSE-*"]
 [dependencies]
 unpopped       = "~0.91.2"
 unpopped-vocab = "~0.91.2"
-vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.44" }
+vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.45" }
 
 [dev-dependencies]
 # The published decline fixtures (ROADMAP 9h): the checker's divergent-placement refusals for the subgroup collectives.

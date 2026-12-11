@@ -1,6 +1,6 @@
 [package]
 name         = "vulkane-hlsl-emit"
-version      = "0.44.6"
+version      = "0.45.0"
 edition      = "2024"
 rust-version = "1.85"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
@@ -18,7 +18,7 @@ unpopped            = "~0.91.2"
 unpopped-vocab      = "~0.91.2"
 # FishStringer owns Slang (CireSnave 2026-11-06). `~` not `^`: this crate asserts the emitter's output shape.
 fishstringer-slang-emit = "~0.24.1"
-vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.44" }
+vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.45" }
 
 [dev-dependencies]
 # The published decline fixtures (ROADMAP 9h): one checker-valid kernel or module per `Stmt` variant.
