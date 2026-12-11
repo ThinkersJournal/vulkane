@@ -157,6 +157,15 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::MaskedLoad { .. }
         | Stmt::MaskedStore { .. }
         | Stmt::SetPtr { .. }
+        | Stmt::LetGroup { .. }
+        | Stmt::AssignGroup { .. }
+        | Stmt::StoreAggregate { .. }
+        | Stmt::Trap
+        | Stmt::Print { .. }
+        | Stmt::Sleep { .. }
+        | Stmt::Sample { .. }
+        | Stmt::MatVec { .. }
+        | Stmt::OuterAccumulate { .. }
         | Stmt::Break
         | Stmt::Continue
         | Stmt::Return

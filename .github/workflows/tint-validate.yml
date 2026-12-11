@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Advisory WGSL validation with Dawn's `tint` (ROADMAP 8t). Not in branch protection. Runs on pull_request and by hand.
 #
-# Why: naga 30.0.2 (the latest published) rejects `enable subgroups;`, so the WGSL subgroup lowering of board 506 A is checked
+# Why: naga 31.0.1 (the latest published) rejects `enable subgroups;`, so the WGSL subgroup lowering of board 506 A is checked
 # against the WebGPU specification by text tests only. Tint is Google's WGSL compiler (the one Chrome ships).
 #
 # PROVENANCE of the binary (pinned, never "latest"): the official google/dawn GitHub release below, built by that repository's own

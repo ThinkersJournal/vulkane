@@ -7,7 +7,7 @@
 //!
 //! What this file pins: the emitted TEXT of each ruled kind (the function beside its `CollectiveKind`), the by-name declines, and the
 //! checker's divergent-placement refusals (from `unpopped::fixtures::divergent_fixtures()`, unpopped 0.60). What it does NOT pin: a WGSL
-//! compiler's verdict (naga 30.0.2 rejects `enable subgroups;`: see the last test; Tint is not installed) and behaviour on a device (the
+//! compiler's verdict (naga 31.0.1 rejects `enable subgroups;`: see the last test; Tint is not installed) and behaviour on a device (the
 //! device cases are a separate test).
 
 use unpopped::backend::{Backend, LowerError};
@@ -306,12 +306,12 @@ fn a_kernel_without_a_collective_is_unchanged_and_has_no_enable_directive() {
 
 #[test]
 fn naga_cannot_validate_subgroup_wgsl_yet_so_the_text_is_pinned_and_not_validated() {
-    // MEASURED with naga 30.0.2 (the newest on crates.io, 2026-11-26): its WGSL front end rejects `enable subgroups;` with
+    // MEASURED with naga 31.0.1 (the newest on crates.io, 2026-12-10): its WGSL front end rejects `enable subgroups;` with
     // "the `subgroups` enable-extension is not yet supported". So no module in this file is validated by a WGSL compiler here: the text is
     // pinned, and the subgroup built-ins are UNMEASURED against naga and Tint. This test fails the day naga accepts the extension,
     // which is the day the validation half of every test above can be added.
     let src = source(&kernel(U, CollectiveKind::Reduce(ReduceOp::Sum)));
-    let e = naga_accepts(&src).expect_err("naga 30.0.2 rejects the subgroups enable-extension");
+    let e = naga_accepts(&src).expect_err("naga 31.0.1 rejects the subgroups enable-extension");
     assert!(
         e.contains("subgroups") && e.contains("not yet supported"),
         "naga's refusal changed: {e}"
