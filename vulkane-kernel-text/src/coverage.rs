@@ -73,9 +73,9 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Sleep { .. }
         // Rewritten to a scalar loop before the walk, in a viewed `F32` kernel whose places share one index type.
         | Stmt::MatVec { .. } => Coverage::Lowered,
-        Stmt::Trap | Stmt::Print { .. } => Coverage::Row(
-            "ROADMAP row 9h: the device effects `Trap` and `Print` (unpopped U48) are not lowered yet",
-        ),
+        // `Print` in SPIR-V, GLSL and HLSL; WGSL and MSL decline it.
+        Stmt::Print { .. } => Coverage::Lowered,
+        Stmt::Trap => Coverage::Row("ROADMAP row 9h: the device effect `Trap` (unpopped U48) is not lowered"),
         // `Sample` of a rank-1 buffer in SPIR-V and GLSL; the other backends and rank 2 decline it.
         Stmt::Sample { .. } => Coverage::Lowered,
         Stmt::OuterAccumulate { .. } => {

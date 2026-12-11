@@ -104,6 +104,19 @@ pub(crate) fn declare_fma(source: &mut String, text: &Text) {
     }
 }
 
+/// `source` with the extension line `debugPrintfEXT` needs, after `#version`, if it calls it.
+pub(crate) fn declare_printf(source: &mut String) {
+    if !source.contains("debugPrintfEXT(") {
+        return;
+    }
+    let after_version = source
+        .find("#version")
+        .and_then(|at| source[at..].find('\n').map(|end| at + end + 1));
+    if let Some(at) = after_version {
+        source.insert_str(at, "#extension GL_EXT_debug_printf : enable\n");
+    }
+}
+
 /// `x`, `y` or `z`.
 fn axis(a: u8) -> Option<char> {
     ["x", "y", "z"]
@@ -356,6 +369,11 @@ impl Dialect for Text {
             _ => return None,
         };
         Some(format!("{f}({x})"))
+    }
+
+    fn print(&self, literal: &str, args: &[String]) -> Option<String> {
+        let args: String = args.iter().map(|a| format!(", {a}")).collect();
+        Some(format!("debugPrintfEXT({literal}{args});"))
     }
 
     fn array_length(&self, buffer: &str) -> Option<String> {

@@ -11,7 +11,7 @@
 //! Integer kernels (`I32`/`U32`): buffer parameters, static `Shared` arrays, locals, `Let`, `Load`,
 //! `Assign`, `Store`, `MaskedLoad` and `MaskedStore` (ROADMAP 9e: a guarded plain access, so the memory is not touched
 //! where the mask is false), `LetGroup`, `AssignGroup` and `StoreAggregate` (rewritten to scalar statements first),
-//! `Sleep` (omitted), `MatVec` in an `F32` kernel (rewritten to a scalar loop), `Barrier` and `Fence`, `If`, `For`, `While`, `Break`, `Continue`, `Return`, and
+//! `Sleep` (omitted), `Print` in GLSL and HLSL, `MatVec` in an `F32` kernel (rewritten to a scalar loop), `Barrier` and `Fence`, `If`, `For`, `While`, `Break`, `Continue`, `Return`, and
 //! the expressions `Local`, `ConstInt`, `Exec` (thread, block, `BlockDim`, `GridDim`), `Add`, `Sub`,
 //! `Mul`, the comparisons, `BitAnd`/`BitOr`/`BitXor`, `Shl`/`Shr` (the count masked to the width, as
 //! the SPIR-V emitter does) and `Select`. Anything else is a typed
@@ -34,6 +34,7 @@ mod dialect;
 mod expr;
 mod matvec;
 mod module;
+mod print;
 mod resolve;
 mod scalarize;
 mod scope;
@@ -51,6 +52,7 @@ pub use module::{
     Bind, Target, bind_of, bound, callee_refusal, declined_extern, instance, lower_module, name_of,
     reached, value_args, value_params,
 };
+pub use print::{PrintFormat, print_format, print_literal};
 pub use resolve::{rewrite_module_statements, rewrite_statements};
 pub use scalarize::scalarize;
 pub use vector::native_vector_kernel;

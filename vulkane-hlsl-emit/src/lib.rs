@@ -270,6 +270,9 @@ impl Backend for Hlsl {
         if patent_decline::has_lifted_collective(kernel) {
             return lower_collective_kernel(kernel);
         }
+        if kernel_dialect::has_print(kernel) {
+            return kernel_dialect::lower_print(self.name(), kernel);
+        }
         let slang = Slang
             .lower_kernel(kernel)
             .map(retarget_kernel)

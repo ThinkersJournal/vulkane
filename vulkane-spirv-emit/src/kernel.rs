@@ -46,6 +46,7 @@ mod check;
 mod declare;
 mod flow;
 mod module;
+mod print;
 mod raw;
 mod sample;
 mod views;
@@ -325,6 +326,7 @@ impl Kc<'_> {
             Stmt::Barrier { .. } | Stmt::Fence { .. } => Barriers { kc: self }.sync(s),
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { kc: self }.atomic(s),
             Stmt::Sample { .. } => self.sample(s),
+            Stmt::Print { parts } => self.print(parts),
             Stmt::If { .. }
             | Stmt::For { .. }
             | Stmt::While { .. }

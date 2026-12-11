@@ -114,7 +114,9 @@ pub fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, LowerErro
         float_atomics: false,
         params: None,
     };
-    vulkane_kernel_text::lower_module(&text, m, entry)
+    let mut generated = vulkane_kernel_text::lower_module(&text, m, entry)?;
+    dialect::declare_printf(&mut generated.source);
+    Ok(generated)
 }
 
 impl Backend for Glsl {
@@ -181,6 +183,7 @@ impl Backend for Glsl {
         }
         let mut generated = vulkane_kernel_text::lower_kernel(&text, kernel)?;
         dialect::declare_fma(&mut generated.source, &text);
+        dialect::declare_printf(&mut generated.source);
         Ok(generated)
     }
 }
