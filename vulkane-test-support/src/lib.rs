@@ -31,6 +31,7 @@ pub mod paged_kernel;
 pub mod private_kernel;
 pub mod raw_kernel;
 pub mod reverse_kernel;
+pub mod sample_kernel;
 pub mod stmt_kernel;
 pub mod subgroup_kernel;
 pub mod vector_kernel;

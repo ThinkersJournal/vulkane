@@ -21,6 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.45.1] — kernel emitters lower aggregate statements, `Sleep`, `MatVec` and `Sample`
+
+`LetGroup`, `AssignGroup`, `StoreAggregate` and aggregate field reads are rewritten to scalar statements before any
+emitter reads them. `Sleep` emits nothing. `MatVec` in a viewed `F32` kernel (one with a scalar parameter), with all
+its places indexed by one 32-bit integer type, becomes a scalar loop that stores its results after reading every
+operand. `vulkane-kernel-text` gains `rewrite_statements`, `rewrite_module_statements` and `Dialect::array_length`.
+
+`Sample` of a rank-1 buffer is lowered by SPIR-V and GLSL in an `F32` kernel with no strided view and no device calls.
+The extent is the length of the buffer's bound range, so bind exactly the buffer's elements, at least one. A coordinate
+that is not finite, or past the 32-bit integer range, reads some element of the buffer. Rank 2 and the other backends
+refuse it.
+
+`Trap`, `Print` and `OuterAccumulate` are still refused by name (ROADMAP 9h). Verified by comparing each emitter's
+output with the same kernel written in scalar statements, `MatVec`'s rewrite by running it on the CPU oracle, and
+`Sample` by running it on a device against the CPU oracle.
+
 ## [0.45.0] — **BREAKING**: unpopped ~0.91.2, fishstringer ~0.24.1 and naga 31; WGSL and MSL type puns (ROADMAP 8h)
 
 Every crate that names `unpopped`, `unpopped-vocab`, `unpopped-convert` or `unpopped-cpu-c` now requires `~0.91.2`, and

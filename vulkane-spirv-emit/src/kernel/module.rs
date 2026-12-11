@@ -191,6 +191,7 @@ pub(crate) fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, Lo
     if let Some(e) = vulkane_kernel_text::declined_extern("spirv", m, entry) {
         return Err(e);
     }
+    let m = &*vulkane_kernel_text::rewrite_module_statements(m);
     let kernel = &m.fns[entry as usize];
     let (fam, block, grid) = checked_scope(kernel)?;
     if viewed(kernel) || !matches!(kernel.compute, ElementKind::I32 | ElementKind::U32) {

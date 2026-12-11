@@ -429,3 +429,235 @@ pub fn multimem_kernels() -> Vec<(String, KernelFn)> {
     }
     out
 }
+
+/// Whole-aggregate statements (unpopped U52) beside the scalar kernel that says the same by hand: `(label, scalar,
+/// aggregate)`. Every emitter must write byte-equal code for the two, so the aggregate form is lowered as exactly the scalar
+/// statements and nothing else. The groups are `p` (locals 0, 1) and `q` (locals 2, 3), all `U32`.
+#[must_use]
+pub fn aggregate_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
+    use unpopped::kernel::{AggregateMember, GroupKind, LocalGroup};
+    let int = |v: u32| ScalarExpr::ConstInt(i128::from(v), U32);
+    let pair = |a: ScalarExpr, b: ScalarExpr| ScalarExpr::Aggregate(vec![a, b]);
+    let local = ScalarExpr::Local;
+    let kernel = |temporaries: usize, body: Vec<Stmt>| {
+        let kind = || GroupKind::Struct {
+            field_names: vec!["x".into(), "y".into()],
+        };
+        let mut k = KernelFn::new(
+            "aggregate_probe",
+            U32,
+            vec![Param::buffer("out", U32, BufferRole::ReadWrite, Some(1))],
+            vec![LocalDecl::scalar(U32); 4 + temporaries],
+            Block(body),
+        )
+        .with_group(LocalGroup::new("p", kind(), vec![0, 1]))
+        .with_group(LocalGroup::new("q", kind(), vec![2, 3]));
+        k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+        k
+    };
+    let let_ = |l: u32, init: ScalarExpr| Stmt::Let { local: l, init };
+    let set = |l: u32, value: ScalarExpr| Stmt::Assign { local: l, value };
+    let declare_p = || Stmt::LetGroup {
+        group: 0,
+        value: pair(int(1), int(2)),
+    };
+    let raw = |offset: u32, value: ScalarExpr| Stmt::Store {
+        place: Place::Raw {
+            buffer: 0,
+            byte_offset: ScalarExpr::Add(Box::new(int(4)), Box::new(int(offset))),
+            elem: U32,
+        },
+        value,
+    };
+    let store_p = || Stmt::StoreAggregate {
+        buffer: 0,
+        byte_offset: int(4),
+        members: vec![AggregateMember::new(0, U32), AggregateMember::new(8, U32)],
+        value: pair(local(0), local(1)),
+    };
+    vec![
+        (
+            "declare and store",
+            kernel(
+                0,
+                vec![
+                    let_(0, int(1)),
+                    let_(1, int(2)),
+                    raw(0, local(0)),
+                    raw(8, local(1)),
+                ],
+            ),
+            kernel(0, vec![declare_p(), store_p()]),
+        ),
+        (
+            "a swap goes through temporaries",
+            kernel(
+                2,
+                vec![
+                    let_(0, int(1)),
+                    let_(1, int(2)),
+                    let_(4, local(1)),
+                    let_(5, local(0)),
+                    set(0, local(4)),
+                    set(1, local(5)),
+                    raw(0, local(0)),
+                    raw(8, local(1)),
+                ],
+            ),
+            kernel(
+                0,
+                vec![
+                    declare_p(),
+                    Stmt::AssignGroup {
+                        group: 0,
+                        value: pair(local(1), local(0)),
+                    },
+                    store_p(),
+                ],
+            ),
+        ),
+    ]
+}
+
+/// `Stmt::Sleep` (unpopped U48(b)) orders nothing and promises no duration, so every emitter here omits it: `(label,
+/// without, with)`.
+#[must_use]
+pub fn sleep_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
+    let store = |v: i64| Stmt::Store {
+        place: Place::Logical {
+            buffer: 0,
+            coords: vec![ScalarExpr::ConstInt(0, U32)],
+        },
+        value: ScalarExpr::ConstInt(i128::from(v), U32),
+    };
+    let sleep = || Stmt::Sleep {
+        nanos: ScalarExpr::ConstInt(100, U32),
+    };
+    vec![
+        ("first", kernel_with(store(7)), {
+            let mut k = kernel_with(store(7));
+            k.body.0.insert(0, sleep());
+            k
+        }),
+        (
+            "between and last",
+            {
+                let mut k = kernel_with(store(1));
+                k.body.0.push(store(2));
+                k
+            },
+            {
+                let mut k = kernel_with(store(1));
+                k.body.0.extend([sleep(), store(2), sleep()]);
+                k
+            },
+        ),
+    ]
+}
+
+/// `Stmt::MatVec` beside the scalar kernel that says the same by hand: `(label, by hand, statement)`. A 2 by 3 product
+/// with a bias, over `F32` buffers `m`, `x`, `b` and `y`.
+#[must_use]
+pub fn matvec_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
+    use unpopped::kernel::Unroll;
+    use unpopped_vocab::ElementKind::F32;
+    let int = |v: u32| ScalarExpr::ConstInt(i128::from(v), U32);
+    let local = ScalarExpr::Local;
+    let add = |a, b| ScalarExpr::Add(Box::new(a), Box::new(b));
+    let mul = |a, b| ScalarExpr::Mul(Box::new(a), Box::new(b));
+    let at = |buffer: u32, index: ScalarExpr| Place::Logical {
+        buffer,
+        coords: vec![index],
+    };
+    let kernel = |locals: Vec<LocalDecl>, allocs: Vec<AllocDecl>, body: Vec<Stmt>| {
+        let mut k = KernelFn::new(
+            "matvec_probe",
+            F32,
+            vec![
+                Param::buffer("m", F32, BufferRole::Read, Some(1)),
+                Param::buffer("x", F32, BufferRole::Read, Some(1)),
+                Param::buffer("b", F32, BufferRole::Read, Some(1)),
+                Param::buffer("y", F32, BufferRole::ReadWrite, Some(1)),
+                // A scalar parameter makes the kernel a viewed one, where index arithmetic is lowered.
+                Param::scalar("n", U32, 0),
+            ],
+            locals,
+            Block(body),
+        );
+        k.allocs = allocs;
+        k.launch = Some(LaunchShape::new([1, 1, 1], [1, 1, 1]));
+        k
+    };
+    let statement = Stmt::MatVec {
+        out: at(3, int(0)),
+        matrix: at(0, int(0)),
+        input: at(1, int(0)),
+        bias: Some(at(2, int(0))),
+        rows: 2,
+        cols: 3,
+    };
+    // Locals: 0 the scalar parameter, 1 row, 2 column, 3 the write-back row, 4 sum, 5 matrix term, 6 vector term,
+    // 7 result.
+    let counted = |l: u32, end: u32, body: Vec<Stmt>| Stmt::For {
+        local: l,
+        start: int(0),
+        end: int(end),
+        step: int(1),
+        unroll: Unroll::None,
+        body: Block(body),
+    };
+    let held = |index| Place::Alloc { alloc: 0, index };
+    let term = vec![
+        Stmt::Load {
+            local: 5,
+            place: at(0, add(int(0), add(mul(local(1), int(3)), local(2)))),
+        },
+        Stmt::Load {
+            local: 6,
+            place: at(1, add(int(0), local(2))),
+        },
+        Stmt::Assign {
+            local: 4,
+            value: add(local(4), mul(local(5), local(6))),
+        },
+    ];
+    let by_hand = vec![
+        counted(
+            1,
+            2,
+            vec![
+                Stmt::Load {
+                    local: 4,
+                    place: at(2, add(int(0), local(1))),
+                },
+                counted(2, 3, term),
+                Stmt::Store {
+                    place: held(local(1)),
+                    value: local(4),
+                },
+            ],
+        ),
+        counted(
+            3,
+            2,
+            vec![
+                Stmt::Load {
+                    local: 7,
+                    place: held(local(3)),
+                },
+                Stmt::Store {
+                    place: at(3, add(int(0), local(3))),
+                    value: local(7),
+                },
+            ],
+        ),
+    ];
+    let mut locals = vec![LocalDecl::scalar(U32); 4];
+    locals.extend(vec![LocalDecl::scalar(F32); 4]);
+    let array = AllocDecl::new("matvec0", MemorySpace::Private, F32, Extent::Static(2));
+    vec![(
+        "2 by 3 with a bias",
+        kernel(locals, vec![array], by_hand),
+        kernel(vec![LocalDecl::scalar(U32)], vec![], vec![statement]),
+    )]
+}

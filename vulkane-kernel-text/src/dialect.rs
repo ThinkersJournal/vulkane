@@ -153,6 +153,11 @@ pub trait Dialect {
     fn raw_index(&self, _byte_offset: &str) -> Option<String> {
         None
     }
+    /// The number of elements in the bound range of the buffer named `buffer`, as an `I32` expression. `None` (the
+    /// default) means the dialect reads no such length, and `Sample` stays a typed decline.
+    fn array_length(&self, _buffer: &str) -> Option<String> {
+        None
+    }
     /// The 32 bits of `x`, of type `from`, read as `to` (two different types of `I32`, `U32` and `F32`): a type pun
     /// through a byte-addressed place (ROADMAP 8h). `None` (the default) means the dialect lowers no such pun: it
     /// stays a typed decline. A dialect that spells `I32` and `U32` also gets `I32`/`U32` kernels a local of the

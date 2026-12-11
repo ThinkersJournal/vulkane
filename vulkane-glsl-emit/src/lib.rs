@@ -146,6 +146,8 @@ impl Backend for Glsl {
         })
     }
     fn lower_kernel(&self, kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
+        let resolved = vulkane_kernel_text::rewrite_statements(kernel)?;
+        let kernel = &*resolved;
         let wide = matches!(kernel.compute, ElementKind::I64 | ElementKind::U64);
         let signed = matches!(kernel.compute, ElementKind::I64);
         let float = matches!(

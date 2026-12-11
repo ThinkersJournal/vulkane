@@ -64,17 +64,23 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         // Lowered BY OMISSION (unpopped 0.64, U50): a value fact that reads and writes nothing; no emitted text.
         | Stmt::Assume { .. }
         // Lowered BY OMISSION (unpopped 0.66, U55): a scheduling hint means nothing and ignoring it is always correct.
-        | Stmt::ScheduleHint { .. } => Coverage::Lowered,
-        Stmt::LetGroup { .. } | Stmt::AssignGroup { .. } | Stmt::StoreAggregate { .. } => Coverage::Row(
-            "aggregate statements (unpopped U52: `LetGroup`, `AssignGroup`, `StoreAggregate`) are not lowered yet",
+        | Stmt::ScheduleHint { .. }
+        // Rewritten to `Let`, `Assign` and `Store` before the walk (`resolve_aggregates`, unpopped U52).
+        | Stmt::LetGroup { .. }
+        | Stmt::AssignGroup { .. }
+        | Stmt::StoreAggregate { .. }
+        // Lowered BY OMISSION (unpopped U48(b)): a pause orders nothing and promises no duration.
+        | Stmt::Sleep { .. }
+        // Rewritten to a scalar loop before the walk, in a viewed `F32` kernel whose places share one index type.
+        | Stmt::MatVec { .. } => Coverage::Lowered,
+        Stmt::Trap | Stmt::Print { .. } => Coverage::Row(
+            "ROADMAP row 9h: the device effects `Trap` and `Print` (unpopped U48) are not lowered yet",
         ),
-        Stmt::Trap | Stmt::Print { .. } | Stmt::Sleep { .. } => Coverage::Row(
-            "the device effects `Trap`, `Print` and `Sleep` (unpopped U48) are not lowered yet",
-        ),
-        Stmt::Sample { .. } => Coverage::Row("filtered buffer reads (`Sample`) are not lowered yet"),
-        Stmt::MatVec { .. } | Stmt::OuterAccumulate { .. } => Coverage::Row(
-            "the matrix-vector statements (`MatVec`, `OuterAccumulate`) are not lowered yet",
-        ),
+        // `Sample` of a rank-1 buffer in SPIR-V and GLSL; the other backends and rank 2 decline it.
+        Stmt::Sample { .. } => Coverage::Lowered,
+        Stmt::OuterAccumulate { .. } => {
+            Coverage::Row("ROADMAP row 9h: `OuterAccumulate` is not lowered")
+        }
         Stmt::SetPtr { .. } => Coverage::Row(
             "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
         ),

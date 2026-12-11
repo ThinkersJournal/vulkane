@@ -111,6 +111,8 @@ impl Backend for Wgsl {
         &self,
         kernel: &unpopped::kernel::KernelFn,
     ) -> Result<GeneratedKernel, LowerError> {
+        let resolved = vulkane_kernel_text::rewrite_statements(kernel)?;
+        let kernel = &*resolved;
         let mut dialect = kernel_dialect::WgslKernel {
             lanes: Vec::new(),
             params: vulkane_kernel_text::view_interface(kernel).and_then(|i| i.params_block),

@@ -220,6 +220,8 @@ impl Backend for Msl {
                 ),
             });
         }
+        let resolved = vulkane_kernel_text::rewrite_statements(kernel)?;
+        let kernel = &*resolved;
         let view = vulkane_kernel_text::view_interface(kernel);
         if view.is_none()
             && kernel

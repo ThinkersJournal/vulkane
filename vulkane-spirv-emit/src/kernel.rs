@@ -47,6 +47,7 @@ mod declare;
 mod flow;
 mod module;
 mod raw;
+mod sample;
 mod views;
 
 use std::cell::RefCell;
@@ -323,6 +324,7 @@ impl Kc<'_> {
             Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
             Stmt::Barrier { .. } | Stmt::Fence { .. } => Barriers { kc: self }.sync(s),
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { kc: self }.atomic(s),
+            Stmt::Sample { .. } => self.sample(s),
             Stmt::If { .. }
             | Stmt::For { .. }
             | Stmt::While { .. }
