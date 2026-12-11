@@ -15,7 +15,7 @@ readme       = "README.md"
 include      = ["src/**", "README.md", "LICENSE-*"]
 
 [dependencies]
-fishstringer-slang-parse = "~0.24.0"
+fishstringer-slang-parse = "~0.24.1"
 
 [lints.rust]
 missing_docs = "deny"
