@@ -94,6 +94,7 @@ pub fn lower_module(
     if let Some(e) = declined_extern(dialect.name(), m, entry) {
         return Err(e);
     }
+    let m = &*crate::rewrite_module_statements(m);
     let kernel = &m.fns[entry as usize];
     let mut sc = scope::checked(dialect, kernel)?;
     if sc.float || sc.viewed || !matches!(kernel.compute, ElementKind::I32 | ElementKind::U32) {

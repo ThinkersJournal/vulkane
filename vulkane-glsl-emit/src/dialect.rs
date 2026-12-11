@@ -358,6 +358,10 @@ impl Dialect for Text {
         Some(format!("{f}({x})"))
     }
 
+    fn array_length(&self, buffer: &str) -> Option<String> {
+        Some(format!("{buffer}.data.length()"))
+    }
+
     fn view_offset(&self, buffer: u32, coords: &[String]) -> Option<String> {
         self.params.as_ref()?;
         let mut at = format!("params.b{buffer}_base");

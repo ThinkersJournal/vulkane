@@ -45,6 +45,8 @@ pub(crate) enum GLOp {
     SMin = 39,
     UMax = 41,
     SMax = 42,
+    FClamp = 43,
+    SClamp = 45,
     NMin = 79,
     NMax = 80,
 }

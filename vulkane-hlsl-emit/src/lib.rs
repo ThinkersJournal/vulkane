@@ -253,6 +253,8 @@ impl Backend for Hlsl {
         if patent_decline::is_declined(kernel) {
             return Err(patent_decline::refuse_kernel(self.name(), kernel));
         }
+        let resolved = vulkane_kernel_text::rewrite_statements(kernel)?;
+        let kernel = &*resolved;
         if let Some(why) = float_kernel_refusal(kernel) {
             return Err(LowerError::UnsupportedKernel {
                 detail: format!("hlsl backend: {why} (kernel `{}`)", kernel.name),

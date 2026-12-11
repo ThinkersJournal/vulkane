@@ -21,6 +21,7 @@ use crate::module;
 use crate::scope::{Scope, place_name, place_ok, refuse};
 
 mod atomic;
+mod sample;
 
 use atomic::Atomics;
 
@@ -225,6 +226,7 @@ impl W<'_> {
             Stmt::Barrier { .. } | Stmt::Fence { .. } => self.sync(s),
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { w: self }.atomic(s),
             Stmt::Collective { .. } => self.collective(s),
+            Stmt::Sample { .. } => self.sample(s),
             Stmt::If { .. } | Stmt::For { .. } | Stmt::While { .. } => Control { w: self }.control(s),
             Stmt::Break => self.emit("break;"),
             Stmt::Continue => self.emit("continue;"),

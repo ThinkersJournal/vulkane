@@ -10,7 +10,8 @@
 //!
 //! Integer kernels (`I32`/`U32`): buffer parameters, static `Shared` arrays, locals, `Let`, `Load`,
 //! `Assign`, `Store`, `MaskedLoad` and `MaskedStore` (ROADMAP 9e: a guarded plain access, so the memory is not touched
-//! where the mask is false), `Barrier` and `Fence`, `If`, `For`, `While`, `Break`, `Continue`, `Return`, and
+//! where the mask is false), `LetGroup`, `AssignGroup` and `StoreAggregate` (rewritten to scalar statements first),
+//! `Sleep` (omitted), `MatVec` in an `F32` kernel (rewritten to a scalar loop), `Barrier` and `Fence`, `If`, `For`, `While`, `Break`, `Continue`, `Return`, and
 //! the expressions `Local`, `ConstInt`, `Exec` (thread, block, `BlockDim`, `GridDim`), `Add`, `Sub`,
 //! `Mul`, the comparisons, `BitAnd`/`BitOr`/`BitXor`, `Shl`/`Shr` (the count masked to the width, as
 //! the SPIR-V emitter does) and `Select`. Anything else is a typed
@@ -31,7 +32,9 @@ mod coverage;
 mod decline;
 mod dialect;
 mod expr;
+mod matvec;
 mod module;
+mod resolve;
 mod scalarize;
 mod scope;
 mod stmt;
@@ -48,6 +51,7 @@ pub use module::{
     Bind, Target, bind_of, bound, callee_refusal, declined_extern, instance, lower_module, name_of,
     reached, value_args, value_params,
 };
+pub use resolve::{rewrite_module_statements, rewrite_statements};
 pub use scalarize::scalarize;
 pub use vector::native_vector_kernel;
 pub use views::view_interface;
@@ -68,6 +72,8 @@ pub fn lower_kernel(
     if let Some(e) = declined_by_name_with(dialect.subgroup_collectives(), dialect.name(), kernel) {
         return Err(e);
     }
+    let resolved = rewrite_statements(kernel)?;
+    let kernel = &*resolved;
     // Packed values stay vectors where the dialect spells every use of them; otherwise they become
     // scalars first.
     let scalarized = if vector::native(dialect, kernel) {
