@@ -28,6 +28,7 @@ pub mod host_c;
 pub mod masked_kernel;
 pub mod narrow_kernel;
 pub mod paged_kernel;
+pub mod print_kernel;
 pub mod private_kernel;
 pub mod raw_kernel;
 pub mod reverse_kernel;

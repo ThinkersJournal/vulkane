@@ -158,6 +158,11 @@ pub trait Dialect {
     fn array_length(&self, _buffer: &str) -> Option<String> {
         None
     }
+    /// A statement that prints `args` under the quoted format string `literal` ([`crate::print_literal`]). `None` (the
+    /// default) means the language has no device print, and `Print` stays a typed decline.
+    fn print(&self, _literal: &str, _args: &[String]) -> Option<String> {
+        None
+    }
     /// The 32 bits of `x`, of type `from`, read as `to` (two different types of `I32`, `U32` and `F32`): a type pun
     /// through a byte-addressed place (ROADMAP 8h). `None` (the default) means the dialect lowers no such pun: it
     /// stays a typed decline. A dialect that spells `I32` and `U32` also gets `I32`/`U32` kernels a local of the

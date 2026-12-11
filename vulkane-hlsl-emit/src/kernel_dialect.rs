@@ -71,6 +71,19 @@ pub(crate) fn has_raw_place(kernel: &KernelFn) -> bool {
     any(&kernel.body)
 }
 
+/// Whether `kernel` has a `Print` at any depth (ROADMAP row 9h).
+pub(crate) fn has_print(kernel: &KernelFn) -> bool {
+    fn any(block: &Block) -> bool {
+        block.0.iter().any(|s| match s {
+            Stmt::Print { .. } => true,
+            Stmt::If { then, els, .. } => any(then) || any(els),
+            Stmt::For { body, .. } | Stmt::While { body, .. } => any(body),
+            _ => false,
+        })
+    }
+    any(&kernel.body)
+}
+
 /// The 8- and 16-bit integer element types the kernel's buffers and locals hold.
 pub(crate) fn narrow_elems(kernel: &KernelFn) -> Vec<ElementKind> {
     let narrow = |t: ElementKind| {
@@ -150,6 +163,30 @@ pub(crate) fn lower_index64(kernel: &KernelFn) -> Option<GeneratedKernel> {
         ..HlslKernel::default()
     };
     vulkane_kernel_text::lower_kernel(&dialect, kernel).ok()
+}
+
+/// Lower an integer kernel with a `Print`, which `fishstringer-slang-emit` does not write, or decline it by name.
+pub(crate) fn lower_print(backend: &str, kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
+    if kernel
+        .params
+        .iter()
+        .any(|p| matches!(p.kind, ParamKind::Scalar { .. }))
+    {
+        return Err(LowerError::UnsupportedKernel {
+            detail: format!(
+                "{backend} backend: a scalar parameter in a kernel with a `Print` is not lowered in HLSL (kernel `{}`)",
+                kernel.name
+            ),
+        });
+    }
+    let wide = matches!(kernel.compute, ElementKind::I64 | ElementKind::U64);
+    let dialect = HlslKernel {
+        wide,
+        signed: kernel.compute == ElementKind::I64,
+        index64: has_index64(kernel),
+        ..HlslKernel::default()
+    };
+    vulkane_kernel_text::lower_kernel(&dialect, kernel)
 }
 
 /// Lower an `I64`/`U64` kernel, or `None` for one this arm does not take (a scalar parameter, or
@@ -254,6 +291,11 @@ impl HlslKernel {
 impl Dialect for HlslKernel {
     fn name(&self) -> &'static str {
         "hlsl"
+    }
+
+    fn print(&self, literal: &str, args: &[String]) -> Option<String> {
+        let args: String = args.iter().map(|a| format!(", {a}")).collect();
+        Some(format!("printf({literal}{args});"))
     }
 
     fn narrow_ints(&self) -> bool {

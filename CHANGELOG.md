@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.45.2] — kernel emitters lower `Print` in SPIR-V, GLSL and HLSL
+
+`Stmt::Print` becomes `NonSemantic.DebugPrintf` in SPIR-V, `debugPrintfEXT` in GLSL and `printf` in HLSL. The device
+needs `VK_KHR_shader_non_semantic_info` (core in Vulkan 1.3), and the text appears only while the Khronos validation
+layer's debug printf is enabled.
+
+Values of type `I32`, `U32`, `I64`, `U64` and `F32` are printed; cast anything else first. GLSL and HLSL take text of
+printable ASCII and newlines. HLSL prints from integer kernels without scalar parameters. WGSL and MSL refuse `Print`.
+`vulkane-kernel-text` gains `print_format`, `print_literal`, `PrintFormat` and `Dialect::print`.
+
 ## [0.45.1] — kernel emitters lower aggregate statements, `Sleep`, `MatVec` and `Sample`
 
 `LetGroup`, `AssignGroup`, `StoreAggregate` and aggregate field reads are rewritten to scalar statements before any
