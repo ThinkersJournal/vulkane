@@ -1,6 +1,6 @@
 [package]
 name         = "vulkane-spirv-emit"
-version      = "0.46.0"
+version      = "0.47.0"
 edition      = "2024"
 rust-version = "1.85"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
@@ -18,7 +18,7 @@ rspirv         = "0.13.0"
 unpopped       = "~0.115.1"
 unpopped-vocab = "~0.115.1"
 # Packed values (vectors): which kernels keep them native, and the scalarizer for the rest.
-vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.46" }
+vulkane-kernel-text = { path = "../vulkane-kernel-text", version = "0.47" }
 
 [dev-dependencies]
 # The published decline fixtures (ROADMAP 9h): one checker-valid kernel or module per `Stmt` variant.
