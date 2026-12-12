@@ -69,6 +69,7 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::LetGroup { .. }
         | Stmt::AssignGroup { .. }
         | Stmt::StoreAggregate { .. }
+        | Stmt::LoadGroup { .. }
         // Lowered BY OMISSION (unpopped U48(b)): a pause orders nothing and promises no duration.
         | Stmt::Sleep { .. }
         // Rewritten to a scalar loop before the walk, in a viewed `F32` kernel whose places share one index type.

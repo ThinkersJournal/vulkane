@@ -179,11 +179,34 @@ def manifest_changes(root, old, new):
     return out, names
 
 
+def sort_lock_entries(t, name):
+    """Cargo lists same-named `[[package]]` entries by version, then source; `--locked` rejects any other order."""
+    rx = re.compile(r'(?m)^\[\[package\]\]\nname = "' + re.escape(name) + r'"\nversion = "([^"]*)"\n(?:.+\n)*')
+    found = list(rx.finditer(t))
+
+    def key(m):
+        parts = re.match(r"(\d+)\.(\d+)\.(\d+)(.*)", m.group(1))
+        numbers = tuple(int(x) for x in parts.groups()[:3])
+        source = re.search(r'(?m)^source = "([^"]*)"', m.group(0))
+        return (numbers, parts.group(4) == "", parts.group(4), source.group(1) if source else "")
+
+    blocks = [m.group(0) for m in sorted(found, key=key)]
+    for m, block in reversed(list(zip(found, blocks))):
+        t = t[: m.start()] + block + t[m.end():]
+    return t
+
+
 def stamp_lock(t, names, q, new):
     for nm in names:
-        t = re.sub(r'(name = "' + re.escape(nm) + r'"\nversion = ")' + q + '"', lambda m: m.group(1) + new + '"', t)
+        entry = r'(name = "' + re.escape(nm) + r'"\nversion = ")' + q + '"'
+        # Only our own entries: a registry or git copy of the same name and version has a `source` line (a published
+        # dependency that requires the previous release of a workspace crate), and it keeps its version.
+        t = re.sub(entry + r'(?!\nsource = )', lambda m: m.group(1) + new + '"', t)
         # dependency refs `"name OLD"` (written when the lock holds two versions of the name)
         t = re.sub(r'(?m)^(\s*")' + re.escape(nm) + " " + q + r'(")', lambda m: m.group(1) + nm + " " + new + m.group(2), t)
+        # `"name OLD (source)"` told that copy apart from ours; ours has moved, so cargo writes it without the source.
+        t = re.sub(r'(?m)^(\s*"' + re.escape(nm) + " " + q + r') \([^)"\n]*\)(")', lambda m: m.group(1) + m.group(2), t)
+        t = sort_lock_entries(t, nm)
     return t
 
 

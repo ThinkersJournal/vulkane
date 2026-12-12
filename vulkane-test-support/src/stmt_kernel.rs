@@ -469,6 +469,14 @@ pub fn aggregate_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
         },
         value,
     };
+    let load_raw = |l: u32, offset: u32| Stmt::Load {
+        local: l,
+        place: Place::Raw {
+            buffer: 0,
+            byte_offset: ScalarExpr::Add(Box::new(int(4)), Box::new(int(offset))),
+            elem: U32,
+        },
+    };
     let store_p = || Stmt::StoreAggregate {
         buffer: 0,
         byte_offset: int(4),
@@ -511,6 +519,30 @@ pub fn aggregate_pairs() -> Vec<(&'static str, KernelFn, KernelFn)> {
                     Stmt::AssignGroup {
                         group: 0,
                         value: pair(local(1), local(0)),
+                    },
+                    store_p(),
+                ],
+            ),
+        ),
+        (
+            "load and store",
+            kernel(
+                0,
+                vec![
+                    load_raw(0, 0),
+                    load_raw(1, 8),
+                    raw(0, local(0)),
+                    raw(8, local(1)),
+                ],
+            ),
+            kernel(
+                0,
+                vec![
+                    Stmt::LoadGroup {
+                        group: 0,
+                        buffer: 0,
+                        byte_offset: int(4),
+                        members: vec![AggregateMember::new(0, U32), AggregateMember::new(8, U32)],
                     },
                     store_p(),
                 ],
