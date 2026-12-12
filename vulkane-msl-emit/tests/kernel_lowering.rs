@@ -678,3 +678,17 @@ fn float_vector_min_and_max_are_lane_wise_nan_propagating_selects() {
         assert!(!src.contains("max(") && !src.contains("min("), "{src}");
     }
 }
+
+/// Row 9i: the handle is held once and each table entry gets its own branch, with an ordinary access inside.
+#[test]
+fn a_bindless_access_is_a_branch_per_table_entry() {
+    let src = text(&vulkane_test_support::bindless_kernel::bindless_kernel());
+    let branches = src
+        .lines()
+        .filter(|l| l.trim_start().starts_with("if "))
+        .count();
+    assert_eq!(
+        branches, 4,
+        "two entries for the load, two for the store:\n{src}"
+    );
+}

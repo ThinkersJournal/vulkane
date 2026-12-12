@@ -582,3 +582,27 @@ fn every_lane_of_an_integer_vector_matches_on_a_device() {
         }
     }
 }
+
+/// Row 9i: a handle selects which buffer a load reads and a store writes; a handle past the table stores nothing.
+#[test]
+fn a_handle_selects_the_buffer_on_a_device() {
+    use vulkane_test_support::bindless_kernel;
+    common::require_serialization_lock();
+    let Some(gpu) = gpu::Gpu::open("wgsl_kernel_bindless") else {
+        return;
+    };
+    let k = lower(&bindless_kernel::bindless_kernel());
+    let got = gpu.run(
+        &k.name,
+        &words(&k),
+        &[&bindless_kernel::a(), &bindless_kernel::b()],
+    );
+    for (t, &w) in got.iter().enumerate() {
+        assert_eq!(
+            w,
+            bindless_kernel::expected(t as u32),
+            "thread {t}\n{}",
+            k.source
+        );
+    }
+}

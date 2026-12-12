@@ -28,6 +28,7 @@
 //! The thirteen NVIDIA-only statements of board 434 C and its extension (`CopyAsync`, `Collective`,
 //! `MbarInit`, `WgmmaWait`, ...) and `LaunchGrid` (board 539) are refused by name, at any nesting depth, before the walk starts.
 
+mod bindless;
 mod coverage;
 mod decline;
 mod dialect;
