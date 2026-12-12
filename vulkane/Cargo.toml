@@ -35,7 +35,7 @@ build-support = []
 kiss-target = ["dep:kiss-vulkan-vocab"]
 # Enable automatic download of vk.xml from the Khronos GitHub repository
 # when no local copy is found. Requires network access during build.
-fetch-spec = []
+fetch-spec = ["dep:ureq"]
 # Enable runtime GLSL/WGSL -> SPIR-V compilation via the `naga` crate.
 # Adds the `vulkane::safe::naga::compile_glsl` and `compile_wgsl` functions.
 naga = ["dep:naga"]
@@ -68,7 +68,8 @@ vulkane_derive = { path = "../vulkane_derive", version = "0.47", optional = true
 # Path is used for development; the version is what crates.io uses
 # when publishing — both are required by `cargo publish`.
 vulkan_gen = { path = "../vulkan_gen", version = "0.47" }
-ureq = "3"
+# Only `fetch-spec` downloads, so no other build compiles an HTTP or TLS stack.
+ureq = { version = "3.6", optional = true }
 
 # Example-only dependencies. Not pulled into the vulkane crate's own
 # build — only when building the bundled examples that need them.
