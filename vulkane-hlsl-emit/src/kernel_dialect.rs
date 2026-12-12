@@ -71,6 +71,19 @@ pub(crate) fn has_raw_place(kernel: &KernelFn) -> bool {
     any(&kernel.body)
 }
 
+/// Whether `kernel` selects a buffer by a handle at any depth (ROADMAP row 9i).
+pub(crate) fn has_bindless(kernel: &KernelFn) -> bool {
+    fn any(block: &Block) -> bool {
+        block.0.iter().any(|s| match s {
+            Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => true,
+            Stmt::If { then, els, .. } => any(then) || any(els),
+            Stmt::For { body, .. } | Stmt::While { body, .. } => any(body),
+            _ => false,
+        })
+    }
+    any(&kernel.body)
+}
+
 /// Whether `kernel` has a `Print` at any depth (ROADMAP row 9h).
 pub(crate) fn has_print(kernel: &KernelFn) -> bool {
     fn any(block: &Block) -> bool {
@@ -165,8 +178,8 @@ pub(crate) fn lower_index64(kernel: &KernelFn) -> Option<GeneratedKernel> {
     vulkane_kernel_text::lower_kernel(&dialect, kernel).ok()
 }
 
-/// Lower an integer kernel with a `Print`, which `fishstringer-slang-emit` does not write, or decline it by name.
-pub(crate) fn lower_print(backend: &str, kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
+/// Lower a kernel with this crate's own dialect, for a `Print` or a bindless access, or decline it by name.
+pub(crate) fn lower_own(backend: &str, kernel: &KernelFn) -> Result<GeneratedKernel, LowerError> {
     if kernel
         .params
         .iter()
@@ -174,7 +187,7 @@ pub(crate) fn lower_print(backend: &str, kernel: &KernelFn) -> Result<GeneratedK
     {
         return Err(LowerError::UnsupportedKernel {
             detail: format!(
-                "{backend} backend: a scalar parameter in a kernel with a `Print` is not lowered in HLSL (kernel `{}`)",
+                "{backend} backend: a scalar parameter in a kernel with a `Print` or a bindless access is not lowered in HLSL (kernel `{}`)",
                 kernel.name
             ),
         });

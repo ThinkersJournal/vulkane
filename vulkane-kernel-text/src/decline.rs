@@ -141,6 +141,7 @@ fn nested(stmt: &Stmt, lift: bool) -> Option<Declined> {
         | Stmt::LetGroup { .. }
         | Stmt::AssignGroup { .. }
         | Stmt::StoreAggregate { .. }
+        | Stmt::LoadGroup { .. }
         | Stmt::Trap
         | Stmt::Print { .. }
         | Stmt::Sleep { .. }

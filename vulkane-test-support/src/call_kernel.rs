@@ -517,6 +517,7 @@ pub fn extern_module() -> Module {
         decl: 0,
         args: vec![E::Local(0)],
         results: vec![2],
+        places: Vec::new(),
     });
     m.with_externs(vec![decl])
 }

@@ -427,3 +427,35 @@ fn a_wrong_subgroup_index_is_caught_by_the_device_check() {
         "the mutant matched the expected values everywhere"
     );
 }
+
+/// Row 9i: a handle selects which buffer a load reads and a store writes; a handle past the table stores nothing.
+#[test]
+fn a_handle_selects_the_buffer_on_a_device() {
+    use vulkane_test_support::bindless_kernel;
+    common::require_serialization_lock();
+    let Some(gpu) = gpu::Gpu::open("hlsl_kernel_bindless") else {
+        return; // skip already declared
+    };
+    let k = Hlsl
+        .lower_kernel(&bindless_kernel::bindless_kernel())
+        .expect("the HLSL backend lowers the bindless kernel");
+    let Some(words) = dxc_words(&k) else {
+        return; // no dxc, declared above
+    };
+    if let Some((ok, err)) = validates(&words) {
+        assert!(ok, "spirv-val rejected the module:\n{err}\n{}", k.source);
+    }
+    let got = gpu.run(
+        &k.name,
+        &words,
+        &[&bindless_kernel::a(), &bindless_kernel::b()],
+    );
+    for (t, &w) in got.iter().enumerate() {
+        assert_eq!(
+            w,
+            bindless_kernel::expected(t as u32),
+            "thread {t}\n{}",
+            k.source
+        );
+    }
+}

@@ -69,6 +69,7 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::LetGroup { .. }
         | Stmt::AssignGroup { .. }
         | Stmt::StoreAggregate { .. }
+        | Stmt::LoadGroup { .. }
         // Lowered BY OMISSION (unpopped U48(b)): a pause orders nothing and promises no duration.
         | Stmt::Sleep { .. }
         // Rewritten to a scalar loop before the walk, in a viewed `F32` kernel whose places share one index type.
@@ -81,9 +82,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         Stmt::OuterAccumulate { .. } => {
             Coverage::Row("ROADMAP row 9h: `OuterAccumulate` is not lowered")
         }
-        Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => Coverage::Row(
-            "ROADMAP row 9i: a buffer selected by a handle (`BindlessLoad`, `BindlessStore`) is not lowered",
-        ),
+        // Rewritten to branches on the handle before the walk.
+        Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => Coverage::Lowered,
         Stmt::SetPtr { .. } => Coverage::Row(
             "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
         ),

@@ -253,6 +253,8 @@ impl Backend for Hlsl {
         if patent_decline::is_declined(kernel) {
             return Err(patent_decline::refuse_kernel(self.name(), kernel));
         }
+        // Read before the rewrite, which turns a bindless access into branches.
+        let bindless = kernel_dialect::has_bindless(kernel);
         let resolved = vulkane_kernel_text::rewrite_statements(kernel)?;
         let kernel = &*resolved;
         if let Some(why) = float_kernel_refusal(kernel) {
@@ -270,8 +272,9 @@ impl Backend for Hlsl {
         if patent_decline::has_lifted_collective(kernel) {
             return lower_collective_kernel(kernel);
         }
-        if kernel_dialect::has_print(kernel) {
-            return kernel_dialect::lower_print(self.name(), kernel);
+        if bindless || kernel_dialect::has_print(kernel) {
+            // `fishstringer-slang-emit` declines `Print`, and the expressions a handle is commonly computed with.
+            return kernel_dialect::lower_own(self.name(), kernel);
         }
         let slang = Slang
             .lower_kernel(kernel)

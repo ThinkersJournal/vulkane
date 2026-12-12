@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.47.0] — **BREAKING**: `unpopped` 0.115.1 and `fishstringer` 0.27; buffers selected by a handle
+
+The `unpopped` crates move from 0.112 to 0.115.1 and the `fishstringer` crates from 0.26 to 0.27. Their types are part of the public API of these crates, so a consumer must move with them.
+
+`Stmt::LoadGroup` lowers in the SPIR-V, GLSL, HLSL, WGSL and MSL emitters to one load per member; a test holds its emitted code byte-equal to the hand-written loads.
+
+`tools/stamp-version.py` no longer renames a registry copy of a workspace crate in `Cargo.lock`.
+
+`Stmt::BindlessLoad` and `Stmt::BindlessStore` now lower in the SPIR-V, GLSL, HLSL, WGSL and MSL emitters. The host contract does not change: the table entries are the kernel's own buffer parameters, bound where they already were, and no descriptor-indexing feature is needed. The handle is evaluated once and the access sits in the branch for its index. A handle that names no entry stores nothing and loads zero.
+
+Verified on a device through SPIR-V, GLSL, WGSL and HLSL with a kernel whose value per thread tells which entry each load and store selected. MSL is checked as text.
+
 ## [0.46.0] — **BREAKING**: `unpopped` 0.112 and `fishstringer` 0.26
 
 The `unpopped` crates move from 0.91.2 to 0.112 and the `fishstringer` crates from 0.24.1 to 0.26. Their types are part of the public API of these crates, so a consumer must move with them.
