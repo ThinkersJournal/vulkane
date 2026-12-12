@@ -184,6 +184,7 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::TileLoad { .. }
         | Stmt::TileMma { .. }
         | Stmt::TileFill { .. }
+        | Stmt::TileConvert { .. }
         | Stmt::TileStore { .. }
         | Stmt::MatrixLoad { .. }
         | Stmt::MatrixStore { .. }

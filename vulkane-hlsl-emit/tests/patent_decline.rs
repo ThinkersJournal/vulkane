@@ -278,7 +278,13 @@ fn a_statement_that_is_not_declined_never_carries_the_marker() {
 /// emitter's own gate (the allocation arm), not by the checker and not by the generic "not a shared array" text.
 #[test]
 fn the_tile_statements_and_a_tile_space_are_refused_by_name() {
-    for name in ["TileLoad", "TileMma", "TileFill", "TileStore"] {
+    for name in [
+        "TileLoad",
+        "TileMma",
+        "TileFill",
+        "TileConvert",
+        "TileStore",
+    ] {
         let unpopped::fixtures::Fixture::Kernel(k) =
             unpopped::fixtures::fixture(name).expect("a fixture of unpopped 0.62")
         else {
