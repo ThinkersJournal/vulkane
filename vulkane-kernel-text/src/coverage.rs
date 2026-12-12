@@ -81,6 +81,9 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         Stmt::OuterAccumulate { .. } => {
             Coverage::Row("ROADMAP row 9h: `OuterAccumulate` is not lowered")
         }
+        Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => Coverage::Row(
+            "ROADMAP row 9i: a buffer selected by a handle (`BindlessLoad`, `BindlessStore`) is not lowered",
+        ),
         Stmt::SetPtr { .. } => Coverage::Row(
             "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
         ),
@@ -120,7 +123,12 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Tcgen05Ld { .. }
         | Stmt::Tcgen05Alloc { .. }
         | Stmt::Tcgen05Dealloc { .. }
-        | Stmt::Tcgen05RelinquishPermit => Coverage::Nvidia(
+        | Stmt::Tcgen05RelinquishPermit
+        | Stmt::Tcgen05MmaPair { .. }
+        | Stmt::Tcgen05Cp { .. }
+        | Stmt::Tcgen05Shift { .. }
+        | Stmt::Tcgen05CommitMulticast { .. }
+        | Stmt::MmaRawDescriptor { .. } => Coverage::Nvidia(
             "a fifth-generation tensor-core operation on tensor memory (PTX `tcgen05`, Blackwell); no target language of this repository has tensor memory",
         ),
         Stmt::ProxyFence { .. } => Coverage::Nvidia(
@@ -128,6 +136,48 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         ),
         Stmt::GridDepWait | Stmt::GridDepLaunchDependents => Coverage::Nvidia(
             "CUDA programmatic dependent launch (a kernel waiting on, or releasing, the next kernel of a stream); a Vulkan dispatch has no in-kernel dependency on another dispatch",
+        ),
+        Stmt::MarkedLoad { .. }
+        | Stmt::MarkedStore { .. }
+        | Stmt::AtomicLoad { .. }
+        | Stmt::AtomicStore { .. }
+        | Stmt::ReadCounter { .. } => Coverage::Nvidia(
+            "`unpopped` documents it as lowered by NVIDIA emitters only",
+        ),
+        Stmt::RegisterBudget { .. }
+        | Stmt::GridRegisters { .. }
+        | Stmt::StreamKShare { .. }
+        | Stmt::WorkRequest { .. } => Coverage::Nvidia(
+            "a CUDA launch, register or work-division operation; a Vulkan dispatch has no spelling for it",
+        ),
+        Stmt::MaskedSync { .. } | Stmt::MaskedCollective { .. } => Coverage::Nvidia(
+            "a subgroup operation over a member mask the thread names (PTX `membermask`)",
+        ),
+        Stmt::MbarExpectTx { .. }
+        | Stmt::MbarTestWait { .. }
+        | Stmt::MbarInitFence
+        | Stmt::MbarCluster { .. }
+        | Stmt::AsyncCopyArrive { .. } => Coverage::Nvidia(
+            "an `mbarrier` operation; no target language of this repository has that object",
+        ),
+        Stmt::CopyBulkMulticast { .. }
+        | Stmt::CopyBulkStore { .. }
+        | Stmt::CopyBulkReduce { .. }
+        | Stmt::CopyBulkCluster { .. }
+        | Stmt::StoreAsyncCluster { .. }
+        | Stmt::BulkCommit
+        | Stmt::BulkWait { .. } => Coverage::Nvidia(
+            "an asynchronous bulk copy or cluster store (PTX `cp.async.bulk`, `st.async`); no target language of this repository has it",
+        ),
+        Stmt::CopyTensor { .. }
+        | Stmt::PrefetchTensor { .. }
+        | Stmt::CopyTensorStore { .. }
+        | Stmt::GatherTensor { .. }
+        | Stmt::ScatterTensor { .. }
+        | Stmt::TensorMapReplace { .. }
+        | Stmt::TensorMapFence { .. }
+        | Stmt::TensorMapCopyFence { .. } => Coverage::Nvidia(
+            "a tensor-map operation; no target language of this repository has tensor maps",
         ),
         Stmt::MulticastLoadReduce { .. } => Coverage::Nvidia(
             "an NVLink multicast load-reduce (PTX `multimem`) over several devices' memory; no target language of this repository addresses another device's memory",
@@ -175,6 +225,8 @@ mod tests {
             Stmt::WgmmaCommit,
             Stmt::GridDepWait,
             Stmt::GridDepLaunchDependents,
+            Stmt::MbarInitFence,
+            Stmt::BulkCommit,
         ] {
             assert!(
                 matches!(coverage(&s), Coverage::Nvidia(why) if !why.is_empty()),

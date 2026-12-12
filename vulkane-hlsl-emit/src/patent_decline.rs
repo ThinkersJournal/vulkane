@@ -196,7 +196,45 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::Tcgen05RelinquishPermit
         | Stmt::Call { .. }
         | Stmt::CallTuple { .. }
-        | Stmt::ExternCall { .. } => None,
+        | Stmt::ExternCall { .. }
+        | Stmt::MarkedLoad { .. }
+        | Stmt::MarkedStore { .. }
+        | Stmt::AtomicLoad { .. }
+        | Stmt::AtomicStore { .. }
+        | Stmt::ReadCounter { .. }
+        | Stmt::RegisterBudget { .. }
+        | Stmt::StreamKShare { .. }
+        | Stmt::WorkRequest { .. }
+        | Stmt::GridRegisters { .. }
+        | Stmt::MaskedSync { .. }
+        | Stmt::MaskedCollective { .. }
+        | Stmt::MbarExpectTx { .. }
+        | Stmt::MbarTestWait { .. }
+        | Stmt::MbarInitFence
+        | Stmt::MbarCluster { .. }
+        | Stmt::BindlessLoad { .. }
+        | Stmt::BindlessStore { .. }
+        | Stmt::Tcgen05MmaPair { .. }
+        | Stmt::Tcgen05Cp { .. }
+        | Stmt::MmaRawDescriptor { .. }
+        | Stmt::Tcgen05Shift { .. }
+        | Stmt::Tcgen05CommitMulticast { .. }
+        | Stmt::CopyBulkMulticast { .. }
+        | Stmt::CopyTensor { .. }
+        | Stmt::PrefetchTensor { .. }
+        | Stmt::CopyTensorStore { .. }
+        | Stmt::GatherTensor { .. }
+        | Stmt::ScatterTensor { .. }
+        | Stmt::TensorMapReplace { .. }
+        | Stmt::TensorMapFence { .. }
+        | Stmt::TensorMapCopyFence { .. }
+        | Stmt::CopyBulkStore { .. }
+        | Stmt::CopyBulkReduce { .. }
+        | Stmt::CopyBulkCluster { .. }
+        | Stmt::StoreAsyncCluster { .. }
+        | Stmt::AsyncCopyArrive { .. }
+        | Stmt::BulkCommit
+        | Stmt::BulkWait { .. } => None,
     }
 }
 
