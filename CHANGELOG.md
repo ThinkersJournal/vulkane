@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.46.0] — **BREAKING**: `unpopped` 0.112 and `fishstringer` 0.26
+
+The `unpopped` crates move from 0.91.2 to 0.112 and the `fishstringer` crates from 0.24.1 to 0.26. Their types are part of the public API of these crates, so a consumer must move with them.
+
+`unpopped` adds 38 statements. None is lowered: the SPIR-V, GLSL, HLSL, WGSL and MSL emitters refuse a kernel that holds one, with `LowerError::UnsupportedKernel`. In `vulkane-kernel-text`, `coverage` reports `BindlessLoad` and `BindlessStore` as waiting on ROADMAP row 9i and the other 36 as NVIDIA-specific, each with its reason.
+
 ## [0.45.2] — kernel emitters lower `Print` in SPIR-V, GLSL and HLSL
 
 `Stmt::Print` becomes `NonSemantic.DebugPrintf` in SPIR-V, `debugPrintfEXT` in GLSL and `printf` in HLSL. The device
