@@ -2,7 +2,6 @@
 //! Board 506 "A" (narrowed; CireSnave 2026-11-26): the HLSL arm lowers integer subgroup `Reduce` (Sum, Prod, Max, Min, And, Or,
 //! Xor), `Shuffle` and `Broadcast` through `fishstringer-slang-emit`'s plain HLSL entry, behind two `#error` guards (SPIR-V and
 //! `slangc`). `Vote` stays declined by name here (vote hold), as do scans, user combines, `CollectiveTuple` and block scope.
-//! "Outside as read" is a reading of public documents, not a clearance; no attorney; findings, not advice.
 //!
 //! The compiler tests need `dxc` / `slangc`; without one they print a SKIP line, or fail under `VULKANE_REQUIRE_DXC` /
 //! `VULKANE_REQUIRE_SLANGC`. Behaviour on a device is UNMEASURED.
@@ -20,7 +19,7 @@ use unpopped::kernel::{
 use unpopped_vocab::ElementKind;
 use vulkane_hlsl_emit::{Hlsl, kernel_dxc_args};
 
-const MARKER_434C: &str = "declined: possible exposure, board 434 C";
+const MARKER_434C: &str = "declined by name, board 434 C";
 const GUARD_SPIRV: &str = "subgroup collectives are declined for SPIR-V (board 506)";
 const GUARD_SLANG: &str = "subgroup collectives are declined for non-HLSL targets (board 506)";
 

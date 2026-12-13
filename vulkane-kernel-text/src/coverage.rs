@@ -12,7 +12,7 @@ pub enum Coverage {
     Lowered,
     /// Not lowered yet, and a ROADMAP row says what it waits for (the text).
     Row(&'static str),
-    /// Refused by name for possible patent exposure (board 434 C, its extension, and board 539): see `declined_by_name`.
+    /// Refused by name (board 434 C, its extension, and board 539): see `declined_by_name`.
     Patent,
     /// An NVIDIA-specific operation with no spelling in the target languages of this repository; the reason.
     Nvidia(&'static str),
@@ -20,11 +20,11 @@ pub enum Coverage {
 
 /// The coverage of `stmt` for an emitter that lowers the ruled subgroup collectives (`lift_subgroup`, the answer of
 /// `Dialect::subgroup_collectives()`: WGSL and MSL since #186) or not (every other emitter). It is [`coverage`] except for a
-/// `Stmt::Collective` that [`collective_is_ruled`] admits, which a lifting emitter LOWERS: [`coverage`] alone says "refused for
-/// exposure" (ROADMAP row 8w). It calls `collective_is_ruled` exactly, so what counts as lowered cannot widen here without
+/// `Stmt::Collective` that [`collective_is_ruled`] admits, which a lifting emitter LOWERS: [`coverage`] alone says "refused by
+/// name" (ROADMAP row 8w). It calls `collective_is_ruled` exactly, so what counts as lowered cannot widen here without
 /// widening there; the unruled kinds and scopes, and `CollectiveTuple`, stay [`Coverage::Patent`] for every emitter.
 ///
-/// `Lowered` here answers the exposure question (is it refused by name?), not "does every emitter lower every form": MSL still
+/// `Lowered` here answers whether it is refused by name, not "does every emitter lower every form": MSL still
 /// declines `Vote(Ballot)` as an unmeasured conversion, a different refusal that its own test pins.
 #[must_use]
 pub fn coverage_in(lift_subgroup: bool, stmt: &Stmt) -> Coverage {
@@ -84,8 +84,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         }
         // Rewritten to branches on the handle before the walk.
         Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => Coverage::Lowered,
-        Stmt::SetPtr { .. } => Coverage::Row(
-            "pointer locals (unpopped U9c, `SetPtr`) are not lowered; host-built pointer arrays are not delivered",
+        Stmt::SetPtr { .. } | Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => Coverage::Row(
+            "pointer locals (unpopped U9c and U104: `SetPtr`, `StorePtr`, `PtrToInt`) are not lowered; host-built pointer arrays are not delivered",
         ),
         Stmt::Call { .. } | Stmt::CallTuple { .. } => {
             Coverage::Row("ROADMAP row 8g: device function calls are lowered by `lower_module` only")
@@ -101,7 +101,7 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::TileFill { .. }
         | Stmt::TileConvert { .. }
         | Stmt::TileStore { .. } => Coverage::Row(
-            "ROADMAP row 8j: the tile statements (unpopped 0.62) are declined by name until a device with the cooperative-matrix extension (SPIR-V, GLSL) or simdgroup matrices (Metal) can run them; no saturating variant and no transpose option (US12405770B2 hold)",
+            "ROADMAP row 8j: the tile statements (unpopped 0.62) are declined by name until a device with the cooperative-matrix extension (SPIR-V, GLSL) or simdgroup matrices (Metal) can run them; no saturating variant and no transpose option",
         ),
         Stmt::CopyAsync { .. }
         | Stmt::AsyncCommit
@@ -193,14 +193,12 @@ pub fn not_lowered_note(stmt: &Stmt) -> Option<String> {
     match coverage(stmt) {
         Coverage::Lowered => None,
         Coverage::Row(why) => Some(why.to_string()),
-        Coverage::Patent if matches!(stmt, Stmt::LaunchGrid { .. }) => Some(
-            "refused by name for possible patent exposure (board 539), see `declined_by_name`"
-                .to_string(),
-        ),
-        Coverage::Patent => Some(
-            "refused by name for possible patent exposure (board 434 C), see `declined_by_name`"
-                .to_string(),
-        ),
+        Coverage::Patent if matches!(stmt, Stmt::LaunchGrid { .. }) => {
+            Some("refused by name (board 539), see `declined_by_name`".to_string())
+        }
+        Coverage::Patent => {
+            Some("refused by name (board 434 C), see `declined_by_name`".to_string())
+        }
         Coverage::Nvidia(why) => Some(format!("NVIDIA-specific: {why}")),
     }
 }
@@ -237,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tile_statements_wait_on_row_8j_and_say_the_patent_hold() {
+    fn the_tile_statements_wait_on_row_8j_and_say_their_limits() {
         use unpopped::ir::ScalarExpr;
         let fill = Stmt::TileFill {
             d: 0,
@@ -249,7 +247,7 @@ mod tests {
         );
         let n = not_lowered_note(&fill).expect("a note");
         assert!(
-            n.contains("US12405770B2") && n.contains("no transpose option"),
+            n.contains("no saturating variant") && n.contains("no transpose option"),
             "{n}"
         );
     }
@@ -274,6 +272,19 @@ mod tests {
             matches!(coverage(&set), Coverage::Row(why) if why.contains("SetPtr")),
             "{set:?}"
         );
+        for s in [
+            Stmt::StorePtr {
+                array: 0,
+                index: unpopped::ir::ScalarExpr::ConstInt(0, unpopped_vocab::ElementKind::U32),
+                from: 0,
+            },
+            Stmt::PtrToInt { local: 1, from: 0 },
+        ] {
+            assert!(
+                matches!(coverage(&s), Coverage::Row(why) if why.contains("StorePtr") && why.contains("PtrToInt")),
+                "{s:?}"
+            );
+        }
         let n = not_lowered_note(&set).expect("a note");
         assert!(
             n.contains("pointer locals") && n.contains("not lowered"),

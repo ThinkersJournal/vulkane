@@ -15,8 +15,7 @@
 //!   `n = 32`, `u = 2^-24` (the standard worst-case bound of recursive summation in f32, valid for any order of the additions). A NaN or an
 //!   infinity must match in kind (NaN with NaN, +inf with +inf, -inf with -inf), not within a tolerance.
 //!
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call; "outside as read" is a reading of public documents, not a clearance; no
-//! attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 
 use unpopped::TypedBuffer;
 use unpopped::exec::{ExecId, LaunchShape, Scope};

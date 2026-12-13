@@ -2,8 +2,7 @@
 //! Board 506 "A" (narrowed; CireSnave 2026-11-26): the ruled subgroup collectives (reductions, shuffles, votes, broadcasts) lower to WGSL
 //! `subgroup*` built-ins; scans, user combines, `CollectiveTuple` and block scope stay refused by name with the board 434 C marker.
 //!
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call: "outside as read" is a reading of public documents, not a clearance; no
-//! attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 //!
 //! What this file pins: the emitted TEXT of each ruled kind (the function beside its `CollectiveKind`), the by-name declines, and the
 //! checker's divergent-placement refusals (from `unpopped::fixtures::divergent_fixtures()`, unpopped 0.60). What it does NOT pin: a WGSL
@@ -21,7 +20,7 @@ use unpopped::kernel::{
 use unpopped_vocab::ElementKind;
 use vulkane_wgsl_emit::Wgsl;
 
-const MARKER_434C: &str = "declined: possible exposure, board 434 C";
+const MARKER_434C: &str = "declined by name, board 434 C";
 
 fn tid() -> ScalarExpr {
     ScalarExpr::Exec(ExecId::ThreadIdx(0))

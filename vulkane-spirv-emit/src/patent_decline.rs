@@ -1,34 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Statements this emitter refuses **by name** because lowering them to a hardware operation on non-NVIDIA
-//! hardware risks infringing NVIDIA's patents. Fourteen names: the four of board 434 C plus `CollectiveTuple` (CireSnave 2026-11-13) and the
-//! seven of its extension (CireSnave 2026-11-16), plus `CopyUnpack` (unpopped 0.58) and `LaunchGrid` (board 539).
+//! Statements this emitter refuses **by name**: it does not lower them to a hardware operation on non-NVIDIA
+//! hardware. Fourteen names.
 //!
-//! - Board 434 C, *"emitters may lower AsyncWait/CopyAsync/AsyncCommit/Collective for NVIDIA devices ... and decline by
-//!   name for non-NVIDIA devices"* (CireSnave 2026-11-13, "434: C."): `CopyAsync`, `AsyncCommit`, `AsyncWait` (NVIDIA
-//!   US11294713B2 and US12118382B2, an API that blocks a thread's instructions around an asynchronous shared-memory
-//!   copy; `unpopped` `docs/PATENT-SWEEP.md` hit 22) and `Collective`, and `CollectiveTuple`. `CollectiveTuple` is the tuple form of `Collective`: 434 C read as covering it; not named in the
-//!   ruling's list (pm-kernels 2026-11-17, PM no objection; rockfish, bonefish and fishstringer decline the family).
+//! - Board 434 C (CireSnave 2026-11-13): `CopyAsync`, `AsyncCommit`, `AsyncWait`, `Collective` and `CollectiveTuple`
+//!   (the tuple form of `Collective`; pm-kernels 2026-11-17).
+//! - Board 434 C extended (2026-11-16): `MbarInit`, `MbarArrive`, `MbarCompleteTx`, `MbarWait`, `CopyBulk`,
+//!   `Tcgen05Commit`, `WgmmaWait` and `CopyUnpack` (unpopped 0.58).
+//! - Board 539 (CireSnave 2026-12-02): `LaunchGrid` (a running kernel starts a new grid). Only a CUDA target lowers it.
 //!
-//! CireSnave 2026-11-16, verbatim: *"For that patent, we add a note about the potential for infringement if
-//! non-Nvidia-specific emitters lower those operations to hardware ops and we ensure our projects' emitters for
-//! other manufacturers' hardware know about that and we consider ourselves not infringing."* and, for the second
-//! patent, *"I think we treat that patent like the others that are Nvidia-only. Add a note and specifically notify
-//! our non-Nvidia-emitter builders about the potential for infringement and not to."*
-//!
-//! Board 434 C extended (2026-11-16):
-//! - NVIDIA US11803380B2 (a synchronization barrier with an arrival counter, a phase and a hardware copy operator):
-//!   `MbarInit`, `MbarArrive`, `MbarCompleteTx`, `MbarWait`, `CopyBulk` (completes on an mbarrier) and
-//!   `Tcgen05Commit` (arrives on an mbarrier).
-//! - NVIDIA US12204897B2 and its continuation US12710961B2 (a wait on a count of pending matrix-multiply
-//!   operations): `WgmmaWait`.
-//!
-//!
-//! Board 539 (CireSnave 2026-12-02; `unpopped` `docs/PATENT-SWEEP.md`): `LaunchGrid` (a running kernel starts a new
-//! grid). `unpopped` 0.67 says emitters for targets other than NVIDIA CUDA must decline it by name, because
-//! implementing it there would likely violate US 12,650,881 or US 12,801,436 (findings, not a clearance, not legal
-//! advice). **Do not lower it in this crate.**
-//!
-//! [`KernelFn::max_depth`] (bounded recursion, `unpopped` 0.67) is refused by name too; that is not a patent refusal:
+//! [`KernelFn::max_depth`] (bounded recursion, `unpopped` 0.67) is refused by name too; for a different reason:
 //! only a CUDA target spells it.
 //!
 //! **Do not lower any of these to a hardware operation in this crate.** The walk below matches every [`Stmt`]
@@ -39,11 +19,11 @@ use unpopped::backend::LowerError;
 use unpopped::kernel::{Block, KernelFn, Stmt};
 
 /// The reason text the four board 434 C refusals carry, so a caller and a test can recognise it.
-pub(crate) const DECLINED_434C: &str = "declined: possible exposure, board 434 C";
+pub(crate) const DECLINED_434C: &str = "declined by name, board 434 C";
 /// The reason text the seven board 434 C extended refusals carry.
-pub(crate) const DECLINED_434C_EXT: &str = "declined: possible exposure, board 434 C extended";
+pub(crate) const DECLINED_434C_EXT: &str = "declined by name, board 434 C extended";
 /// The reason text the board 539 refusal (`LaunchGrid`) carries.
-pub(crate) const DECLINED_539: &str = "declined: possible exposure, board 539";
+pub(crate) const DECLINED_539: &str = "declined by name, board 539";
 /// The refusal text of a kernel that declares [`KernelFn::max_depth`].
 pub(crate) const DECLINED_MAX_DEPTH: &str =
     "bounded recursion (`KernelFn::max_depth`) is declined by name; only a CUDA target spells it";
@@ -77,7 +57,7 @@ fn declined_434c(stmt: &Stmt) -> Option<Declined> {
     Some((name, DECLINED_434C))
 }
 
-/// The seven of the 2026-11-16 extension, and `CopyUnpack` (unpopped 0.58: its own doc says the `CopyBulk` patent note applies and
+/// The seven of the 2026-11-16 extension, and `CopyUnpack` (unpopped 0.58: its own doc says
 /// emitters for other manufacturers decline it).
 fn declined_extension(stmt: &Stmt) -> Option<Declined> {
     let name = match stmt {
@@ -130,6 +110,8 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::MaskedLoad { .. }
         | Stmt::MaskedStore { .. }
         | Stmt::SetPtr { .. }
+        | Stmt::StorePtr { .. }
+        | Stmt::PtrToInt { .. }
         | Stmt::LetGroup { .. }
         | Stmt::AssignGroup { .. }
         | Stmt::StoreAggregate { .. }

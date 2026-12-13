@@ -19,8 +19,7 @@
 //! (an explicit `select`, as the IR's oracle does and as WGSL's indeterminate result does not); a `Broadcast` lane must be a constant below the
 //! launch's stated minimum subgroup size (WGSL: `id` "must be a const-expression"); `Ballot` needs a launch that states a subgroup size of at
 //! most 32 (the IR ballot is a 32-bit mask). Scans, user combines, `CollectiveTuple` and block scope stay refused by name (board 434 C).
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call: "outside as read" is a reading of public documents, not a clearance; no
-//! attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 
 use std::fmt::Write;
 

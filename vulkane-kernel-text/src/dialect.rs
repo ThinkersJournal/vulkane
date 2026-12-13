@@ -100,8 +100,7 @@ impl Layout {
 /// (`check_kernel`) has already refused a collective after a lane-divergent `Return` (`CollectiveAfterReturn`) or under
 /// lane-divergent control (`BarrierDivergent`).
 ///
-/// Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call: "outside as read" is a reading of public documents, not a clearance;
-/// no attorney; findings, not advice.
+/// Ruled 2026-11-26 (board 506 A).
 #[derive(Clone, Debug)]
 pub struct SubgroupCollective<'a> {
     /// Which collective (a ruled one).

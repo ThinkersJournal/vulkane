@@ -7,10 +7,9 @@
 `day-2026-11-26-506-prep` and is kept as written except for this status and the withheld rows; where a later PR changed a statement, the PR's
 fragment and ROADMAP rows 8s, 8t, 8u are the record.
 
-> **Vote/ballot rows withheld pending the patent hold: see the PM's vote hold (2026-11-27); facts kept off main.** (The full original of this
+> **Vote/ballot rows withheld pending a hold: see the PM's vote hold (2026-11-27); facts kept off main.** (The full original of this
 > document, with those rows, is kept on the branch `day-2026-11-26-506-prep`; they return in a docs PR when the hold lifts.)
 >
-> Citation wording for any patent named here: findings, not advice; "outside as read" is a reading of public documents, not a clearance; no attorney.
 
 ## Authority
 
@@ -19,12 +18,9 @@ CireSnave, board 506, **"506: A"** (narrowed), archived at `C:/Projects/CIRESNAV
 
 * **LIFTED:** subgroup-scope reductions, shuffles and broadcasts on Metal (vote rows withheld: see the pointer at the top) (`simd_*`), HLSL (`Wave*`), WGSL (`subgroup*`).
 * **STILL DECLINED BY NAME, with the board 434 C marker:** subgroup-scope **scans**, SPIR-V `OpGroupNonUniform`, GLSL subgroup ops,
-  and **every block-scope collective** (the archive: whether a block-wide collective reads on claim 1 "is claim construction",
-  which only a person can settle).
+  and **every block-scope collective**.
 * The item's own consequence note: "a lifted emitter needs a uniformity guard": the IR's collective means every lane, the
-  hardware acts on *active* threads. Patent basis: `docs/PATENT-SWEEP.md` (Unpopped), section "US8539204B2 claims 1,12,13 against
-  non-NVIDIA subgroup and wave functions". Residual risk, in the archive's words: "outside as read" is a reading of public
-  documents, not a clearance.
+  hardware acts on *active* threads.
 
 ## The ruled set, by IR kind
 
@@ -135,7 +131,7 @@ From unpopped's U63 notice: `check_kernel` refuses a `Subgroup` `Collective`/`Co
 1. `vulkane-kernel-text::Dialect` gains `subgroup_collectives(&self) -> bool` (default `false`) and a spelling hook that writes the call and assigns the statement's result local; `declined_by_name` becomes kind-aware (ruled set lowered only when the dialect says yes and the scope is `Subgroup`; every other kind keeps the 434 C marker). A new default method is not breaking; a new public field on `Layout`/`Decl` is (measured on #177), so add hooks, not fields, or label the PR BREAKING after `cargo-semver-checks` (0.51.0, against the published version).
 2. PRs, one at a time on pm-assist's release, each under 150k hand-written characters: (A) kernel-text capability + MSL (`vulkane-msl-emit` is on the unmerged stack: it ships behind it); (B) WGSL; (C) HLSL after FishStringer's slang-emit lowers.
 3. Tests per dialect: a table test listing **every** `CollectiveKind` beside its function (ruled set lowered; scans, `ReduceWith`/`ScanWith`, `CollectiveTuple`, block scope, GLSL and SPIR-V still refused WITH the 434 C marker), the vacuity mutants (delete a decline, expect a named failure), the divergent-placement refusal, and device tests: Metal on the hosted macOS probe against the oracle (the f32/bf16 flush note applies); HLSL via `dxc` if a subgroup-capable device is present, else UNMEASURED; WGSL via the naga/wgpu path if available, else UNMEASURED.
-4. Patent note in each emitter's README: basis board 506 + PATENT-SWEEP US8539204B2 claims 1/12/13, dated.
+4. Ruling note in each emitter's README: board 506, dated.
 
 ## Open questions (none blocks the plan; each blocks the code it names)
 

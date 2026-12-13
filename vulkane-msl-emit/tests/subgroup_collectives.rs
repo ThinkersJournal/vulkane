@@ -3,8 +3,7 @@
 //! `simd_*` functions for integer kernels; scans, user combines, `CollectiveTuple` and block scope stay refused by name with the board
 //! 434 C marker. Float kernels still refuse every collective by name (the float reduction order and NaN rules are not stated).
 //!
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call: "outside as read" is a reading of public documents, not a clearance; no
-//! attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 //!
 //! What this file pins: the emitted TEXT of each ruled kind (the function beside its `CollectiveKind`; MSL 4.1 6.10.2, read from the
 //! specification PDF on 2026-11-26), the signature (the lane and SIMD-group size parameters appear only when read), the by-name declines, and
@@ -22,7 +21,7 @@ use unpopped::kernel::{
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 
-const MARKER_434C: &str = "declined: possible exposure, board 434 C";
+const MARKER_434C: &str = "declined by name, board 434 C";
 const U: ElementKind = ElementKind::U32;
 const I: ElementKind = ElementKind::I32;
 
@@ -283,7 +282,7 @@ fn an_f32_kernel_lowers_sum_max_and_min_with_the_nan_select_on_max_and_min() {
 fn an_f32_kernel_declines_everything_outside_the_float_ruling_by_name() {
     use CollectiveKind as C;
     // Prod is unmeasured (simd_product was not probed); the shuffles, votes and broadcast are outside the ruling: each is a typed
-    // refusal from the float dialect that says so (no 434 C marker: these are not patent-declined kinds).
+    // refusal from the float dialect that says so (no 434 C marker: these are not by-name-declined kinds).
     let mut dialect_declined: Vec<(String, CollectiveKind)> = vec![
         ("Reduce Prod".into(), C::Reduce(ReduceOp::Prod)),
         ("Vote All".into(), C::Vote(VoteKind::All)),

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Compile-only probe (never run): the matmul2d TensorOp example of MSL 4.1 section 7.2.1 (Metal Performance Primitives),
-// copied from the spec. Needs Metal 4. Lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance;
-// no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read.
+// copied from the spec. Needs Metal 4. Ruled 2026-11-26 (board 519 B).
 #include <metal_tensor>
 #include <MetalPerformancePrimitives/MetalPerformancePrimitives.h>
 using namespace metal;

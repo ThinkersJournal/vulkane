@@ -10,8 +10,7 @@
 //! expect `reject`). Nothing here validates anything: naga 31.0.1 rejects `enable subgroups;`, and Tint is the one validator this
 //! repository can run on a hosted runner.
 //!
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call; "outside as read" is a reading of public documents, not a
-//! clearance; no attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
