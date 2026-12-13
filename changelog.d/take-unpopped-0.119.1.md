@@ -4,4 +4,4 @@ kind: **BREAKING**: unpopped 0.119.1 and fishstringer 0.29.0; new text for the b
 
 **The by-name refusal text changed.** `vulkane_kernel_text::DECLINED_434C`, `DECLINED_434C_EXT` and `DECLINED_539` now read `declined by name, board 434 C`, `declined by name, board 434 C extended` and `declined by name, board 539`, and the notes from `not_lowered_note` changed with them. Match on the constants, not on copied strings. Which statements are refused does not change.
 
-Comments, READMEs, design notes, the ROADMAP and earlier CHANGELOG entries are reworded to describe behaviour.
+Comments, READMEs and design notes are reworded to describe behaviour.
