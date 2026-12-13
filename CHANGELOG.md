@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.49.1] — documentation wording
+
+Reworded a number of earlier CHANGELOG and ROADMAP entries so they describe behaviour only. No code changes.
+
 ## [0.49.0] — **BREAKING**: unpopped 0.119.1 and fishstringer 0.29.0; new text for the by-name refusals
 
 **The emitters and parsers move to `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` `~0.119.1`, and to `fishstringer-slang-emit`, `fishstringer-slang-parse` and `fishstringer-kernels-source` `~0.29.0`.** A consumer of the kernel-layer emitters has to be on the same `unpopped` minor.
