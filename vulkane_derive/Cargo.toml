@@ -1,6 +1,6 @@
 [package]
 name = "vulkane_derive"
-version = "0.47.0"
+version = "0.48.0"
 edition = "2024"
 # 1.85 is edition 2024's own floor, not a choice -- cargo below it cannot
 # read this manifest at all. Minimal by construction: there is no lower
@@ -20,6 +20,6 @@ readme = "README.md"
 proc-macro = true
 
 [dependencies]
-syn = { version = "2", features = ["full"] }
+syn = { version = "3", features = ["full"] }
 quote = "1"
 proc-macro2 = "1"

@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.48.0] — **BREAKING**: `unpopped` 0.116 and `fishstringer` 0.28; `ureq` only with `fetch-spec`; `syn` 3
+
+The kernel emitters and parsers move to `unpopped` 0.116.15 and `fishstringer` 0.28.0. `unpopped` types are in their public API, so a consumer has to move to `unpopped` 0.116 with them. `Stmt::TileConvert`, new in `unpopped`, is declined by name like the other tile statements (ROADMAP row 8j).
+
+`ureq` is now an optional build dependency of `vulkane`, enabled by `fetch-spec`, the only feature that downloads anything. Before this, every build compiled an HTTP and TLS stack, and from `ureq` 3.6.0 that stack includes `aws-lc-sys`, a C library. A build with `fetch-spec` still compiles it.
+
+`vulkane_derive` moves to `syn` 3 with no source change. The lockfile takes the current compatible releases.
+
 ## [0.47.0] — **BREAKING**: `unpopped` 0.115.1 and `fishstringer` 0.27; buffers selected by a handle
 
 The `unpopped` crates move from 0.112 to 0.115.1 and the `fishstringer` crates from 0.26 to 0.27. Their types are part of the public API of these crates, so a consumer must move with them.

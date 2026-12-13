@@ -99,6 +99,7 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         Stmt::TileLoad { .. }
         | Stmt::TileMma { .. }
         | Stmt::TileFill { .. }
+        | Stmt::TileConvert { .. }
         | Stmt::TileStore { .. } => Coverage::Row(
             "ROADMAP row 8j: the tile statements (unpopped 0.62) are declined by name until a device with the cooperative-matrix extension (SPIR-V, GLSL) or simdgroup matrices (Metal) can run them; no saturating variant and no transpose option (US12405770B2 hold)",
         ),
