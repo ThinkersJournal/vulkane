@@ -733,7 +733,7 @@ fn cases() -> Vec<Case> {
     wide_cases(&mut v);
     div_cases(&mut v);
     // Board 506 A subgroup collectives (integer kernels), run on the device and checked against Unpopped's CPU oracle at the launch's
-    // stated subgroup size. Lifted by CireSnave 2026-11-26 as his risk call; not a clearance; no attorney; findings, not advice.
+    // stated subgroup size. Ruled 2026-11-26 (board 506 A).
     for (name, kind) in collective_kernel::kinds() {
         let want = collective_kernel::expected(&kind).unwrap_or_else(|e| panic!("{name}: {e}"));
         v.push(Case {

@@ -96,8 +96,7 @@ fn bfloat_unary(op: UnaryOp, x: &str) -> Option<String> {
 /// the float's, not the specification's. The +-0 bits of a float max or min are NOT pinned by KISS (unpinned; kiss options note pending): nothing is
 /// claimed about them. A float sum's order is unpinned too (KISS-OPS-6.0-0004: class order-invariant/nondeterministic, compared
 /// under a tolerance; the clause states no numeric bound). `Prod`, `Mean`, shuffles, votes, broadcasts, half and bfloat stay declined
-/// (unmeasured or outside the ruling). Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call; "outside as read" is a reading of
-/// public documents, not a clearance; no attorney; findings, not advice.
+/// (unmeasured or outside the ruling). Ruled 2026-11-26 (board 506 A).
 fn spell_float_collective(c: &SubgroupCollective<'_>) -> Result<String, String> {
     let v = &c.value;
     match c.kind {

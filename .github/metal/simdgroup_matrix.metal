@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Compile-only probe (never run): does Apple's compiler accept the SIMD-group matrix forms of MSL 4.1 section 2.4 and 6.8?
 // Variants are chosen by -D macros from the workflow step. Source: the spec's own example (section 6.8.2) and the
-// negative controls it implies (a single T for d, a, b and c; Cols and Rows are 8). Lifted by CireSnave 2026-11-26 (board 519 B)
-// as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read.
+// negative controls it implies (a single T for d, a, b and c; Cols and Rows are 8). Ruled 2026-11-26 (board 519 B).
 #include <metal_stdlib>
 #include <metal_simdgroup_matrix>
 using namespace metal;

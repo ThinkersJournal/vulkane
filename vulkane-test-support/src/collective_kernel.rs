@@ -8,8 +8,7 @@
 //! subgroup holds distinct values; the votes see an all-true, a mixed, an all-false and a mixed subgroup), which
 //! [`kinds`]'s own test pins.
 //!
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call; "outside as read" is a reading of public documents, not a
-//! clearance; no attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 
 use unpopped::TypedBuffer;
 use unpopped::exec::{ExecId, LaunchShape, Scope};

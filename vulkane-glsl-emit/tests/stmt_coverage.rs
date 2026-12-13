@@ -213,7 +213,7 @@ fn every_multimem_form_is_refused_with_a_typed_error() {
 
 /// ROADMAP 8w: the `coverage` table and the emitter agree. For every ruled kind (and `Ballot`, which `collective_is_ruled` admits) at
 /// subgroup scope, `coverage_in(false, ..)` says Patent and this emitter refuses the kernel, so the table cannot say
-/// "declined for exposure" where the emitter lowers (the stale answer of #186 and #195), nor the reverse.
+/// "declined by name" where the emitter lowers (the stale answer of #186 and #195), nor the reverse.
 #[test]
 fn the_coverage_table_agrees_with_this_emitter_on_every_ruled_collective() {
     use unpopped::kernel::{CollectiveKind, Stmt, VoteKind};

@@ -1,8 +1,7 @@
 # MSL SIMD-group matrices and the Metal 4 tensor path: what the specification says (facts, not a design)
 
 > **Condition, to be read with everything in this file about tile statements (`TileLoad`, `TileMma`, `TileStore`):**
-> lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read.
-> This document says nothing about infringement and never calls anything cleared or non-infringing.
+> lifted by CireSnave 2026-11-26 (board 519 B).
 
 **Status (2026-11-27):** reference only; still true on main 0.31.2: unpopped 0.61.0 has no `TileLoad`, `TileMma` or `TileStore` statement (0 files in its source; the control `ProxyFence` is present), so the decline-by-name arms wait on their publication. **No emitter code is started** (pm-kernels, 2026-11-26): `vulkane-msl-emit` is the first consumer of Unpopped's B1 opaque-tile statements, and those statements are not
 specified yet. This file records what Apple's specification says so the B1 plan and the emitter row can use it.

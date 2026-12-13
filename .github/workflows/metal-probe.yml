@@ -154,7 +154,7 @@ jobs:
           set +e
           {
             echo "### simdgroup_matrix and matmul2d (MSL 4.1 sections 2.4, 6.8, 7.2.1): compile only, never run"
-            echo "Lifted by CireSnave 2026-11-26 (board 519 B) as his risk call; not a clearance; no attorney; the Intel/NVIDIA tile-instruction method and medium claims remain NEEDS MORE as read."
+            echo "Ruled 2026-11-26 (board 519 B)."
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           probe() {

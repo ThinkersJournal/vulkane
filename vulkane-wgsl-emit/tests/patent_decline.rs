@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The statements declined for possible patent exposure (board 434 C and its extension, and board 539: fourteen names; NVIDIA
-//! US11294713B2, US12118382B2, US11803380B2, US12204897B2, US12710961B2) are refused **by name** with a typed error,
-//! at the top level and at any `If`/`For`/`While` depth.
+//! The statements declined by name (board 434 C and its extension, and board 539: fourteen names) are refused
+//! **by name** with a typed error, at the top level and at any `If`/`For`/`While` depth.
 //!
 //! The fixtures are the PUBLISHED ones, `unpopped::fixtures` (unpopped 0.58.5, feature `fixtures`; ROADMAP 9h): one
 //! checker-valid kernel or module per `Stmt` variant. Every test asserts the fixture passes the checker first, so the
@@ -19,9 +18,9 @@ use unpopped::kernel::{
 use unpopped_vocab::ElementKind;
 use vulkane_wgsl_emit::Wgsl;
 
-const MARKER_434C: &str = "declined: possible exposure, board 434 C";
-const MARKER_EXT: &str = "declined: possible exposure, board 434 C extended";
-const MARKER_539: &str = "declined: possible exposure, board 539";
+const MARKER_434C: &str = "declined by name, board 434 C";
+const MARKER_EXT: &str = "declined by name, board 434 C extended";
+const MARKER_539: &str = "declined by name, board 539";
 
 /// A nesting shape: its label and how it wraps a body (the extra local is the loop variable of a `For`).
 type Shape = (&'static str, fn(Vec<Stmt>, u32) -> Vec<Stmt>);
@@ -227,8 +226,7 @@ fn each_declined_statement_is_refused_by_name_at_every_depth() {
 fn only_the_collective_kinds_outside_the_ruled_set_are_refused_by_name() {
     // unpopped 0.58.4 added exclusive Max/Min/Prod scans and a Prod fold. Board 506 A (narrowed; CireSnave 2026-11-26) lifted the
     // SUBGROUP reductions, shuffles, votes and broadcasts (`collective_is_ruled`); every scan stays declined by name (board 434 C),
-    // and a ruled kind must NOT be refused by name. Lifted as his risk call: "outside as read" is a reading of public documents, not a
-    // clearance; no attorney; findings, not advice.
+    // and a ruled kind must NOT be refused by name.
     let base = fixture("Collective").expect("a Collective fixture");
     let scope = match entry(&base).body.0.iter().find_map(|s| match s {
         Stmt::Collective { scope, .. } => Some(*scope),
@@ -291,7 +289,7 @@ fn a_statement_that_is_not_declined_never_carries_the_marker() {
         seen += 1;
         if let Err(LowerError::UnsupportedKernel { detail }) = Wgsl.lower_kernel(&entry(&f)) {
             assert!(
-                !detail.contains("declined: possible exposure"),
+                !detail.contains("declined by name, board"),
                 "{name} is not declined but its refusal carries the marker: {detail}"
             );
         }

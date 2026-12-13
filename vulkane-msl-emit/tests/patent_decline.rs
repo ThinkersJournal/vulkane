@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The statements declined for possible patent exposure (board 434 C extended; NVIDIA US11803380B2, US12204897B2)
-//! are refused **by name** with a typed error, at the top level and at any `If`/`For`/`While` depth.
+//! The statements declined by name (board 434 C extended) are refused **by name** with a typed error, at the top
+//! level and at any `If`/`For`/`While` depth.
 //!
 //! Controls: a kernel that holds no declined statement is not refused with the declined marker (the walk would
 //! otherwise refuse everything), so the assertions below can tell a declined statement from an undeclined one; and the
@@ -10,8 +10,7 @@
 //! them (MSL 4.1 6.10.2). **Board 506 "A" (narrowed; CireSnave 2026-11-26) lifted the subgroup-scope reductions, shuffles, votes and
 //! broadcasts** (`vulkane_kernel_text::collective_is_ruled`): those are lowered and pinned in `tests/subgroup_collectives.rs`; here, scans, user
 //! combines and every block-scope collective stay refused by name with the 434 C marker, and the ruled kinds are asserted NOT refused by name.
-//! Lifted by CireSnave 2026-11-26 (board 506 A) as his risk call: "outside as read" is a reading of public documents, not a clearance; no
-//! attorney; findings, not advice.
+//! Ruled 2026-11-26 (board 506 A).
 
 use unpopped::backend::{Backend, LowerError};
 use unpopped::exec::{AllocDecl, Extent, LaunchShape, MemorySpace, Scope};
@@ -23,8 +22,8 @@ use unpopped::kernel::{
 use unpopped_vocab::ElementKind;
 use vulkane_msl_emit::Msl;
 
-const MARKER_434C: &str = "declined: possible exposure, board 434 C";
-const MARKER_EXT: &str = "declined: possible exposure, board 434 C extended";
+const MARKER_434C: &str = "declined by name, board 434 C";
+const MARKER_EXT: &str = "declined by name, board 434 C extended";
 
 /// A nesting shape: its label and how it wraps a statement.
 type Shape = (&'static str, Box<dyn Fn(Stmt) -> Vec<Stmt>>);
@@ -58,7 +57,7 @@ fn bar() -> Place {
 
 fn kernel(body: Vec<Stmt>) -> KernelFn {
     let mut k = KernelFn::new(
-        "patent",
+        "declined",
         ElementKind::U32,
         vec![Param::buffer(
             "out",

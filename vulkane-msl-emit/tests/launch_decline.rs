@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `unpopped` 0.67's two new things are refused **by name** with a typed error: `Stmt::LaunchGrid` (board 539: possible
-//! exposure to US 12,650,881 or US 12,801,436; findings, not a clearance, not legal advice) and
+//! `unpopped` 0.67's two new things are refused **by name** with a typed error: `Stmt::LaunchGrid` (board 539) and
 //! `KernelFn::max_depth` (bounded recursion; only a CUDA target spells it).
 
 use unpopped::backend::{Backend, LowerError};
@@ -42,8 +41,7 @@ fn launch_grid_is_refused_by_name_at_the_top_level_and_nested() {
         check_module(&m, entry).expect("checker-valid");
         let detail = refusal(&k);
         assert!(
-            detail.contains("`Stmt::LaunchGrid`")
-                && detail.contains("declined: possible exposure, board 539"),
+            detail.contains("`Stmt::LaunchGrid`") && detail.contains("declined by name, board 539"),
             "{detail}"
         );
     }
@@ -62,5 +60,5 @@ fn max_depth_is_refused_by_name_and_the_same_kernel_without_it_is_not() {
         detail.contains("`KernelFn::max_depth`") && detail.contains("declined by name"),
         "{detail}"
     );
-    assert!(!detail.contains("possible exposure"), "{detail}");
+    assert!(!detail.contains("declined by name, board"), "{detail}");
 }

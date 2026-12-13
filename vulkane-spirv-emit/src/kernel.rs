@@ -347,7 +347,7 @@ impl Kc<'_> {
             // this emitter does not enable; a hint is a later row, after the extension's documented use is read.
             Stmt::Assume { .. } => Ok(()),
             // U55 (unpopped 0.66): a scheduling hint (`sched_barrier`-style) means nothing and ignoring it is always correct (the
-            // migration note); it is never a fence or a barrier. Omitted; no AMD lowering has a patent read, so none is spelled.
+            // migration note); it is never a fence or a barrier. Omitted; no AMD lowering is spelled.
             Stmt::ScheduleHint { .. } => Ok(()),
             other => Err(refuse(
                 self.kernel,

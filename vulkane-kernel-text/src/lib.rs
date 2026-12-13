@@ -66,7 +66,7 @@ use unpopped::kernel::KernelFn;
 ///
 /// # Errors
 ///
-/// [`LowerError::UnsupportedKernel`] naming what is not lowered, with the by-name patent refusal
+/// [`LowerError::UnsupportedKernel`] naming what is not lowered, with the by-name refusal
 /// first.
 pub fn lower_kernel(
     dialect: &dyn Dialect,

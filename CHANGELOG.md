@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.49.0] — **BREAKING**: unpopped 0.119.1 and fishstringer 0.29.0; new text for the by-name refusals
+
+**The emitters and parsers move to `unpopped`, `unpopped-vocab`, `unpopped-convert` and `unpopped-cpu-c` `~0.119.1`, and to `fishstringer-slang-emit`, `fishstringer-slang-parse` and `fishstringer-kernels-source` `~0.29.0`.** A consumer of the kernel-layer emitters has to be on the same `unpopped` minor.
+
+**The by-name refusal text changed.** `vulkane_kernel_text::DECLINED_434C`, `DECLINED_434C_EXT` and `DECLINED_539` now read `declined by name, board 434 C`, `declined by name, board 434 C extended` and `declined by name, board 539`, and the notes from `not_lowered_note` changed with them. Match on the constants, not on copied strings. Which statements are refused does not change.
+
+Comments, READMEs and design notes are reworded to describe behaviour.
+
 ## [0.48.0] — **BREAKING**: `unpopped` 0.116 and `fishstringer` 0.28; `ureq` only with `fetch-spec`; `syn` 3
 
 The kernel emitters and parsers move to `unpopped` 0.116.15 and `fishstringer` 0.28.0. `unpopped` types are in their public API, so a consumer has to move to `unpopped` 0.116 with them. `Stmt::TileConvert`, new in `unpopped`, is declined by name like the other tile statements (ROADMAP row 8j).
