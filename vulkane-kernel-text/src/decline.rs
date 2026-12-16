@@ -135,8 +135,8 @@ fn nested(stmt: &Stmt, lift: bool) -> Option<Declined> {
         | Stmt::MbarInval { .. }
         | Stmt::Tcgen05Fence { .. }
         | Stmt::Tcgen05St { .. }
-        | Stmt::Tcgen05WaitLd { .. }
-        | Stmt::Tcgen05WaitSt { .. }
+        | Stmt::Tcgen05WaitLd
+        | Stmt::Tcgen05WaitSt
         | Stmt::TileAxpby { .. }
         | Stmt::TileShape { .. }
         | Stmt::Sleep { .. }

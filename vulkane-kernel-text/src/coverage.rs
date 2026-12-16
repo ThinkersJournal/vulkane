@@ -142,8 +142,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Tcgen05CommitMulticast { .. }
         | Stmt::Tcgen05Fence { .. }
         | Stmt::Tcgen05St { .. }
-        | Stmt::Tcgen05WaitLd { .. }
-        | Stmt::Tcgen05WaitSt { .. }
+        | Stmt::Tcgen05WaitLd
+        | Stmt::Tcgen05WaitSt
         | Stmt::MmaRawDescriptor { .. } => Coverage::Nvidia(
             "a fifth-generation tensor-core operation on tensor memory (PTX `tcgen05`, Blackwell); no target language of this repository has tensor memory",
         ),
