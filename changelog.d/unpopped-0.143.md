@@ -1,3 +1,0 @@
-kind: **BREAKING**: unpopped 0.143.7 and fishstringer-slang 0.32.0
----
-The `unpopped*` pins move from `~0.139.0` to `~0.143.7` and `fishstringer-slang-*` from `~0.31.0` to `~0.32.0`. The IR gained two statement forms, a mailbox-barrier arrive-and-drop and a bulk-prefetch copy. Both are NVIDIA-only: they are classified in the exhaustive `Stmt` matches (`coverage()`, `nested()`, and the SPIR-V and HLSL decline lists) and every emitter refuses them by name. Verified with `cargo clippy --workspace --features fetch-spec,naga,derive,kiss-target -- -D warnings` and the kernel-text and emitter suites under `gpu-run`.
