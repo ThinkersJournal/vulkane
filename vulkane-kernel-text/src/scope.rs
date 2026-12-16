@@ -408,7 +408,7 @@ pub(crate) fn spelled(kernel: &KernelFn, elem: ElementKind) -> ElementKind {
     }
 }
 
-/// The type of each local as the walkers see it: [`spelled`] for a scalar, the declared type for a vector.
+/// The type of each local as the walkers see it: a scalar as its spelled type (a `Bool` local as the compute dtype), the declared type for a vector.
 pub fn local_tys(kernel: &KernelFn) -> Vec<unpopped::types::Ty> {
     kernel
         .locals
