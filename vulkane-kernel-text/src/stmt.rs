@@ -227,6 +227,22 @@ impl W<'_> {
             Stmt::Barrier { .. } | Stmt::Fence { .. } => self.sync(s),
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { w: self }.atomic(s),
             Stmt::Collective { .. } => self.collective(s),
+            // One thread's lane reorder: one assignment per result from the source lane the constant list names, as a
+            // single statement. No other thread takes part and no pass rewrites it.
+            Stmt::LaneShuffle {
+                values,
+                lanes,
+                results,
+            } => {
+                for (r, &lane) in results.iter().zip(lanes) {
+                    let Some(v) = values.get(usize::from(lane)) else {
+                        return Err(self.no("a lane shuffle names a lane past its values"));
+                    };
+                    let v = self.expr(v)?;
+                    self.emit(&format!("l{r} = {v};"))?;
+                }
+                Ok(())
+            }
             Stmt::Sample { .. } => self.sample(s),
             Stmt::Print { parts } => self.print(parts),
             Stmt::If { .. } | Stmt::For { .. } | Stmt::While { .. } => Control { w: self }.control(s),
