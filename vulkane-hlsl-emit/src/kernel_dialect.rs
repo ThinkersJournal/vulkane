@@ -84,12 +84,12 @@ pub(crate) fn has_bindless(kernel: &KernelFn) -> bool {
     any(&kernel.body)
 }
 
-/// Whether `kernel` has a `Print` or a `LaneShuffle` at any depth (ROADMAP row 9h): statements this crate's own dialect
+/// Whether `kernel` has a `Print`, a `LaneShuffle` or an `AtomicCasWeak` at any depth (ROADMAP row 9h): statements this crate's own dialect
 /// lowers because `fishstringer-slang-emit` declines them.
 pub(crate) fn has_print(kernel: &KernelFn) -> bool {
     fn any(block: &Block) -> bool {
         block.0.iter().any(|s| match s {
-            Stmt::Print { .. } | Stmt::LaneShuffle { .. } => true,
+            Stmt::Print { .. } | Stmt::LaneShuffle { .. } | Stmt::AtomicCasWeak { .. } => true,
             Stmt::If { then, els, .. } => any(then) || any(els),
             Stmt::For { body, .. } | Stmt::While { body, .. } => any(body),
             _ => false,
@@ -644,6 +644,37 @@ impl Dialect for HlslKernel {
                 None => format!("InterlockedCompareStore({elem}, {expected}, {desired});"),
             }]
         })
+    }
+
+    fn atomic_cas_weak_lines(
+        &self,
+        elem: &str,
+        expected: &str,
+        desired: &str,
+        old: Option<&str>,
+        stored: &str,
+        order: MemoryOrder,
+        failure: MemoryOrder,
+        signed: bool,
+    ) -> Option<Vec<String>> {
+        // `InterlockedCompareExchange` has no order operand: relaxed/relaxed only.
+        if order != MemoryOrder::Relaxed || failure != MemoryOrder::Relaxed {
+            return None;
+        }
+        let ty = self.ty(signed);
+        let (one, zero) = (self.lit(1, signed), self.lit(0, signed));
+        let mut lines = vec![
+            "{".to_string(),
+            format!("    const {ty} cas_x = {expected};"),
+            format!("    {ty} cas_o;"),
+            format!("    InterlockedCompareExchange({elem}, cas_x, {desired}, cas_o);"),
+        ];
+        if let Some(l) = old {
+            lines.push(format!("    {l} = cas_o;"));
+        }
+        lines.push(format!("    {stored} = (cas_o == cas_x ? {one} : {zero});"));
+        lines.push("}".to_string());
+        Some(lines)
     }
 
     fn fence(&self, scope: Scope, _order: MemoryOrder) -> Option<String> {

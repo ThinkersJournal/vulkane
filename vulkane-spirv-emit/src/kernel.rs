@@ -300,7 +300,7 @@ impl Kc<'_> {
 
     /// Lower an expression to its result id.
     fn expr(&self, e: &unpopped::ir::ScalarExpr) -> Result<Word, LowerError> {
-        let tys: Vec<Ty> = self.kernel.locals.iter().map(|l| l.ty()).collect();
+        let tys: Vec<Ty> = vulkane_kernel_text::local_tys(self.kernel);
         let (local, exec) = (|i| self.local(i), |id| self.builtins.exec(&self.em, id));
         let dtype = self.em.borrow().dtype;
         let seams = KernelSeams {
@@ -341,7 +341,9 @@ impl Kc<'_> {
                 Ok(())
             }
             Stmt::Barrier { .. } | Stmt::Fence { .. } => Barriers { kc: self }.sync(s),
-            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { kc: self }.atomic(s),
+            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } | Stmt::AtomicCasWeak { .. } => {
+                Atomics { kc: self }.atomic(s)
+            }
             Stmt::Sample { .. } => self.sample(s),
             Stmt::Print { parts } => self.print(parts),
             Stmt::If { .. }

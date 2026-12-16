@@ -642,6 +642,38 @@ impl Dialect for IntKernel {
         barrier(scope)
     }
 
+    fn atomic_cas_weak_lines(
+        &self,
+        elem: &str,
+        expected: &str,
+        desired: &str,
+        old: Option<&str>,
+        stored: &str,
+        order: MemoryOrder,
+        failure: MemoryOrder,
+        signed: bool,
+    ) -> Option<Vec<String>> {
+        // Metal's atomics take `memory_order_relaxed` only, so any other order is declined by name rather than spelled.
+        if order != MemoryOrder::Relaxed || failure != MemoryOrder::Relaxed {
+            return None;
+        }
+        let (one, zero) = (self.lit(1, signed), self.lit(0, signed));
+        let mut lines = vec![
+            "{".to_string(),
+            format!("    auto cas_e = {expected};"),
+            format!("    const auto cas_d = {desired};"),
+            format!(
+                "    const bool cas_ok = atomic_compare_exchange_weak_explicit(&{elem}, &cas_e, cas_d, memory_order_relaxed, memory_order_relaxed);"
+            ),
+        ];
+        if let Some(l) = old {
+            lines.push(format!("    {l} = cas_e;"));
+        }
+        lines.push(format!("    {stored} = (cas_ok ? {one} : {zero});"));
+        lines.push("}".to_string());
+        Some(lines)
+    }
+
     fn fence(&self, scope: Scope, order: MemoryOrder) -> Option<String> {
         fence(scope, order)
     }

@@ -516,6 +516,25 @@ pub trait Dialect {
             None => format!("{call};"),
         }])
     }
+    /// The lines for one weak compare-exchange of `elem`: `old` (if any) receives the value found and `stored` receives 1
+    /// when `desired` was written and 0 otherwise. It is one atomic call, with no loop and nothing emitted around it.
+    /// `order` is the order when it stores and `failure` the order of the load when it does not; a dialect spells them
+    /// as operands of that one call, or returns `None` for a pair it cannot (the walker then declines by name). The
+    /// default has no spelling.
+    #[allow(clippy::too_many_arguments)]
+    fn atomic_cas_weak_lines(
+        &self,
+        _elem: &str,
+        _expected: &str,
+        _desired: &str,
+        _old: Option<&str>,
+        _stored: &str,
+        _order: MemoryOrder,
+        _failure: MemoryOrder,
+        _signed: bool,
+    ) -> Option<Vec<String>> {
+        None
+    }
     /// A memory fence at `scope`, or `None` when the dialect has none without a barrier.
     fn fence(&self, scope: Scope, order: MemoryOrder) -> Option<String>;
 }

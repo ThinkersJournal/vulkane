@@ -308,7 +308,8 @@ pub(super) fn check_params_and_locals(kernel: &KernelFn, fam: Family) -> Result<
         let fits = counter
             || wide_index(fam, l.elem)
             || other_sign(fam, l.elem)
-            || storage_ok(fam, l.elem);
+            || storage_ok(fam, l.elem)
+            || (l.elem == ElementKind::Bool && matches!(fam, Family::I32 | Family::U32));
         if (l.lanes != 1 && !vectors) || !fits {
             return Err(refuse(
                 kernel,

@@ -61,6 +61,36 @@ impl Atomics<'_, '_> {
                 };
                 lines.iter().try_for_each(|l| self.w.emit(l))
             }
+            Stmt::AtomicCasWeak {
+                place,
+                expected,
+                desired,
+                old,
+                stored,
+                order,
+                failure,
+                scope,
+            } => {
+                self.scope_ok(*scope)?;
+                let elem = Places { w: self.w }.element(place)?;
+                let (e, d) = (self.w.expr(expected)?, self.w.expr(desired)?);
+                let (dest, stored) = (old.map(|l| format!("l{l}")), format!("l{stored}"));
+                let Some(lines) = self.w.d.atomic_cas_weak_lines(
+                    &elem,
+                    &e,
+                    &d,
+                    dest.as_deref(),
+                    &stored,
+                    *order,
+                    *failure,
+                    self.w.sc.signed,
+                ) else {
+                    return Err(self.w.no(format!(
+                        "a weak compare-exchange with success order {order:?} and failure order {failure:?} has no spelling here"
+                    )));
+                };
+                lines.iter().try_for_each(|l| self.w.emit(l))
+            }
             _ => unreachable!("`stmt` routes only atomics here"),
         }
     }

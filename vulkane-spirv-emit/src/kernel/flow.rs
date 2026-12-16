@@ -54,7 +54,7 @@ impl Kc<'_> {
 
     /// The element type of `e` in this kernel.
     pub(super) fn elem_of(&self, e: &ScalarExpr) -> Result<ElementKind, LowerError> {
-        let tys: Vec<Ty> = self.kernel.locals.iter().map(|l| l.ty()).collect();
+        let tys: Vec<Ty> = vulkane_kernel_text::local_tys(self.kernel);
         match infer_ty_in(e, self.kernel.compute, &tys) {
             Ok(Ty::Scalar(t)) => Ok(t),
             _ => Err(refuse(

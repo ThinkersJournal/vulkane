@@ -157,7 +157,7 @@ impl W<'_> {
 
     /// The element type of `e` in this kernel.
     fn elem_of(&self, e: &ScalarExpr) -> Result<ElementKind, LowerError> {
-        let tys: Vec<Ty> = self.kernel.locals.iter().map(|l| l.ty()).collect();
+        let tys: Vec<Ty> = crate::scope::local_tys(self.kernel);
         match infer_ty_in(e, self.kernel.compute, &tys) {
             Ok(Ty::Scalar(t)) => Ok(t),
             _ => Err(self.no("a condition whose type cannot be inferred")),
@@ -225,7 +225,9 @@ impl W<'_> {
             Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Load { .. } | Stmt::Store { .. } => self.data(s),
             Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
             Stmt::Barrier { .. } | Stmt::Fence { .. } => self.sync(s),
-            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { w: self }.atomic(s),
+            Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } | Stmt::AtomicCasWeak { .. } => {
+                Atomics { w: self }.atomic(s)
+            }
             Stmt::Collective { .. } => self.collective(s),
             // One thread's lane reorder: one assignment per result from the source lane the constant list names, as a
             // single statement. No other thread takes part and no pass rewrites it.

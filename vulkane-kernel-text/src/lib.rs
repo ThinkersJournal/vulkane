@@ -56,6 +56,7 @@ pub use module::{
 pub use print::{PrintFormat, print_format, print_literal};
 pub use resolve::{rewrite_module_statements, rewrite_statements};
 pub use scalarize::scalarize;
+pub use scope::local_tys;
 pub use vector::native_vector_kernel;
 pub use views::view_interface;
 

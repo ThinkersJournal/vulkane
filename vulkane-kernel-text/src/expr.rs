@@ -387,7 +387,7 @@ pub(crate) fn lower(
     e: &ScalarExpr,
 ) -> Result<(Vec<String>, String), LowerError> {
     let (sp, signed) = (Spell { d, kernel, sc }, sc.signed);
-    let tys: Vec<Ty> = kernel.locals.iter().map(|l| l.ty()).collect();
+    let tys: Vec<Ty> = crate::scope::local_tys(kernel);
     let leaf = |k: u8| {
         declined(format!(
             "an operand leaf Input({k}) is not a kernel expression"

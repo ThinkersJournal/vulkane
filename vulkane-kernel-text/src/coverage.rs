@@ -81,9 +81,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::MatVec { .. } => Coverage::Lowered,
         // `Print` in SPIR-V, GLSL and HLSL; WGSL and MSL decline it.
         Stmt::Print { .. } => Coverage::Lowered,
-        Stmt::AtomicCasWeak { .. } => Coverage::Row(
-            "the weak compare-exchange (unpopped `AtomicCasWeak`) is not lowered",
-        ),
+        // One atomic call per target; a dialect with no spelling, or an order it cannot spell, declines by name.
+        Stmt::AtomicCasWeak { .. } => Coverage::Lowered,
         Stmt::Trap => Coverage::Row("ROADMAP row 9h: the device effect `Trap` (unpopped U48) is not lowered"),
         // `Sample` of a rank-1 buffer in SPIR-V and GLSL; the other backends and rank 2 decline it.
         Stmt::Sample { .. } => Coverage::Lowered,
