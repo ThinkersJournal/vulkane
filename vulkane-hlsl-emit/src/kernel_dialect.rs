@@ -84,11 +84,12 @@ pub(crate) fn has_bindless(kernel: &KernelFn) -> bool {
     any(&kernel.body)
 }
 
-/// Whether `kernel` has a `Print` at any depth (ROADMAP row 9h).
+/// Whether `kernel` has a `Print` or a `LaneShuffle` at any depth (ROADMAP row 9h): statements this crate's own dialect
+/// lowers because `fishstringer-slang-emit` declines them.
 pub(crate) fn has_print(kernel: &KernelFn) -> bool {
     fn any(block: &Block) -> bool {
         block.0.iter().any(|s| match s {
-            Stmt::Print { .. } => true,
+            Stmt::Print { .. } | Stmt::LaneShuffle { .. } => true,
             Stmt::If { then, els, .. } => any(then) || any(els),
             Stmt::For { body, .. } | Stmt::While { body, .. } => any(body),
             _ => false,
