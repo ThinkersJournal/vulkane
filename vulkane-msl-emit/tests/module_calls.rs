@@ -91,20 +91,6 @@ fn an_atomic_buffer_is_an_atomic_pointer_in_every_signature() {
 }
 
 #[test]
-fn an_atomic_array_is_a_threadgroup_atomic_pointer() {
-    let m = vulkane_test_support::call_kernel::array_atomic_module();
-    let t = vulkane_msl_emit::lower_module(&m, 0)
-        .expect("lowers")
-        .source;
-    for s in [
-        "device const uint* b0, threadgroup atomic_uint* a0, uint x0)",
-        "threadgroup atomic_uint a0[256];",
-    ] {
-        assert!(t.contains(s), "{s}\n{t}");
-    }
-}
-
-#[test]
 fn a_struct_argument_is_passed_as_its_fields() {
     let t = vulkane_msl_emit::lower_module(&struct_module(), 0)
         .expect("lowers")
@@ -123,20 +109,6 @@ fn a_struct_argument_is_passed_as_its_fields() {
 }
 
 #[test]
-fn a_function_takes_the_arrays_in_their_address_spaces() {
-    let m = vulkane_test_support::call_kernel::array_module();
-    let t = vulkane_msl_emit::lower_module(&m, 0)
-        .expect("lowers")
-        .source;
-    for s in [
-        "void fn2_a0_a1(uint3 tid, uint3 gid, threadgroup uint* a0, thread uint* a1, uint x0)",
-        "fn2_a0_a1(tid, gid, a0, a1, l0);",
-    ] {
-        assert!(t.contains(s), "{s}\n{t}");
-    }
-}
-
-#[test]
 fn an_extern_call_below_the_entry_is_declined_by_name() {
     let m = vulkane_test_support::call_kernel::extern_module();
     unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
@@ -147,5 +119,20 @@ fn an_extern_call_below_the_entry_is_declined_by_name() {
             "{detail}"
         ),
         other => panic!("wanted a typed refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_array_argument_of_a_device_call_is_declined_by_name() {
+    use vulkane_test_support::call_kernel::{array_atomic_module, array_module};
+    for m in [array_module(), array_atomic_module()] {
+        unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
+        match vulkane_msl_emit::lower_module(&m, 0) {
+            Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => assert!(
+                detail.contains("an array passed as an argument of a device call is not supported"),
+                "{detail}"
+            ),
+            other => panic!("wanted a typed refusal, got {other:?}"),
+        }
     }
 }

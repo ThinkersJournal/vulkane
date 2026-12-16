@@ -50,8 +50,8 @@ pub use decline::{
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
 pub use module::{
-    Bind, Target, bind_of, bound, callee_refusal, declined_extern, instance, lower_module, name_of,
-    reached, value_args, value_params,
+    Bind, Target, array_argument_refusal, bind_of, bound, callee_refusal, declined_extern,
+    instance, lower_module, name_of, reached, value_args, value_params,
 };
 pub use print::{PrintFormat, print_format, print_literal};
 pub use resolve::{rewrite_module_statements, rewrite_statements};

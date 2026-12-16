@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.52.0] — **BREAKING**: an array passed as an argument of a device call is no longer supported
+
+`lower_module` in the SPIR-V, GLSL, HLSL, MSL and WGSL emitters now declines a module in which a call passes a shared or private array of the entry as an argument, with the message "an array passed as an argument of a device call is not supported". Buffer arguments are unchanged. The tests that lowered such modules now check the refusal, and the two array cases are dropped from the Metal device and dump lists.
+
 ## [0.51.0] — **BREAKING**: unpopped 0.143.7 and fishstringer-slang 0.32.0
 
 The `unpopped*` pins move from `~0.139.0` to `~0.143.7` and `fishstringer-slang-*` from `~0.31.0` to `~0.32.0`. The IR gained two statement forms, a mailbox-barrier arrive-and-drop and a bulk-prefetch copy. Both are NVIDIA-only: they are classified in the exhaustive `Stmt` matches (`coverage()`, `nested()`, and the SPIR-V and HLSL decline lists) and every emitter refuses them by name. Verified with `cargo clippy --workspace --features fetch-spec,naga,derive,kiss-target -- -D warnings` and the kernel-text and emitter suites under `gpu-run`.

@@ -167,48 +167,6 @@ fn a_struct_argument_matches_the_host_on_a_device() {
 }
 
 #[test]
-fn array_arguments_match_the_host_on_a_device() {
-    common::require_serialization_lock();
-    let m = vulkane_test_support::call_kernel::array_module();
-    let k = vulkane_glsl_emit::lower_module(&m, 0).expect("lowers");
-    let Some(words) = glslang::glslang_words(&k) else {
-        return;
-    };
-    if let Some((ok, err)) = glslang::validates(&words) {
-        assert!(ok, "{err}\n{}", k.source);
-    }
-    let Some(gpu) = gpu::Gpu::open("glsl_module_arrays") else {
-        return;
-    };
-    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
-    let got = gpu.run("main", &words, &[&a]);
-    for (t, &g) in got.iter().enumerate() {
-        assert_eq!(g, a[t] + 3, "thread {t}\n{}", k.source);
-    }
-}
-
-#[test]
-fn an_atomic_on_an_array_argument_matches_the_host_on_a_device() {
-    common::require_serialization_lock();
-    let m = vulkane_test_support::call_kernel::array_atomic_module();
-    let k = vulkane_glsl_emit::lower_module(&m, 0).expect("lowers");
-    let Some(words) = glslang::glslang_words(&k) else {
-        return;
-    };
-    if let Some((ok, err)) = glslang::validates(&words) {
-        assert!(ok, "{err}\n{}", k.source);
-    }
-    let Some(gpu) = gpu::Gpu::open("glsl_module_array_atomic") else {
-        return;
-    };
-    let a: Vec<u32> = (0..256).map(|i| i * 7).collect();
-    let got = gpu.run("main", &words, &[&a]);
-    for (t, &g) in got.iter().enumerate() {
-        assert_eq!(g, a[t] + 11, "thread {t}\n{}", k.source);
-    }
-}
-
-#[test]
 fn an_extern_call_below_the_entry_is_declined_by_name() {
     let m = vulkane_test_support::call_kernel::extern_module();
     unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
@@ -219,5 +177,20 @@ fn an_extern_call_below_the_entry_is_declined_by_name() {
             "{detail}"
         ),
         other => panic!("wanted a typed refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_array_argument_of_a_device_call_is_declined_by_name() {
+    use vulkane_test_support::call_kernel::{array_atomic_module, array_module};
+    for m in [array_module(), array_atomic_module()] {
+        unpopped::kernel::check_module(&m, 0).expect("the module is checker-valid");
+        match vulkane_glsl_emit::lower_module(&m, 0) {
+            Err(unpopped::backend::LowerError::UnsupportedKernel { detail }) => assert!(
+                detail.contains("an array passed as an argument of a device call is not supported"),
+                "{detail}"
+            ),
+            other => panic!("wanted a typed refusal, got {other:?}"),
+        }
     }
 }

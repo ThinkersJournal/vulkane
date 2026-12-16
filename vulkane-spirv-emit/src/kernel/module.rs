@@ -201,6 +201,9 @@ pub(crate) fn lower_module(m: &Module, entry: u32) -> Result<GeneratedKernel, Lo
         ));
     }
     let order = reached(m, entry);
+    if let Some(why) = vulkane_kernel_text::array_argument_refusal(&order) {
+        return Err(refuse(kernel, why));
+    }
     for (i, _) in &order {
         if let Some(why) = callee_refusal(&m.fns[*i], kernel.compute) {
             return Err(refuse(&m.fns[*i], why));
