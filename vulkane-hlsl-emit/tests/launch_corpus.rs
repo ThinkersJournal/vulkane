@@ -74,8 +74,15 @@ fn params_bytes(k: &GeneratedKernel, case: &LaunchCase) -> Vec<u8> {
     for f in &block.fields {
         let at = usize::try_from(f.offset).unwrap();
         if let Some(p) = f.name.strip_prefix('p') {
-            let KernelArg::Int(v) = case.args[p.parse::<usize>().unwrap()] else {
-                panic!("{}: {} is not an integer argument", case.name, f.name)
+            // `p<i>` is the scalar argument `i`; `p<i>_<k>` is field `k` of the struct argument `i`.
+            let (i, k) = p.split_once('_').map_or((p, None), |(i, k)| (i, Some(k)));
+            let v = match (&case.args[i.parse::<usize>().unwrap()], k) {
+                (KernelArg::Int(v), None) => *v,
+                (KernelArg::Struct(fs), Some(k)) => match fs[k.parse::<usize>().unwrap()] {
+                    KernelArg::Int(v) => v,
+                    _ => panic!("{}: {} is not an integer field", case.name, f.name),
+                },
+                _ => panic!("{}: {} is not an integer argument", case.name, f.name),
             };
             assert_eq!(f.ty, ElementKind::I32, "{}", f.name);
             bytes[at..at + 4].copy_from_slice(&i32::try_from(v).unwrap().to_le_bytes());

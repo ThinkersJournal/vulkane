@@ -2,7 +2,7 @@
 //! Viewed kernels: a scalar parameter that sizes no array, so buffers are read through strides and a base offset.
 //!
 //! Buffers take dense bindings in parameter order and one uniform block follows them, with fields in parameter order:
-//! `p<i>` for a scalar, `b<i>_stride0 ..` then `b<i>_base` (`i64`) for a buffer: the layout `vulkane-spirv-emit` and
+//! `p<i>` for a scalar, `p<i>_<k>` for field `k` of a struct parameter, `b<i>_stride0 ..` then `b<i>_base` (`i64`) for a buffer: the layout `vulkane-spirv-emit` and
 //! `vulkane-hlsl-emit` state. **No bounds check is emitted.** The device needs `shaderInt64`.
 
 use unpopped::exec::Extent;
@@ -24,6 +24,18 @@ fn viewed(kernel: &KernelFn) -> bool {
                     .allocs
                     .iter()
                     .all(|a| a.extent != Extent::Param(*local))
+        }
+        // A struct of scalar fields is a run of scalar parameters in the params block, in field order.
+        ParamKind::Struct { fields } => {
+            scalars += 1;
+            !fields.is_empty()
+                && fields.iter().all(|f| {
+                    matches!(f.ty, I32 | U32)
+                        && kernel
+                            .allocs
+                            .iter()
+                            .all(|a| a.extent != Extent::Param(f.local))
+                })
         }
         _ => false,
     });
@@ -48,6 +60,11 @@ pub fn view_interface(kernel: &KernelFn) -> Option<KernelInterface> {
                 fields.push((format!("b{i}_base"), ElementKind::I64));
             }
             ParamKind::Scalar { ty, .. } => fields.push((format!("p{i}"), *ty)),
+            ParamKind::Struct { fields: fs } => {
+                for (k, f) in fs.iter().enumerate() {
+                    fields.push((format!("p{i}_{k}"), f.ty));
+                }
+            }
             _ => return None,
         }
     }

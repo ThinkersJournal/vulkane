@@ -329,6 +329,14 @@ impl W<'_> {
                 };
                 self.line(&format!("l{local} = {v};"));
             }
+            if let ParamKind::Struct { fields } = &p.kind {
+                for (k, f) in fields.iter().enumerate() {
+                    let Some(v) = self.d.struct_field_param(i, k) else {
+                        return Err(self.no("a struct parameter has no spelling here"));
+                    };
+                    self.line(&format!("l{} = {v};", f.local));
+                }
+            }
         }
         Ok(())
     }

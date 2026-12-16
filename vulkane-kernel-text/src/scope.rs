@@ -482,7 +482,13 @@ pub(crate) fn checked(d: &dyn Dialect, kernel: &KernelFn) -> Result<Scope, Lower
     locals(d, kernel, viewed)?;
     subgroup_range(d, kernel, launch)?;
     let mut buffers = (0..kernel.params.len())
-        .filter(|&i| !(viewed && matches!(kernel.params[i].kind, ParamKind::Scalar { .. })))
+        .filter(|&i| {
+            !(viewed
+                && matches!(
+                    kernel.params[i].kind,
+                    ParamKind::Scalar { .. } | ParamKind::Struct { .. }
+                ))
+        })
         .map(|i| buffer(d, kernel, i, viewed))
         .collect::<Result<Vec<_>, _>>()?;
     if viewed {

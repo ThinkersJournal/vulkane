@@ -30,6 +30,11 @@ fn fields(kernel: &KernelFn) -> Vec<(String, ElementKind)> {
                 out.push((format!("b{i}_base"), ElementKind::I64));
             }
             ParamKind::Scalar { ty, .. } => out.push((format!("p{i}"), *ty)),
+            ParamKind::Struct { fields } => {
+                for (k, f) in fields.iter().enumerate() {
+                    out.push((format!("p{i}_{k}"), f.ty));
+                }
+            }
             _ => unreachable!("check_scope admits buffers and scalars only"),
         }
     }
