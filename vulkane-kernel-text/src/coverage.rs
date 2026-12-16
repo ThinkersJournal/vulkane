@@ -61,6 +61,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Fence { .. }
         | Stmt::AtomicRmw { .. }
         | Stmt::AtomicCas { .. }
+        // One assignment per result lane, from the source the constant lane list names.
+        | Stmt::LaneShuffle { .. }
         // Lowered BY OMISSION (unpopped 0.64, U50): a value fact that reads and writes nothing; no emitted text.
         | Stmt::Assume { .. }
         // Lowered BY OMISSION (unpopped 0.66, U55): a scheduling hint means nothing and ignoring it is always correct.
@@ -79,9 +81,6 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::MatVec { .. } => Coverage::Lowered,
         // `Print` in SPIR-V, GLSL and HLSL; WGSL and MSL decline it.
         Stmt::Print { .. } => Coverage::Lowered,
-        Stmt::LaneShuffle { .. } => Coverage::Row(
-            "a single thread's lane shuffle (unpopped `LaneShuffle`) is not lowered",
-        ),
         Stmt::AtomicCasWeak { .. } => Coverage::Row(
             "the weak compare-exchange (unpopped `AtomicCasWeak`) is not lowered",
         ),

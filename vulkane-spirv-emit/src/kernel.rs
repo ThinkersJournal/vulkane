@@ -323,6 +323,23 @@ impl Kc<'_> {
                 self.data(s)
             }
             Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
+            // One thread's lane reorder: one assignment per result from the source lane the constant list names.
+            Stmt::LaneShuffle {
+                values,
+                lanes,
+                results,
+            } => {
+                for (r, &lane) in results.iter().zip(lanes) {
+                    let Some(v) = values.get(usize::from(lane)) else {
+                        return Err(refuse(
+                            self.kernel,
+                            "a lane shuffle names a lane past its values",
+                        ));
+                    };
+                    self.assign(*r, v)?;
+                }
+                Ok(())
+            }
             Stmt::Barrier { .. } | Stmt::Fence { .. } => Barriers { kc: self }.sync(s),
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } => Atomics { kc: self }.atomic(s),
             Stmt::Sample { .. } => self.sample(s),
