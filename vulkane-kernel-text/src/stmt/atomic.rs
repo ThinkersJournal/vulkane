@@ -4,7 +4,7 @@
 //! whose atomics carry no memory order declines every non-`Relaxed` order rather than dropping it.
 
 use unpopped::backend::LowerError;
-use unpopped::kernel::{MemoryOrder, Stmt};
+use unpopped::kernel::{AtomicOp, MemoryOrder, Stmt};
 
 use super::{Places, W};
 
@@ -30,6 +30,11 @@ impl Atomics<'_, '_> {
             } => {
                 self.relaxed_only(*order)?;
                 self.scope_ok(*scope)?;
+                if self.w.d.float() && !matches!(op, AtomicOp::Add | AtomicOp::Exchange) {
+                    return Err(self.w.no(format!(
+                        "a float atomic {op:?} is not lowered (ROADMAP row 8d)"
+                    )));
+                }
                 let elem = Places { w: self.w }.element(place)?;
                 let v = self.w.expr(value)?;
                 let dest = old.map(|l| format!("l{l}"));

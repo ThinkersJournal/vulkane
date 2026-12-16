@@ -17,7 +17,13 @@ use vulkane_hlsl_emit::Hlsl;
 use vulkane_test_support::{common, gpu};
 
 /// The `F32` cases, declined because HLSL cannot request `SignedZeroInfNanPreserve`.
-const DECLINED: [&str; 3] = ["fma_shape_f32", "div_f32", "launch_subgroup_range_f32"];
+/// `params_block_i32`: a struct parameter (unpopped `ParamKind::Struct`) is not lowered by any emitter here yet.
+const DECLINED: [&str; 4] = [
+    "fma_shape_f32",
+    "div_f32",
+    "launch_subgroup_range_f32",
+    "params_block_i32",
+];
 
 fn words_of(bytes: &[u8]) -> Vec<u32> {
     bytes
@@ -134,7 +140,8 @@ fn every_case_is_lowered_or_is_a_named_decline() {
         );
         if let Err(e) = Hlsl.lower_kernel(&case.kernel) {
             assert!(
-                e.to_string().contains("SignedZeroInfNanPreserve"),
+                (case.name == "params_block_i32" && e.to_string().contains("param"))
+                    || e.to_string().contains("SignedZeroInfNanPreserve"),
                 "{}: {e}",
                 case.name
             );

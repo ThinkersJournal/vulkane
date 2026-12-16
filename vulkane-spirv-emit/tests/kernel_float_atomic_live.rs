@@ -101,11 +101,11 @@ fn the_capability_follows_the_width_and_f16_is_declined() {
     assert!(format!("{err:?}").to_lowercase().contains("f16"), "{err:?}");
 }
 
-/// `unpopped`'s checker admits no `F32`/`F64` atomic `Min`/`Max`, so there is no kernel to lower; `Add`, from
-/// the same fixture, is the control. This fails the day the IR admits one, which is when ROADMAP 8d gets a
-/// lowering to write.
+/// `unpopped` 0.139's checker admits an `F32`/`F64` atomic `Min`/`Max`; this emitter does not lower one (ROADMAP 8d),
+/// so each is refused. `Add`, from the same fixture, is the control. This fails the day a lowering lands, which is when
+/// the refusal here becomes a device test.
 #[test]
-fn the_ir_admits_no_float_atomic_min_or_max() {
+fn the_ir_admits_float_atomic_min_and_max_and_the_emitter_refuses_them() {
     for ty in [F32, F64] {
         assert_eq!(check_kernel(&atomic_float_kernel(ty)), Ok(()), "{ty:?} Add");
         for swapped in [AtomicOp::Min, AtomicOp::Max] {
@@ -114,7 +114,7 @@ fn the_ir_admits_no_float_atomic_min_or_max() {
                 panic!("the fixture's first statement is the atomic add");
             };
             *op = swapped;
-            assert!(check_kernel(&k).is_err(), "{ty:?} {swapped:?}");
+            assert_eq!(check_kernel(&k), Ok(()), "{ty:?} {swapped:?}");
             assert!(SpirV.lower_kernel(&k).is_err(), "{ty:?} {swapped:?}");
         }
     }
