@@ -12,7 +12,13 @@ use vulkane_test_support::{common, gpu};
 use vulkane_wgsl_emit::Wgsl;
 
 /// Float kernels: WGSL cannot be held to the oracle's rounding.
-const DECLINED: [&str; 3] = ["fma_shape_f32", "div_f32", "launch_subgroup_range_f32"];
+/// `params_block_i32`: a struct parameter (unpopped `ParamKind::Struct`) is not lowered by any emitter here yet.
+const DECLINED: [&str; 4] = [
+    "fma_shape_f32",
+    "div_f32",
+    "launch_subgroup_range_f32",
+    "params_block_i32",
+];
 
 /// `naga`'s SPIR-V for `source`; a parse or validation failure is a test failure.
 fn naga_words(name: &str, source: &str) -> Vec<u32> {
@@ -116,7 +122,8 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     for case in launch_cases() {
         if let Err(e) = Wgsl.lower_kernel(&case.kernel) {
             assert!(
-                e.to_string().contains("float-control"),
+                (case.name == "params_block_i32" && e.to_string().contains("param"))
+                    || e.to_string().contains("float-control"),
                 "{}: {e}",
                 case.name
             );

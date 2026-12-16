@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.50.0] — **BREAKING**: unpopped 0.139 and fishstringer 0.31
+
+The emitters and `vulkane-kernel-text` build against `unpopped` 0.139.0 and `fishstringer-slang-*` 0.31.0 (were 0.119.1 and 0.29.0).
+
+Thirteen new `Stmt` variants are each classified: `LoadLanes` and `StoreLanes` are rewritten to scalar accesses by `resolve_aggregates` before the walk; `PtrCompare` joins the pointer-local row; `TileAxpby` and `TileShape` join the tile row; `LaneShuffle` and `AtomicCasWeak` are not lowered; `ClusterProxyFence`, `MbarInval` and `Tcgen05Fence`, `Tcgen05St`, `Tcgen05WaitLd`, `Tcgen05WaitSt` are NVIDIA-specific and refused. No refusal of an existing statement changes.
+
+Verified: `cargo check --workspace --all-targets`; the host-side coverage and decline tests of kernel-text and every emitter. Device tests run on CI.
+
+Two behaviours changed with the new `unpopped`: float atomic `Min`/`Max` are refused by name in both emitters (ROADMAP row 8d). Its launch corpus gains a struct-parameter case (`params_block_i32`), which no emitter here lowers yet; each emitter's corpus test lists it as a named decline. README and doc citations of `vulkane` move from 0.47 to 0.49.
+
 ## [0.49.1] — documentation wording
 
 Reworded a number of earlier CHANGELOG and ROADMAP entries so they describe behaviour only. No code changes.

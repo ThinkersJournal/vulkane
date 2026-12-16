@@ -13,7 +13,8 @@ use vulkane_spirv_emit::SpirV;
 use vulkane_test_support::{common, glslang, gpu};
 
 /// `F32` divide: the oracle rounds it correctly, Vulkan bounds `OpFDiv` at 2.5 ULP.
-const DECLINED: [&str; 1] = ["div_f32"];
+/// `params_block_i32`: a struct parameter (unpopped `ParamKind::Struct`) is not lowered by any emitter here yet.
+const DECLINED: [&str; 2] = ["div_f32", "params_block_i32"];
 
 fn words_of(bytes: &[u8]) -> Vec<u32> {
     bytes
@@ -103,7 +104,12 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     let mut declined = Vec::new();
     for case in launch_cases() {
         if let Err(e) = SpirV.lower_kernel(&case.kernel) {
-            assert!(e.to_string().contains("2.5 ULP"), "{}: {e}", case.name);
+            assert!(
+                (case.name == "params_block_i32" && e.to_string().contains("param"))
+                    || e.to_string().contains("2.5 ULP"),
+                "{}: {e}",
+                case.name
+            );
             declined.push(case.name);
         }
     }

@@ -7,7 +7,8 @@ use unpopped::launch_cases::launch_cases;
 use vulkane_msl_emit::Msl;
 
 /// Float divide.
-const DECLINED: [&str; 1] = ["div_f32"];
+/// `params_block_i32`: a struct parameter (unpopped `ParamKind::Struct`) is not lowered by any emitter here yet.
+const DECLINED: [&str; 2] = ["div_f32", "params_block_i32"];
 
 #[test]
 fn every_case_is_lowered_with_its_params_block_or_is_a_named_decline() {
@@ -26,7 +27,12 @@ fn every_case_is_lowered_with_its_params_block_or_is_a_named_decline() {
                 assert!(block.is_some(), "{}: no params block", case.name);
             }
             Err(e) => {
-                assert!(e.to_string().contains("2.5 ULP"), "{}: {e}", case.name);
+                assert!(
+                    (case.name == "params_block_i32" && e.to_string().contains("param"))
+                        || e.to_string().contains("2.5 ULP"),
+                    "{}: {e}",
+                    case.name
+                );
                 declined.push(case.name);
             }
         }

@@ -156,6 +156,13 @@ impl Atomics<'_, '_> {
         order: MemoryOrder,
         scope: Scope,
     ) -> Result<Word, LowerError> {
+        if self.kc.em.borrow().fam.is_float() && !matches!(op, AtomicOp::Add | AtomicOp::Exchange) {
+            // Refused: not lowered.
+            return Err(refuse(
+                self.kc.kernel,
+                format!("a float atomic {op:?} is not lowered (ROADMAP row 8d)"),
+            ));
+        }
         let spv = self.atomic_scope(scope)?;
         let sem = self.atomic_semantics(place, order)?;
         let ptr = Memory { kc: self.kc }.pointer(place)?;

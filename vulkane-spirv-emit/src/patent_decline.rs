@@ -118,6 +118,19 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::LoadGroup { .. }
         | Stmt::Trap
         | Stmt::Print { .. }
+        | Stmt::PtrCompare { .. }
+        | Stmt::LoadLanes { .. }
+        | Stmt::StoreLanes { .. }
+        | Stmt::AtomicCasWeak { .. }
+        | Stmt::LaneShuffle { .. }
+        | Stmt::ClusterProxyFence { .. }
+        | Stmt::MbarInval { .. }
+        | Stmt::Tcgen05Fence { .. }
+        | Stmt::Tcgen05St { .. }
+        | Stmt::Tcgen05WaitLd
+        | Stmt::Tcgen05WaitSt
+        | Stmt::TileAxpby { .. }
+        | Stmt::TileShape { .. }
         | Stmt::Sleep { .. }
         | Stmt::Sample { .. }
         | Stmt::MatVec { .. }
