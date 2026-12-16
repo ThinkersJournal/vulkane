@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A float atomic `Min` or `Max` is refused by name (ROADMAP row 8d): `unpopped` 0.139 admits one, and spelling it with
-//! the integer atomics would compare the float's bits. `Add`, from the same fixture, is the control.
+//! A float atomic `Min` or `Max` is refused by name (ROADMAP row 8d). `Add`, from the same fixture, is the control.
 
 use unpopped::backend::Backend;
 use unpopped::kernel::{AtomicOp, Stmt, check_kernel};
