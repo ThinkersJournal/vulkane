@@ -157,7 +157,7 @@ impl Atomics<'_, '_> {
         scope: Scope,
     ) -> Result<Word, LowerError> {
         if self.kc.em.borrow().fam.is_float() && !matches!(op, AtomicOp::Add | AtomicOp::Exchange) {
-            // The integer atomics would compare or combine the float's bits: wrong values, not an error.
+            // Refused: not lowered.
             return Err(refuse(
                 self.kc.kernel,
                 format!("a float atomic {op:?} is not lowered (ROADMAP row 8d)"),

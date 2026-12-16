@@ -6,4 +6,4 @@ Thirteen new `Stmt` variants are each classified: `LoadLanes` and `StoreLanes` a
 
 Verified: `cargo check --workspace --all-targets`; the host-side coverage and decline tests of kernel-text and every emitter. Device tests run on CI.
 
-Two behaviours changed with the new `unpopped`: its checker now admits an `F32`/`F64` atomic `Min`/`Max`, which the SPIR-V emitter would have spelled as an integer atomic on the float's bits; both the SPIR-V emitter and the shared text walker now refuse it by name (ROADMAP row 8d). Its launch corpus gains a struct-parameter case (`params_block_i32`), which no emitter here lowers yet; each emitter's corpus test lists it as a named decline. README and doc citations of `vulkane` move from 0.47 to 0.49.
+Two behaviours changed with the new `unpopped`: float atomic `Min`/`Max` are refused by name in both emitters (ROADMAP row 8d). Its launch corpus gains a struct-parameter case (`params_block_i32`), which no emitter here lowers yet; each emitter's corpus test lists it as a named decline. README and doc citations of `vulkane` move from 0.47 to 0.49.
