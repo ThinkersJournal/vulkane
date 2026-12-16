@@ -1,0 +1,3 @@
+kind: Live test of the cooperative-matrix shape query on every device
+---
+`tests/coopmat_live.rs` asks every physical device for its `cooperative_matrix_properties()` and checks each listed shape (non-zero M, N and K, and a scope this build can name), failing the test if the query itself errors, so "none" and "could not tell" stay apart. It prints the shapes per device (run with `--nocapture`). Run on this machine: the RTX 4070 Laptop GPU lists 21 subgroup-scope shapes (f16 and f32 accumulate at 16x16x16, 16x8x16 and 16x8x8; 8-bit integer at K=32; bf16; and two float8 forms), and the Radeon 610M lists 11 (16x16x16 only: f16, 8-bit integer with 32-bit accumulate, with and without saturation).
