@@ -14,8 +14,8 @@ readme       = "README.md"
 include      = ["src/**", "README.md", "LICENSE-*"]
 
 [dependencies]
-unpopped       = "~0.139.0"
-unpopped-vocab = "~0.139.0"
+unpopped       = "~0.143.7"
+unpopped-vocab = "~0.143.7"
 
 [lints.rust]
 missing_docs                  = "deny"
