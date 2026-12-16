@@ -343,9 +343,7 @@ fn module_of(name: &str) -> Option<unpopped::kernel::Module> {
         "calls_buffers" => Some(call_kernel::buffer_module()),
         "calls_tuple" => Some(call_kernel::tuple_module()),
         "calls_struct" => Some(call_kernel::struct_module()),
-        "calls_arrays" => Some(call_kernel::array_module()),
         "calls_atomic_buffers" => Some(call_kernel::buffer_atomic_module()),
-        "calls_atomic_arrays" => Some(call_kernel::array_atomic_module()),
         _ => None,
     }
 }
@@ -356,14 +354,7 @@ fn call_cases(v: &mut Vec<Case>) {
         .map(|t| if t < 100 { t } else { t + t + 100 })
         .collect();
     let buffers: Vec<u32> = a.iter().map(|x| x + 2).collect();
-    let arrays: Vec<u32> = a.iter().map(|x| x + 3).collect();
     for (name, inputs, want) in [
-        ("calls_arrays", vec![a.clone()], arrays),
-        (
-            "calls_atomic_arrays",
-            vec![a.clone()],
-            a.iter().map(|x| x + 11).collect(),
-        ),
         (
             "calls_atomic_buffers",
             vec![a.clone(), vec![0u32; 256]],

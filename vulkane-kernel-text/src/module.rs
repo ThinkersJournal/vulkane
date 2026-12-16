@@ -112,6 +112,9 @@ pub fn lower_module(
         ));
     }
     let order = reached(m, entry);
+    if let Some(why) = array_argument_refusal(&order) {
+        return Err(refuse(dialect.name(), kernel, why));
+    }
     if dialect.typed_atomics() {
         // A typed atomic buffer is declared once, so an atomic anywhere in the module types it. A dialect that
         // passes buffers to its functions types those parameters too, and one with no spelling for that declines.
@@ -257,6 +260,15 @@ pub fn bind_of(bind: &[Option<Target>], args: &[CallArg]) -> Bind {
             _ => None,
         })
         .collect()
+}
+
+/// The named refusal of a module in which some call passes a shared or private array as an argument, if one does: only
+/// buffers of the entry are passed to a device function. `order` is [`reached`].
+pub fn array_argument_refusal(order: &[(usize, Bind)]) -> Option<&'static str> {
+    order
+        .iter()
+        .any(|(_, bind)| bind.iter().flatten().any(|t| matches!(t, Target::Alloc(_))))
+        .then_some("an array passed as an argument of a device call is not supported")
 }
 
 /// The distinct targets of `bind`, in order: what a dialect with buffer parameters declares and passes.
