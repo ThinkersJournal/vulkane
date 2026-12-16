@@ -183,7 +183,7 @@ pub(super) fn declare_storage(
                 bufs.push(buffer_var(b, buf_ptr, binding, *role));
                 buf_elem.push(el);
             }
-            ParamKind::Scalar { .. } if super::check::viewed(kernel) => {
+            ParamKind::Scalar { .. } | ParamKind::Struct { .. } if super::check::viewed(kernel) => {
                 bufs.push(0); // a member of the params block, not a buffer
                 buf_elem.push(0);
             }

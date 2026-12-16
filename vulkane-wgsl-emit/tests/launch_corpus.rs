@@ -12,13 +12,7 @@ use vulkane_test_support::{common, gpu};
 use vulkane_wgsl_emit::Wgsl;
 
 /// Float kernels: WGSL cannot be held to the oracle's rounding.
-/// `params_block_i32`: a struct parameter (unpopped `ParamKind::Struct`) is not lowered by any emitter here yet.
-const DECLINED: [&str; 4] = [
-    "fma_shape_f32",
-    "div_f32",
-    "launch_subgroup_range_f32",
-    "params_block_i32",
-];
+const DECLINED: [&str; 3] = ["fma_shape_f32", "div_f32", "launch_subgroup_range_f32"];
 
 /// `naga`'s SPIR-V for `source`; a parse or validation failure is a test failure.
 fn naga_words(name: &str, source: &str) -> Vec<u32> {
@@ -53,8 +47,15 @@ fn params_bytes(k: &GeneratedKernel, case: &LaunchCase) -> Vec<u8> {
     for f in &block.fields {
         let at = usize::try_from(f.offset).unwrap();
         if let Some(p) = f.name.strip_prefix('p') {
-            let KernelArg::Int(v) = case.args[p.parse::<usize>().unwrap()] else {
-                panic!("{}: {} is not an integer argument", case.name, f.name)
+            // `p<i>` is the scalar argument `i`; `p<i>_<k>` is field `k` of the struct argument `i`.
+            let (i, k) = p.split_once('_').map_or((p, None), |(i, k)| (i, Some(k)));
+            let v = match (&case.args[i.parse::<usize>().unwrap()], k) {
+                (KernelArg::Int(v), None) => *v,
+                (KernelArg::Struct(fs), Some(k)) => match fs[k.parse::<usize>().unwrap()] {
+                    KernelArg::Int(v) => v,
+                    _ => panic!("{}: {} is not an integer field", case.name, f.name),
+                },
+                _ => panic!("{}: {} is not an integer argument", case.name, f.name),
             };
             assert_eq!(f.ty, ElementKind::I32, "{}", f.name);
             bytes[at..at + 4].copy_from_slice(&i32::try_from(v).unwrap().to_le_bytes());
@@ -122,8 +123,7 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     for case in launch_cases() {
         if let Err(e) = Wgsl.lower_kernel(&case.kernel) {
             assert!(
-                (case.name == "params_block_i32" && e.to_string().contains("param"))
-                    || e.to_string().contains("float-control"),
+                e.to_string().contains("float-control"),
                 "{}: {e}",
                 case.name
             );

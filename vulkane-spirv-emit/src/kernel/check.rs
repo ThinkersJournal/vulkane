@@ -186,10 +186,11 @@ fn sizes_array(kernel: &KernelFn, local: u32) -> bool {
 /// Whether `kernel` is addressed through views: it has a scalar parameter that sizes no shared array (the lifted
 /// elementwise kernels' extents). Its scalars, strides and base offsets then live in a params block.
 pub(super) fn viewed(kernel: &KernelFn) -> bool {
-    kernel
-        .params
-        .iter()
-        .any(|p| matches!(p.kind, ParamKind::Scalar { local, .. } if !sizes_array(kernel, local)))
+    kernel.params.iter().any(|p| match &p.kind {
+        ParamKind::Scalar { local, .. } => !sizes_array(kernel, *local),
+        ParamKind::Struct { .. } => true,
+        _ => false,
+    })
 }
 
 /// A viewed kernel: 32/64-bit float or 32-bit integer compute, ranked buffers, `I32`/`U32` scalars, no sized array.
@@ -210,6 +211,18 @@ fn check_viewed(kernel: &KernelFn, fam: Family) -> Result<(), LowerError> {
                         .ok()
                         .and_then(|l| kernel.locals.get(l))
                         .is_some_and(|l| l.elem == *ty)
+            }
+            // A struct of `I32`/`U32` scalar fields: each field is a scalar parameter of the params block.
+            ParamKind::Struct { fields } => {
+                !fields.is_empty()
+                    && fields.iter().all(|f| {
+                        matches!(f.ty, ElementKind::I32 | ElementKind::U32)
+                            && !sizes_array(kernel, f.local)
+                            && usize::try_from(f.local)
+                                .ok()
+                                .and_then(|l| kernel.locals.get(l))
+                                .is_some_and(|l| l.elem == f.ty)
+                    })
             }
             _ => false,
         };

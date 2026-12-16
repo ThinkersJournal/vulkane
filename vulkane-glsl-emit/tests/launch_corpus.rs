@@ -13,8 +13,7 @@ use vulkane_glsl_emit::Glsl;
 use vulkane_test_support::{common, glslang, gpu};
 
 /// `F32` divide: the oracle rounds it correctly, Vulkan bounds `OpFDiv` at 2.5 ULP.
-/// `params_block_i32`: a struct parameter (unpopped `ParamKind::Struct`) is not lowered by any emitter here yet.
-const DECLINED: [&str; 2] = ["div_f32", "params_block_i32"];
+const DECLINED: [&str; 1] = ["div_f32"];
 
 fn words_of(bytes: &[u8]) -> Vec<u32> {
     bytes
@@ -35,8 +34,15 @@ fn params_bytes(k: &GeneratedKernel, case: &LaunchCase) -> Vec<u8> {
     for f in &block.fields {
         let at = usize::try_from(f.offset).unwrap();
         if let Some(p) = f.name.strip_prefix('p') {
-            let KernelArg::Int(v) = case.args[p.parse::<usize>().unwrap()] else {
-                panic!("{}: {} is not an integer argument", case.name, f.name)
+            // `p<i>` is the scalar argument `i`; `p<i>_<k>` is field `k` of the struct argument `i`.
+            let (i, k) = p.split_once('_').map_or((p, None), |(i, k)| (i, Some(k)));
+            let v = match (&case.args[i.parse::<usize>().unwrap()], k) {
+                (KernelArg::Int(v), None) => *v,
+                (KernelArg::Struct(fs), Some(k)) => match fs[k.parse::<usize>().unwrap()] {
+                    KernelArg::Int(v) => v,
+                    _ => panic!("{}: {} is not an integer field", case.name, f.name),
+                },
+                _ => panic!("{}: {} is not an integer argument", case.name, f.name),
             };
             assert_eq!(f.ty, ElementKind::I32, "{}", f.name);
             bytes[at..at + 4].copy_from_slice(&i32::try_from(v).unwrap().to_le_bytes());
@@ -104,12 +110,7 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     let mut declined = Vec::new();
     for case in launch_cases() {
         if let Err(e) = Glsl.lower_kernel(&case.kernel) {
-            assert!(
-                (case.name == "params_block_i32" && e.to_string().contains("param"))
-                    || e.to_string().contains("2.5 ULP"),
-                "{}: {e}",
-                case.name
-            );
+            assert!(e.to_string().contains("2.5 ULP"), "{}: {e}", case.name);
             declined.push(case.name);
         }
     }

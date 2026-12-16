@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.50.1] — struct parameters of scalar fields in the SPIR-V, GLSL, WGSL and MSL kernel emitters
+
+A `ParamKind::Struct` whose fields are `I32` or `U32` scalars is lowered in a viewed kernel (the SPIR-V, GLSL, WGSL and MSL emitters): each field becomes a field `p<i>_<k>` of the params block, in field order, and its local takes that value at entry. The layout records offsets, size and alignment only. The HLSL emitter keeps its named decline of a struct parameter (the Slang path is fishstringer's).
+
+Verified: the `params_block_i32` case of the shared launch corpus (two fields bound to different values through operations that do not commute) is now lowered by those four emitters instead of listed as a decline; its device run is compared with the oracle.
+
 ## [0.50.0] — **BREAKING**: unpopped 0.139 and fishstringer 0.31
 
 The emitters and `vulkane-kernel-text` build against `unpopped` 0.139.0 and `fishstringer-slang-*` 0.31.0 (were 0.119.1 and 0.29.0).

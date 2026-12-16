@@ -613,6 +613,13 @@ fn init_param_locals(kernel: &KernelFn, m: &mut Module, locals: &[Word]) -> Resu
             let var = locals[usize::try_from(local).expect("local id fits usize")];
             lo(m.b.store(var, v, None, []))?;
         }
+        if let ParamKind::Struct { fields } = &p.kind {
+            for (k, f) in fields.iter().enumerate() {
+                let v = params.load(&mut m.b, m.u32_t, &format!("p{i}_{k}"))?;
+                let var = locals[usize::try_from(f.local).expect("local id fits usize")];
+                lo(m.b.store(var, v, None, []))?;
+            }
+        }
     }
     Ok(())
 }

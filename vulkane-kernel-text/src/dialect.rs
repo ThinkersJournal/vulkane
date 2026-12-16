@@ -173,6 +173,10 @@ pub trait Dialect {
     fn scalar_param(&self, _param: usize) -> Option<String> {
         None
     }
+    /// The value of field `field` of the struct parameter `param`, read from that params block (`p<param>_<field>`).
+    fn struct_field_param(&self, param: usize, field: usize) -> Option<String> {
+        self.scalar_param(param).map(|s| format!("{s}_{field}"))
+    }
     /// Why this dialect cannot lower a float kernel at all, named in the decline of one (`None`: no
     /// reason beyond the generic one). Only asked of a dialect whose [`Self::float`] is false.
     fn float_refusal(&self) -> Option<&'static str> {
