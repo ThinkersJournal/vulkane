@@ -70,12 +70,21 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::AssignGroup { .. }
         | Stmt::StoreAggregate { .. }
         | Stmt::LoadGroup { .. }
+        // Rewritten to one scalar access per lane before the walk (`resolve_aggregates`).
+        | Stmt::LoadLanes { .. }
+        | Stmt::StoreLanes { .. }
         // Lowered BY OMISSION (unpopped U48(b)): a pause orders nothing and promises no duration.
         | Stmt::Sleep { .. }
         // Rewritten to a scalar loop before the walk, in a viewed `F32` kernel whose places share one index type.
         | Stmt::MatVec { .. } => Coverage::Lowered,
         // `Print` in SPIR-V, GLSL and HLSL; WGSL and MSL decline it.
         Stmt::Print { .. } => Coverage::Lowered,
+        Stmt::LaneShuffle { .. } => Coverage::Row(
+            "a single thread's lane shuffle (unpopped `LaneShuffle`) is not lowered",
+        ),
+        Stmt::AtomicCasWeak { .. } => Coverage::Row(
+            "the weak compare-exchange (unpopped `AtomicCasWeak`) is not lowered",
+        ),
         Stmt::Trap => Coverage::Row("ROADMAP row 9h: the device effect `Trap` (unpopped U48) is not lowered"),
         // `Sample` of a rank-1 buffer in SPIR-V and GLSL; the other backends and rank 2 decline it.
         Stmt::Sample { .. } => Coverage::Lowered,
@@ -84,8 +93,8 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         }
         // Rewritten to branches on the handle before the walk.
         Stmt::BindlessLoad { .. } | Stmt::BindlessStore { .. } => Coverage::Lowered,
-        Stmt::SetPtr { .. } | Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } => Coverage::Row(
-            "pointer locals (unpopped U9c and U104: `SetPtr`, `StorePtr`, `PtrToInt`) are not lowered; host-built pointer arrays are not delivered",
+        Stmt::SetPtr { .. } | Stmt::StorePtr { .. } | Stmt::PtrToInt { .. } | Stmt::PtrCompare { .. } => Coverage::Row(
+            "pointer locals (unpopped U9c and U104: `SetPtr`, `StorePtr`, `PtrToInt`, `PtrCompare`) are not lowered; host-built pointer arrays are not delivered",
         ),
         Stmt::Call { .. } | Stmt::CallTuple { .. } => {
             Coverage::Row("ROADMAP row 8g: device function calls are lowered by `lower_module` only")
@@ -100,7 +109,9 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::TileMma { .. }
         | Stmt::TileFill { .. }
         | Stmt::TileConvert { .. }
-        | Stmt::TileStore { .. } => Coverage::Row(
+        | Stmt::TileStore { .. }
+        | Stmt::TileAxpby { .. }
+        | Stmt::TileShape { .. } => Coverage::Row(
             "ROADMAP row 8j: the tile statements (unpopped 0.62) are declined by name until a device with the cooperative-matrix extension (SPIR-V, GLSL) or simdgroup matrices (Metal) can run them; no saturating variant and no transpose option",
         ),
         Stmt::CopyAsync { .. }
@@ -129,10 +140,14 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::Tcgen05Cp { .. }
         | Stmt::Tcgen05Shift { .. }
         | Stmt::Tcgen05CommitMulticast { .. }
+        | Stmt::Tcgen05Fence { .. }
+        | Stmt::Tcgen05St { .. }
+        | Stmt::Tcgen05WaitLd { .. }
+        | Stmt::Tcgen05WaitSt { .. }
         | Stmt::MmaRawDescriptor { .. } => Coverage::Nvidia(
             "a fifth-generation tensor-core operation on tensor memory (PTX `tcgen05`, Blackwell); no target language of this repository has tensor memory",
         ),
-        Stmt::ProxyFence { .. } => Coverage::Nvidia(
+        Stmt::ProxyFence { .. } | Stmt::ClusterProxyFence { .. } => Coverage::Nvidia(
             "an async-proxy fence (PTX `fence.proxy.async`, as unpopped documents `ProxyFence`): it orders generic-proxy writes against the asynchronous proxy that `CopyBulk` and `wgmma` use; no target language of this repository has memory proxies",
         ),
         Stmt::GridDepWait | Stmt::GridDepLaunchDependents => Coverage::Nvidia(
@@ -158,6 +173,7 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::MbarTestWait { .. }
         | Stmt::MbarInitFence
         | Stmt::MbarCluster { .. }
+        | Stmt::MbarInval { .. }
         | Stmt::AsyncCopyArrive { .. } => Coverage::Nvidia(
             "an `mbarrier` operation; no target language of this repository has that object",
         ),
