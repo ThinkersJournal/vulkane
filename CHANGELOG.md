@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.52.2] — Per-file licence gate is CodeRipper's SUP-016 alone
+
+The workflow's per-file licence check now runs only CodeRipper's SUP-016 (pinned to 0.52.4, configured by `[sup016]` in `.coderipper.toml`); the old `.github/spdx_gate.py` script, its two CI steps and its two `local_gates.py` rows are removed.
+
 ## [0.52.1] — `Bool` locals and `AtomicCasWeak` in the five kernel emitters
 
 The kernel walkers accept a `Bool` local as an ordinary integer local of the compute dtype that holds 0 or 1 (declaration, and use as an `If` condition or `Select` condition); it adds no memory semantics. `AtomicCasWeak` is lowered as one atomic call per target, with nothing emitted around it and no coherent or volatile buffer: GLSL `atomicCompSwap`, HLSL `InterlockedCompareExchange`, WGSL `atomicCompareExchangeWeak`, MSL `atomic_compare_exchange_weak_explicit`, SPIR-V `OpAtomicCompareExchange`. `old` receives the value found and `stored` whether `desired` was written. GLSL, HLSL, WGSL and MSL spell relaxed success and failure orders only; SPIR-V takes the success order (relaxed, acquire, release, acq_rel) and the failure order (relaxed, acquire) as the semantics operands of that one instruction. Every other order is declined by name. New device tests (GLSL, SPIR-V, WGSL; SPIR-V at relaxed and at acq_rel/acquire) retry the exchange to a result and check exactly one thread stores; MSL and HLSL have text tests.
