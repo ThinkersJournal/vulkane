@@ -515,6 +515,37 @@ impl Dialect for WgslKernel {
         Some(lines)
     }
 
+    fn atomic_cas_weak_lines(
+        &self,
+        elem: &str,
+        expected: &str,
+        desired: &str,
+        old: Option<&str>,
+        stored: &str,
+        order: MemoryOrder,
+        failure: MemoryOrder,
+        signed: bool,
+    ) -> Option<Vec<String>> {
+        // WGSL atomics carry no order operand: relaxed/relaxed only. One builtin call, no loop.
+        if order != MemoryOrder::Relaxed || failure != MemoryOrder::Relaxed {
+            return None;
+        }
+        let (one, zero) = (self.lit(1, signed), self.lit(0, signed));
+        let mut lines = vec![
+            "{".to_string(),
+            format!("    {}", self.temp("cas_x", expected, signed)),
+            format!("    let cas_r = atomicCompareExchangeWeak(&{elem}, cas_x, {desired});"),
+        ];
+        if let Some(l) = old {
+            lines.push(format!("    {l} = cas_r.old_value;"));
+        }
+        lines.push(format!(
+            "    {stored} = select({zero}, {one}, cas_r.exchanged);"
+        ));
+        lines.push("}".to_string());
+        Some(lines)
+    }
+
     fn fence(&self, _scope: Scope, _order: MemoryOrder) -> Option<String> {
         None
     }

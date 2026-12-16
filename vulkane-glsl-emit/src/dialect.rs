@@ -941,6 +941,36 @@ impl Dialect for Text {
         Some(format!("atomicCompSwap({elem}, {expected}, {desired})"))
     }
 
+    fn atomic_cas_weak_lines(
+        &self,
+        elem: &str,
+        expected: &str,
+        desired: &str,
+        old: Option<&str>,
+        stored: &str,
+        order: MemoryOrder,
+        failure: MemoryOrder,
+        signed: bool,
+    ) -> Option<Vec<String>> {
+        // The strong `atomicCompSwap` satisfies the weak contract. It has no order operand: relaxed/relaxed only.
+        if self.float || order != MemoryOrder::Relaxed || failure != MemoryOrder::Relaxed {
+            return None;
+        }
+        let ty = self.ty(signed);
+        let (one, zero) = (self.lit(1, signed), self.lit(0, signed));
+        let mut lines = vec![
+            "{".to_string(),
+            format!("    const {ty} cas_x = {expected};"),
+            format!("    const {ty} cas_o = atomicCompSwap({elem}, cas_x, {desired});"),
+        ];
+        if let Some(l) = old {
+            lines.push(format!("    {l} = cas_o;"));
+        }
+        lines.push(format!("    {stored} = (cas_o == cas_x ? {one} : {zero});"));
+        lines.push("}".to_string());
+        Some(lines)
+    }
+
     fn fence(&self, scope: Scope, _order: MemoryOrder) -> Option<String> {
         let call = match scope {
             Scope::Block => "groupMemoryBarrier",

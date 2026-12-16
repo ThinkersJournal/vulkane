@@ -231,7 +231,8 @@ fn retarget(block: &mut Block, bind: &[Option<Target>]) {
             | Stmt::MaskedLoad { place, .. }
             | Stmt::MaskedStore { place, .. }
             | Stmt::AtomicRmw { place, .. }
-            | Stmt::AtomicCas { place, .. } => {
+            | Stmt::AtomicCas { place, .. }
+            | Stmt::AtomicCasWeak { place, .. } => {
                 let Place::Logical { buffer, coords } = place else {
                     continue;
                 };

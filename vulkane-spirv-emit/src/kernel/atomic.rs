@@ -144,6 +144,23 @@ impl Atomics<'_, '_> {
                 let found = self.atomic_cas(place, expected, desired, *order, *scope)?;
                 old.map_or(Ok(()), |l| self.kc.store_local(l, found))
             }
+            Stmt::AtomicCasWeak {
+                place,
+                expected,
+                desired,
+                old,
+                stored,
+                order,
+                failure,
+                scope,
+            } => {
+                let found =
+                    self.atomic_cas_weak(place, expected, desired, *order, *failure, *scope)?;
+                if let Some(l) = old {
+                    self.kc.store_local(*l, found.0)?;
+                }
+                self.kc.store_local(*stored, found.1)
+            }
             _ => unreachable!("`stmt` routes only atomics here"),
         }
     }
@@ -195,6 +212,59 @@ impl Atomics<'_, '_> {
                 ));
             }
         })
+    }
+
+    /// A weak compare-exchange as the one `OpAtomicCompareExchange`: the value found, and whether `desired` was written
+    /// (the value found equals `expected`, as 1 or 0). The order is the semantics operand of that one instruction; the
+    /// failure order is its own operand. Neither a `SeqCst` order nor a release on the failure path is lowered.
+    fn atomic_cas_weak(
+        &self,
+        place: &Place,
+        expected: &unpopped::ir::ScalarExpr,
+        desired: &unpopped::ir::ScalarExpr,
+        order: MemoryOrder,
+        failure: MemoryOrder,
+        scope: Scope,
+    ) -> Result<(Word, Word), LowerError> {
+        for (what, o) in [("success", order), ("failure", failure)] {
+            if o == MemoryOrder::SeqCst {
+                return Err(refuse(
+                    self.kc.kernel,
+                    format!("a weak compare-exchange with a SeqCst {what} order is not lowered"),
+                ));
+            }
+        }
+        if !matches!(failure, MemoryOrder::Relaxed | MemoryOrder::Acquire) {
+            return Err(refuse(
+                self.kc.kernel,
+                format!("a weak compare-exchange with a {failure:?} failure order is not lowered"),
+            ));
+        }
+        let spv = self.atomic_scope(scope)?;
+        let (sem, fail) = (
+            self.atomic_semantics(place, order)?,
+            self.atomic_semantics(place, failure)?,
+        );
+        let ptr = Memory { kc: self.kc }.pointer(place)?;
+        let (cmp, new) = (self.kc.expr(expected)?, self.kc.expr(desired)?);
+        let (t, sc, sm, fl) = (
+            self.kc.t(),
+            self.kc.u32_const(spv as u32),
+            self.kc.u32_const(sem),
+            self.kc.u32_const(fail),
+        );
+        let mut e = self.kc.em.borrow_mut();
+        let found =
+            lo(e.b.atomic_compare_exchange(t, None, ptr, sc, sm, fl, new, cmp))?;
+        let boolean = e.boolean;
+        let equal = lo(if e.fam.is_float() {
+            e.b.f_ord_equal(boolean, None, found, cmp)
+        } else {
+            e.b.i_equal(boolean, None, found, cmp)
+        })?;
+        let (one, zero) = (e.iconst(1), e.iconst(0));
+        let stored = lo(e.b.select(t, None, equal, one, zero))?;
+        Ok((found, stored))
     }
 
     fn atomic_cas(

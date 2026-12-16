@@ -58,7 +58,11 @@ impl Scope {
                 .filter_map(|b| b.spec_local.map(|l| (l, b.name.clone())))
                 .collect(),
             locals: kernel.locals.len(),
-            local_elems: kernel.locals.iter().map(|l| l.elem).collect(),
+            local_elems: kernel
+                .locals
+                .iter()
+                .map(|l| spelled(kernel, l.elem))
+                .collect(),
             rte: self.rte.borrow().iter().copied().collect(),
             subgroup: self.subgroup,
         }
@@ -322,7 +326,9 @@ pub(crate) fn place_name(place: &Place) -> Option<String> {
 pub(crate) fn atomic_places(block: &unpopped::kernel::Block, into: &mut BTreeSet<String>) {
     for s in &block.0 {
         match s {
-            Stmt::AtomicRmw { place, .. } | Stmt::AtomicCas { place, .. } => {
+            Stmt::AtomicRmw { place, .. }
+            | Stmt::AtomicCas { place, .. }
+            | Stmt::AtomicCasWeak { place, .. } => {
                 into.extend(place_name(place));
             }
             Stmt::If { then, els, .. } => {
@@ -392,13 +398,38 @@ fn other_sign_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bo
         && !crate::stmt::uses_collective(&kernel.body)
 }
 
+/// The element type a local of type `elem` is declared as. A `Bool` local is an ordinary integer local of the
+/// compute dtype that holds 0 or 1: a condition reads `!= 0`, so it needs no type of its own.
+pub(crate) fn spelled(kernel: &KernelFn, elem: ElementKind) -> ElementKind {
+    if elem == ElementKind::Bool && matches!(kernel.compute, ElementKind::I32 | ElementKind::U32) {
+        kernel.compute
+    } else {
+        elem
+    }
+}
+
+/// The type of each local as the walkers see it: [`spelled`] for a scalar, the declared type for a vector.
+pub fn local_tys(kernel: &KernelFn) -> Vec<unpopped::types::Ty> {
+    kernel
+        .locals
+        .iter()
+        .map(|l| {
+            if l.lanes == 1 {
+                unpopped::types::Ty::Scalar(spelled(kernel, l.elem))
+            } else {
+                l.ty()
+            }
+        })
+        .collect()
+}
+
 /// Every local must be a scalar of the compute dtype.
 fn locals(d: &dyn Dialect, kernel: &KernelFn, viewed: bool) -> Result<(), LowerError> {
     // A viewed kernel's counters and extents are 32-bit integers of either signedness.
     let index = |e| viewed && matches!(e, ElementKind::I32 | ElementKind::U32);
     let vectors = crate::vector::native(d, kernel);
     match kernel.locals.iter().position(|l| {
-        let ok = buffer_elem_ok(d, kernel, l.elem)
+        let ok = buffer_elem_ok(d, kernel, spelled(kernel, l.elem))
             || index(l.elem)
             || index64_local(d, kernel, l.elem)
             || (l.lanes == 1 && other_sign_local(d, kernel, l.elem));
