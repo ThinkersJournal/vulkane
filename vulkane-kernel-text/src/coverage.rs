@@ -173,10 +173,12 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         | Stmt::MbarInitFence
         | Stmt::MbarCluster { .. }
         | Stmt::MbarInval { .. }
+        | Stmt::MbarArriveDrop { .. }
         | Stmt::AsyncCopyArrive { .. } => Coverage::Nvidia(
             "an `mbarrier` operation; no target language of this repository has that object",
         ),
         Stmt::CopyBulkMulticast { .. }
+        | Stmt::PrefetchBulk { .. }
         | Stmt::CopyBulkStore { .. }
         | Stmt::CopyBulkReduce { .. }
         | Stmt::CopyBulkCluster { .. }

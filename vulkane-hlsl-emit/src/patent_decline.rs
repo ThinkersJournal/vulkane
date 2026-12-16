@@ -152,6 +152,8 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::LaneShuffle { .. }
         | Stmt::ClusterProxyFence { .. }
         | Stmt::MbarInval { .. }
+        | Stmt::MbarArriveDrop { .. }
+        | Stmt::PrefetchBulk { .. }
         | Stmt::Tcgen05Fence { .. }
         | Stmt::Tcgen05St { .. }
         | Stmt::Tcgen05WaitLd
