@@ -45,6 +45,7 @@ mod atomic;
 mod check;
 mod declare;
 mod flow;
+mod mma;
 mod module;
 mod print;
 mod raw;
@@ -263,6 +264,10 @@ struct Kc<'k> {
     buf_elem: Vec<Word>,
     /// The SPIR-V type of each local (the compute dtype, or an 8/16-bit one).
     local_ty: Vec<Word>,
+    /// The tiles and id tables of each `Mma`, in source order.
+    mma: Vec<mma::Scratch>,
+    /// How many `Mma` statements have been lowered.
+    mma_next: mma::Counter,
     /// One workgroup variable per allocation.
     allocs: Vec<Word>,
     /// The SPIR-V element type of each allocation.
@@ -351,6 +356,7 @@ impl Kc<'_> {
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } | Stmt::AtomicCasWeak { .. } => {
                 Atomics { kc: self }.atomic(s)
             }
+            Stmt::Mma { a, b, c, d, .. } => self.mma(*a, *b, *c, *d),
             Stmt::Sample { .. } => self.sample(s),
             Stmt::Print { parts } => self.print(parts),
             Stmt::If { .. }
@@ -723,6 +729,8 @@ fn begin_body<'k>(
         bufs: m.bufs,
         buf_elem: m.buf_elem,
         local_ty,
+        mma: m.mma,
+        mma_next: mma::Counter::new(0),
         allocs: m.allocs,
         alloc_elem: m.alloc_elem,
         locals,

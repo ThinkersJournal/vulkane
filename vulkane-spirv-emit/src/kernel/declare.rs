@@ -128,6 +128,8 @@ pub(super) struct Module {
     pub(super) allocs: Vec<Word>,
     /// The SPIR-V element type of each allocation.
     pub(super) alloc_elem: Vec<Word>,
+    /// The tiles and id tables of each `Mma`.
+    pub(super) mma: Vec<super::mma::Scratch>,
     /// `(local, spec constant id)` of each scalar parameter lowered as a specialization constant.
     pub(super) specs: Vec<(u32, Word)>,
     /// The params block of a viewed kernel.
@@ -270,7 +272,9 @@ pub(super) fn declare(kernel: &KernelFn, fam: Family) -> Module {
         specs,
     } = declare_storage(&mut b, kernel, fam, u32_t, t);
     let params = viewed.then(|| views::declare(&mut b, kernel));
+    let mma = super::mma::declare(&mut b, kernel, u32_t);
     Module {
+        mma,
         params,
         b,
         fam,

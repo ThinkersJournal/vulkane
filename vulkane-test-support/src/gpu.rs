@@ -6,6 +6,7 @@
 //!
 //! The same shape as the helpers in `int_shift_live.rs`, generalised to any input count.
 
+use vulkane::safe::ComputePipelineOptions;
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandPool, ComputePipeline,
     DescriptorPool, DescriptorPoolSize, DescriptorSet, DescriptorSetLayout,
@@ -127,6 +128,23 @@ impl Gpu {
         self.physical.supported_features().shaderInt64 != 0
     }
 
+    /// Whether the device lists the 16 x 16 x 16 subgroup cooperative-matrix shape with half `A` and `B` and `f32` `C`
+    /// and result (`VK_KHR_cooperative_matrix`).
+    pub fn lists_half_f32_coopmat_16(&self) -> bool {
+        self.physical
+            .cooperative_matrix_properties()
+            .is_ok_and(|shapes| {
+                shapes.iter().any(|s| {
+                    (s.m_size(), s.n_size(), s.k_size()) == (16, 16, 16)
+                        && s.a_type_raw() == 0
+                        && s.b_type_raw() == 0
+                        && s.c_type_raw() == 1
+                        && s.result_type_raw() == 1
+                        && s.scope_raw() == 3
+                })
+            })
+    }
+
     /// The subgroup size the device runs compute at (`VkPhysicalDeviceSubgroupProperties`).
     pub fn subgroup_size(&self) -> u32 {
         self.physical
@@ -219,7 +237,36 @@ impl Gpu {
         inputs: &[&[u32]],
         spec: Option<&SpecializationConstants>,
     ) -> Vec<u32> {
-        self.run_full(name, words, inputs, spec, None)
+        self.run_full(name, words, inputs, spec, None, None)
+    }
+
+    /// [`Gpu::run`] with the compute stage pinned to subgroups of `subgroup_size`
+    /// (`VK_EXT_subgroup_size_control`; the device must have been opened with that feature).
+    pub fn run_pinned(
+        &self,
+        name: &str,
+        words: &[u32],
+        inputs: &[&[u32]],
+        subgroup_size: u32,
+    ) -> Vec<u32> {
+        self.run_full(name, words, inputs, None, None, Some(subgroup_size))
+    }
+
+    /// The subgroup sizes a pipeline may pin on this device, when it exposes subgroup size control and accepts a
+    /// pinned size on the compute stage: `(min, max)`.
+    pub fn pinnable_subgroup_sizes(&self) -> Option<(u32, u32)> {
+        let c = self.physical.subgroup_properties()?.size_control?;
+        c.required_subgroup_size_stages
+            .contains(ShaderStageFlags::COMPUTE)
+            .then_some((c.min_subgroup_size, c.max_subgroup_size))
+    }
+
+    /// Whether `size` may be pinned on a compute pipeline of this device.
+    pub fn can_pin_subgroup_size(&self, size: u32) -> bool {
+        self.physical
+            .subgroup_properties()
+            .and_then(|p| p.size_control)
+            .is_some_and(|c| c.permits_in_compute(size))
     }
 
     /// [`Gpu::run`] with a uniform buffer holding `params` bound after the output (the Slang and
@@ -231,7 +278,7 @@ impl Gpu {
         inputs: &[&[u32]],
         params: &[u8],
     ) -> Vec<u32> {
-        self.run_full(name, words, inputs, None, Some(params))
+        self.run_full(name, words, inputs, None, Some(params), None)
     }
 
     fn run_full(
@@ -241,6 +288,7 @@ impl Gpu {
         inputs: &[&[u32]],
         spec: Option<&SpecializationConstants>,
         params: Option<&[u8]>,
+        pin: Option<u32>,
     ) -> Vec<u32> {
         let n = inputs[0].len();
         assert!(inputs.iter().all(|i| i.len() == n), "ragged inputs");
@@ -279,9 +327,22 @@ impl Gpu {
 
         let layout = PipelineLayout::new(device, &[&set_layout]).unwrap();
         let shader = ShaderModule::from_spirv(device, words).unwrap();
-        let pipeline = match spec {
-            Some(s) => ComputePipeline::with_specialization(device, &layout, &shader, name, s),
-            None => ComputePipeline::new(device, &layout, &shader, name),
+        let pipeline = match (spec, pin) {
+            (_, Some(size)) => ComputePipeline::with_options(
+                device,
+                &layout,
+                &shader,
+                name,
+                ComputePipelineOptions {
+                    specialization: spec,
+                    required_subgroup_size: Some(size),
+                    ..Default::default()
+                },
+            ),
+            (Some(s), None) => {
+                ComputePipeline::with_specialization(device, &layout, &shader, name, s)
+            }
+            (None, None) => ComputePipeline::new(device, &layout, &shader, name),
         }
         .unwrap();
         self.dispatch(&pipeline, &layout, &dset, [groups as u32, 1, 1]);

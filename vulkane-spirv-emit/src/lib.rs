@@ -184,7 +184,7 @@ use unpopped_vocab::{ElementKind, TargetId};
 
 use cast::{Converter, Rte};
 use family::Family;
-pub use features::{RequiredFeatures, required_features};
+pub use features::{MMA_SUBGROUP_SIZE, RequiredFeatures, mma_device_check, required_features};
 use operands::Operands;
 use ops::{Em, FloatOps, PlanIo, Temps, lo};
 use skeleton::declare;
