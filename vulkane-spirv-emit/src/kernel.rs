@@ -265,6 +265,8 @@ struct Kc<'k> {
     local_ty: Vec<Word>,
     /// One workgroup variable per allocation.
     allocs: Vec<Word>,
+    /// The SPIR-V element type of each allocation.
+    alloc_elem: Vec<Word>,
     /// One function-scope variable per local.
     locals: Vec<Word>,
     /// `(merge, continue)` labels of the enclosing loops, innermost last.
@@ -278,6 +280,11 @@ struct Kc<'k> {
 impl Kc<'_> {
     fn t(&self) -> Word {
         self.em.borrow().t
+    }
+
+    /// Whether allocation `slot` holds a type other than the compute dtype.
+    fn alloc_is_other_type(&self, slot: usize) -> bool {
+        self.alloc_elem[slot] != self.t()
     }
 
     /// A `u32` constant.
@@ -443,6 +450,9 @@ impl Memory<'_, '_> {
         match place {
             Place::Logical { buffer, .. } => {
                 self.kc.buf_elem[usize::try_from(*buffer).expect("buffer id fits usize")]
+            }
+            Place::Alloc { alloc, .. } => {
+                self.kc.alloc_elem[usize::try_from(*alloc).expect("alloc id fits usize")]
             }
             _ => self.kc.t(),
         }
@@ -714,6 +724,7 @@ fn begin_body<'k>(
         buf_elem: m.buf_elem,
         local_ty,
         allocs: m.allocs,
+        alloc_elem: m.alloc_elem,
         locals,
         loops: RefCell::new(Vec::new()),
         declared: atomic::Declared::default(),
