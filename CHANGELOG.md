@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.52.8] — CI
+
+The `deny` job runs cargo-deny from the checksummed release binary of CodeRipper's composite action (cargo-deny 0.20.2, SHA-256 checked, no Docker Hub pull, which throttles) instead of the EmbarkStudios Docker image. The job name, the checks and `deny.toml` are unchanged.
+
+— lane: coderipper
+
 ## [0.52.7] — the SPIR-V kernel emitter accepts an F16 or F32 array beside the compute type
 
 In an `F16` or `F32` kernel the SPIR-V emitter now accepts a shared or private array of the other of those two float types (before, every array had to be of the compute dtype): the array is declared with its own element type, loads and stores through it use that type, and `Float16` and the float controls are declared when such an array is used. A byte-addressed place or an atomic over such an array is declined by name, and an array of another type in an integer kernel is still declined. Verified by a kernel that keeps `F16` values in a workgroup array across a barrier in an `F32` kernel: output matches a host rounding on an RTX 4070 and a Radeon 610M, and three tests in `tests/kernel_alloc_elems_live.rs` (lowering, the integer-kernel decline, the device run).
