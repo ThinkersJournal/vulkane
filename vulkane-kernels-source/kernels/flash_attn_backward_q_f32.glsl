@@ -15,7 +15,10 @@
 // support set as flash_attn_f32; bails on window/softcap upstream.
 
 const uint TPB = 256u;
-const uint MAX_SK = 4096u;
+// Longest key sequence (Sk) this build handles: the size of the shared score buffers. A specialization
+// constant (id 0) so a consumer can shrink it to fit a device's shared-memory limit; the default is 4096.
+// The wrapper must bail when Sk > MAX_SK as specialised: the kernel does not check.
+layout(constant_id = 0) const uint MAX_SK = 4096u;
 
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
