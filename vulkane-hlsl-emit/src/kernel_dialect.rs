@@ -543,9 +543,10 @@ impl Dialect for HlslKernel {
     }
 
     fn index(&self, name: &str, idx: &str, _is_buffer: bool) -> String {
-        // A 64-bit index is narrowed: every in-range index fits in 32 bits.
+        // A 64-bit index is narrowed: every in-range index fits in 32 bits. A run-time index wider than 32 bits is checked:
+        // it becomes `INT_MAX`, which no buffer of fewer than 2^31 elements holds.
         if self.wide || self.index64 {
-            format!("{name}[(int)({idx})]")
+            format!("{name}[((uint64_t)({idx}) <= 2147483647ull ? (int)({idx}) : 2147483647)]")
         } else {
             format!("{name}[{idx}]")
         }
