@@ -807,9 +807,10 @@ impl Dialect for Text {
     fn index(&self, name: &str, idx: &str, is_buffer: bool) -> String {
         // GLSL indexes with a 32-bit integer (glslang rejects a 64-bit one), so a 64-bit index is narrowed. The
         // narrowing is exact below element 2^31, the crate's stated limit; `uint` would not lift it, since it reaches
-        // SPIR-V as a 32-bit `OpAccessChain` index, which is read as signed.
+        // SPIR-V as a 32-bit `OpAccessChain` index, which is read as signed. A run-time index wider than 32 bits is checked:
+        // it becomes `INT_MAX`, which no buffer of fewer than 2^31 elements holds.
         let idx = &if self.wide || self.index64 {
-            format!("int({idx})")
+            format!("(uint64_t({idx}) <= uint64_t(2147483647u) ? int({idx}) : 2147483647)")
         } else {
             idx.to_string()
         };

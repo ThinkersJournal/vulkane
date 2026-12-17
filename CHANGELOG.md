@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.52.6] — a run-time index wider than 32 bits is now checked
+
+In the GLSL and HLSL kernel emitters a run-time index wider than 32 bits is now checked: one outside the range of a 32-bit signed index is replaced by the largest 32-bit index, which no buffer of fewer than 2^31 elements holds. Buffers of 2^31 or more elements are not supported. Two device tests per emitter (an index of 2^32 + 5 used for a store and for a load) run on an RTX 4070 and a Radeon 610M with `robustBufferAccess` enabled and show that the cell `5` is neither written nor read; with the check removed the store test fails on the RTX 4070.
+
+## [0.52.5] — ROADMAP rows 6, 2c and S match the tree; design note for the API split (row 9b-api)
+
+ROADMAP row 6 now records that `vulkane-slang-emit` and `vulkane-slang-parse` are thin redirect crates over `fishstringer-slang-*` that ship with every release (the registry serves 0.50.2 of each, with the deprecation description); row S says only the Slang sources were removed and that these two crates remain; row 2c is marked moot because the code its findings named no longer lives here. A new note, `docs/design/row-9b-api-split.md`, lists every public method of `Allocator`, `CommandBufferRecording` and `GraphicsPipelineBuilder` by concern with a migration table for the planned breaking split. It changes no code; the four public pass-throughs stay an open decision for the owner. Verified by reading `origin/main` and the registry API.
+
 ## [0.52.4] — Flash-attention backward kernels take `MAX_SK` as a specialization constant
 
 `flash_attn_backward_{q,k,v}_f32.glsl` declare `MAX_SK`, the size of their shared score buffers and so the longest key sequence they handle, as `layout(constant_id = 0)`, still defaulting to 4096, so a build that sets nothing is unchanged. A consumer on a device with less shared memory sets it lower: the q and k kernels use `2*MAX_SK*4 + 3*256*4 + 12` bytes, which is 35852 at 4096 (over a 32768-byte limit) and 31756 at 3584 (27660 at 3072); the v kernel uses `MAX_SK*4 + 2*256*4 + 8`, 18440 at 4096. The kernels do not check `Sk` against it, so a wrapper must decline when `Sk` exceeds the value it specialised with. Verified: all three compile with glslangValidator for Vulkan 1.1, pass spirv-val, and carry `SpecId 0` defaulting to 4096; sizes are computed from the buffers' declarations, not read from a device.
