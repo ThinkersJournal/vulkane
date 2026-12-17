@@ -862,7 +862,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
+      - uses: ciresnave/coderipper/.github/actions/cargo-deny@7c9fd1f8bc0fadf3d09b872ed873f73a5898e4c0 # coderipper 0.52.6 (cargo-deny 0.20.2, SHA-256 checked)
 
   # A declared `rust-version` is a promise to consumers, and until this job
   # existed vulkane's had never been run. It was wrong: the manifests said 1.85,
