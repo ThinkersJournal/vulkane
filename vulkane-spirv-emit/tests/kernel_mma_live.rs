@@ -93,8 +93,11 @@ fn a_dense_half_mma_matches_the_oracle_on_a_device() {
     let features = DeviceFeatures::new()
         .with_shader_float16()
         .with_vulkan_memory_model()
+        .with_subgroup_size_control()
         .with_cooperative_matrix();
-    let extensions = DeviceExtensions::new().khr_cooperative_matrix();
+    let extensions = DeviceExtensions::new()
+        .khr_cooperative_matrix()
+        .ext_subgroup_size_control();
     let Some(gpu) = gpu::Gpu::open_with_extensions(
         "kernel_mma",
         Some((&features, "shaderFloat16 + cooperativeMatrix")),
@@ -107,8 +110,17 @@ fn a_dense_half_mma_matches_the_oracle_on_a_device() {
         eprintln!("mma: SKIP the device does not list the 16x16x16 half/f32 subgroup shape");
         return;
     }
-    let size = gpu.subgroup_size();
-    eprintln!("mma: device subgroup size {size}, lowering needs {MMA_SUBGROUP_SIZE}");
+    // The subgroup size the pipeline runs with: the device's own when it is 32, else 32 pinned where the card lets a
+    // pipeline pin it; otherwise the host check declines, naming both numbers.
+    let default_size = gpu.subgroup_size();
+    let pin = (default_size != MMA_SUBGROUP_SIZE && gpu.can_pin_subgroup_size(MMA_SUBGROUP_SIZE))
+        .then_some(MMA_SUBGROUP_SIZE);
+    let size = pin.unwrap_or(default_size);
+    eprintln!(
+        "mma: device default subgroup size {default_size}, pinnable range {:?}, running with {size} (pinned: {}), lowering needs {MMA_SUBGROUP_SIZE}",
+        gpu.pinnable_subgroup_sizes(),
+        pin.is_some()
+    );
     if let Err(why) = mma_device_check(size) {
         eprintln!("mma: SKIP {why}");
         return;
@@ -122,7 +134,10 @@ fn a_dense_half_mma_matches_the_oracle_on_a_device() {
         for case in 0..CASES {
             let inputs = k::inputs(&atom, case);
             let refs: Vec<&[u32]> = inputs.iter().map(Vec::as_slice).collect();
-            let got = gpu.run(&g.name, &words, &refs);
+            let got = match pin {
+                Some(size) => gpu.run_pinned(&g.name, &words, &refs, size),
+                None => gpu.run(&g.name, &words, &refs),
+            };
             let want = &k::expected(&atom, case)[out_v as usize];
             for lane in 0..LANES as usize {
                 let (x, y) = (f32::from_bits(got[lane]), want[lane]);
