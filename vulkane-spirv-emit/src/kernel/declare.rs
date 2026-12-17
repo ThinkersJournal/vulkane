@@ -74,7 +74,12 @@ fn narrow_capabilities(b: &mut rspirv::dr::Builder, kernel: &KernelFn, fam: Fami
         ParamKind::Buffer { elem, .. } => Family::of(*elem),
         _ => None,
     });
-    let locals = kernel.locals.iter().filter_map(|l| Family::of(l.elem));
+    let locals = kernel
+        .locals
+        .iter()
+        .map(|l| l.elem)
+        .chain(kernel.allocs.iter().map(|a| a.elem))
+        .filter_map(Family::of);
     let is = |f: Family, w: u32, half: bool| {
         f.bits() == w && f.is_half() == half && (f.is_narrow() || half)
     };
@@ -121,6 +126,8 @@ pub(super) struct Module {
     /// The SPIR-V element type of each parameter's buffer (`0` for a scalar parameter).
     pub(super) buf_elem: Vec<Word>,
     pub(super) allocs: Vec<Word>,
+    /// The SPIR-V element type of each allocation.
+    pub(super) alloc_elem: Vec<Word>,
     /// `(local, spec constant id)` of each scalar parameter lowered as a specialization constant.
     pub(super) specs: Vec<(u32, Word)>,
     /// The params block of a viewed kernel.
@@ -132,6 +139,7 @@ pub(super) struct Storage {
     bufs: Vec<Word>,
     buf_elem: Vec<Word>,
     allocs: Vec<Word>,
+    alloc_elem: Vec<Word>,
     specs: Vec<(u32, Word)>,
 }
 
@@ -199,6 +207,7 @@ pub(super) fn declare_storage(
         }
     }
     let mut allocs = Vec::new();
+    let mut alloc_elem = Vec::new();
     for a in &kernel.allocs {
         let len = match a.extent {
             Extent::Static(n) => b.constant_bit32(u32_t, n),
@@ -209,14 +218,21 @@ pub(super) fn declare_storage(
             MemorySpace::Private => StorageClass::Private,
             _ => StorageClass::Workgroup,
         };
-        let arr = b.type_array(t, len);
+        // The compute dtype, or (in an `F16`/`F32` kernel) the other float width.
+        let el = match Family::of(a.elem) {
+            Some(f) if f != fam => element_type(b, f, u32_t),
+            _ => t,
+        };
+        let arr = b.type_array(el, len);
         let ptr = b.type_pointer(None, class, arr);
         allocs.push(b.variable(ptr, None, class, None));
+        alloc_elem.push(el);
     }
     Storage {
         bufs,
         buf_elem,
         allocs,
+        alloc_elem,
         specs,
     }
 }
@@ -250,6 +266,7 @@ pub(super) fn declare(kernel: &KernelFn, fam: Family) -> Module {
         bufs,
         buf_elem,
         allocs,
+        alloc_elem,
         specs,
     } = declare_storage(&mut b, kernel, fam, u32_t, t);
     let params = viewed.then(|| views::declare(&mut b, kernel));
@@ -270,6 +287,7 @@ pub(super) fn declare(kernel: &KernelFn, fam: Family) -> Module {
         bufs,
         buf_elem,
         allocs,
+        alloc_elem,
         specs,
     }
 }

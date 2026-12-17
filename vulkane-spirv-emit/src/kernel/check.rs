@@ -80,7 +80,8 @@ pub(super) fn float_widths(kernel: &KernelFn, fam: Family) -> Vec<u32> {
             ParamKind::Buffer { elem, .. } => Some(*elem),
             _ => None,
         })
-        .chain(kernel.locals.iter().map(|l| l.elem));
+        .chain(kernel.locals.iter().map(|l| l.elem))
+        .chain(kernel.allocs.iter().map(|a| a.elem));
     for f in elems.filter_map(Family::of).filter(|f| f.is_float()) {
         if !widths.contains(&f.compute_bits()) {
             widths.push(f.compute_bits());
@@ -125,13 +126,21 @@ pub(super) fn extent_param(kernel: &KernelFn, local: u32, fam: Family) -> Option
     })
 }
 
-/// Every allocation must be a shared array of the compute dtype whose extent is static or is a
+/// Whether a static array of `elem` may sit in a kernel computing at the float family `fam` although `elem` is not the
+/// compute dtype: an `F16` or `F32` array in an `F16` or `F32` kernel (the other of the two widths).
+fn other_float_elem(fam: Family, elem: ElementKind) -> bool {
+    matches!(fam, Family::F16 | Family::F32)
+        && matches!(Family::of(elem), Some(Family::F16 | Family::F32))
+}
+
+/// Every allocation must be a shared array of the compute dtype (or, in an `F16` or `F32` kernel, of the other of
+/// those two float types) whose extent is static or is a
 /// scalar parameter of the compute dtype (lowered as a specialization constant).
 pub(super) fn check_allocs(kernel: &KernelFn, fam: Family) -> Result<(), LowerError> {
     for a in &kernel.allocs {
         match (a.space, a.extent) {
             (MemorySpace::Shared | MemorySpace::Private, Extent::Static(_))
-                if Family::of(a.elem) == Some(fam) => {}
+                if Family::of(a.elem) == Some(fam) || other_float_elem(fam, a.elem) => {}
             (MemorySpace::Constant, _) => {
                 return Err(refuse(
                     kernel,

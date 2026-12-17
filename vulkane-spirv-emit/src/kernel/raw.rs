@@ -95,6 +95,15 @@ impl Memory<'_, '_> {
             } => {
                 let slot = usize::try_from(*alloc).expect("alloc id fits usize");
                 let decl = &self.kc.kernel.allocs[slot];
+                if self.kc.alloc_is_other_type(slot) {
+                    return Err(refuse(
+                        self.kc.kernel,
+                        format!(
+                            "a byte-addressed place over allocation `{}`, which is not of the compute dtype",
+                            decl.name
+                        ),
+                    ));
+                }
                 let class = match decl.space {
                     MemorySpace::Private => StorageClass::Private,
                     _ => StorageClass::Workgroup,

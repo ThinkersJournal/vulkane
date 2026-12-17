@@ -57,6 +57,12 @@ impl Atomics<'_, '_> {
         let class = match place {
             Place::Alloc { alloc, .. } => {
                 let slot = usize::try_from(*alloc).expect("alloc id fits usize");
+                if self.kc.alloc_is_other_type(slot) {
+                    return Err(refuse(
+                        self.kc.kernel,
+                        "an atomic on an array that is not of the compute dtype is not lowered",
+                    ));
+                }
                 match self.kc.kernel.allocs[slot].space {
                     MemorySpace::Shared => MemorySemantics::WORKGROUP_MEMORY,
                     other => {
