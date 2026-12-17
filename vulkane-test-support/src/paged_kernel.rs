@@ -224,3 +224,66 @@ pub fn far_byte(t: u32) -> u8 {
 pub fn near_byte(t: u32) -> u8 {
     (t % 100) as u8 + 1
 }
+
+/// The element index of [`far_store_kernel`] and [`far_load_kernel`]: above the 32-bit range, with `5` in its low word.
+pub const FAR_INDEX: i128 = (1 << 32) + 5;
+
+fn far_kernel(store: bool) -> KernelFn {
+    let far = E::ConstInt(FAR_INDEX, U64);
+    let mut body = vec![
+        Stmt::Let {
+            local: 0,
+            init: E::Exec(ExecId::ThreadIdx(0)),
+        },
+        Stmt::Let {
+            local: 1,
+            init: far,
+        },
+    ];
+    if store {
+        body.push(Stmt::Store {
+            place: at(0, 1),
+            value: E::ConstInt(777, U32),
+        });
+        body.push(Stmt::Load {
+            local: 2,
+            place: Place::Logical {
+                buffer: 0,
+                coords: vec![c(5)],
+            },
+        });
+    } else {
+        body.push(Stmt::Load {
+            local: 2,
+            place: at(0, 1),
+        });
+    }
+    body.push(Stmt::Store {
+        place: at(1, 0),
+        value: E::Local(2),
+    });
+    let mut locals = vec![LocalDecl::scalar(U32); 3];
+    locals[1] = LocalDecl::scalar(U64);
+    let mut k = KernelFn::new(
+        "far",
+        U32,
+        vec![
+            Param::buffer("data", U32, BufferRole::ReadWrite, Some(1)),
+            Param::buffer("out", U32, BufferRole::Write, Some(1)),
+        ],
+        locals,
+        Block(body),
+    );
+    k.launch = Some(LaunchShape::new([THREADS, 1, 1], [1, 1, 1]));
+    k
+}
+
+/// Every thread stores `777` through the index [`FAR_INDEX`], then reads `data[5]` into `out[t]`.
+pub fn far_store_kernel() -> KernelFn {
+    far_kernel(true)
+}
+
+/// Every thread reads `data[FAR_INDEX]` into `out[t]`.
+pub fn far_load_kernel() -> KernelFn {
+    far_kernel(false)
+}
