@@ -1,3 +1,0 @@
-kind: a run-time index wider than 32 bits is now checked
----
-In the GLSL and HLSL kernel emitters a run-time index wider than 32 bits is now checked: one outside the range of a 32-bit signed index is replaced by the largest 32-bit index, which no buffer of fewer than 2^31 elements holds. Buffers of 2^31 or more elements are not supported. Two device tests per emitter (an index of 2^32 + 5 used for a store and for a load) run on an RTX 4070 and a Radeon 610M with `robustBufferAccess` enabled and show that the cell `5` is neither written nor read; with the check removed the store test fails on the RTX 4070.
