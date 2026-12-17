@@ -30,6 +30,7 @@ pub mod half_kernel;
 pub mod host_c;
 pub mod lane_shuffle_kernel;
 pub mod masked_kernel;
+pub mod mma_kernel;
 pub mod narrow_kernel;
 pub mod paged_kernel;
 pub mod print_kernel;

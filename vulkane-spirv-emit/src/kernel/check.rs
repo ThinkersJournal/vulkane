@@ -42,6 +42,7 @@ pub(super) fn checked_scope(kernel: &KernelFn) -> Result<(Family, [u32; 3], [u32
     }
     check_subgroup_range(kernel, launch)?;
     check_allocs(kernel, fam)?;
+    super::mma::check(kernel, fam)?;
     check_params_and_locals(kernel, fam)?;
     Ok((fam, launch.block, launch.grid))
 }

@@ -63,6 +63,31 @@ pub struct RequiredFeatures {
     pub shader_fma_f32: bool,
     /// `FMAKHR` over `f64`: `shaderFmaFloat64`.
     pub shader_fma_f64: bool,
+    /// `CooperativeMatrixKHR` (an `Mma` lowered through a cooperative matrix): `VK_KHR_cooperative_matrix` with its
+    /// `cooperativeMatrix` feature, and a device that lists the 16 x 16 x 16 half-in, `f32`-accumulate subgroup shape
+    /// and runs subgroups of [`MMA_SUBGROUP_SIZE`] (see [`mma_device_check`]).
+    pub cooperative_matrix: bool,
+    /// `VulkanMemoryModel`: `vulkanMemoryModel` (Vulkan 1.2 `VkPhysicalDeviceVulkan12Features`), which a module with a
+    /// cooperative matrix declares.
+    pub vulkan_memory_model: bool,
+}
+
+/// The subgroup size the cooperative-matrix `Mma` lowering needs: the atom has 32 lanes and the block is 32 threads.
+pub const MMA_SUBGROUP_SIZE: u32 = 32;
+
+/// The host's check that a device can run a lowered `Mma`: its subgroup size must be [`MMA_SUBGROUP_SIZE`]. The emitter
+/// cannot see the device, so this is where the mismatch is declined, with both numbers.
+///
+/// # Errors
+/// The device's subgroup size differs from the one the lowering needs.
+pub fn mma_device_check(device_subgroup_size: u32) -> Result<(), String> {
+    if device_subgroup_size == MMA_SUBGROUP_SIZE {
+        Ok(())
+    } else {
+        Err(format!(
+            "Mma: the device runs subgroups of {device_subgroup_size} but the lowering needs subgroups of {MMA_SUBGROUP_SIZE}"
+        ))
+    }
 }
 
 /// The device features `words` (a SPIR-V module) requires, or why it could not be read.
@@ -85,6 +110,8 @@ pub fn required_features(words: &[u32]) -> Result<RequiredFeatures, String> {
                 Capability::StorageBuffer8BitAccess => need.storage_buffer_8bit = true,
                 Capability::Int16 => need.shader_int16 = true,
                 Capability::StorageBuffer16BitAccess => need.storage_buffer_16bit = true,
+                Capability::CooperativeMatrixKHR => need.cooperative_matrix = true,
+                Capability::VulkanMemoryModel => need.vulkan_memory_model = true,
                 _ => {}
             }
         }

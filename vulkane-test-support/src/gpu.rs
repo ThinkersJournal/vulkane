@@ -127,6 +127,23 @@ impl Gpu {
         self.physical.supported_features().shaderInt64 != 0
     }
 
+    /// Whether the device lists the 16 x 16 x 16 subgroup cooperative-matrix shape with half `A` and `B` and `f32` `C`
+    /// and result (`VK_KHR_cooperative_matrix`).
+    pub fn lists_half_f32_coopmat_16(&self) -> bool {
+        self.physical
+            .cooperative_matrix_properties()
+            .is_ok_and(|shapes| {
+                shapes.iter().any(|s| {
+                    (s.m_size(), s.n_size(), s.k_size()) == (16, 16, 16)
+                        && s.a_type_raw() == 0
+                        && s.b_type_raw() == 0
+                        && s.c_type_raw() == 1
+                        && s.result_type_raw() == 1
+                        && s.scope_raw() == 3
+                })
+            })
+    }
+
     /// The subgroup size the device runs compute at (`VkPhysicalDeviceSubgroupProperties`).
     pub fn subgroup_size(&self) -> u32 {
         self.physical
