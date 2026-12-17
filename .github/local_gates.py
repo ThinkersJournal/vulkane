@@ -134,8 +134,7 @@ POLICIES = [
      "provisions the pinned CodeRipper from crates.io (network and a long compile); a gate that installs"
      + " things makes a local check depend on the network"),
     ("coderipper check SUP-016", SKIP,
-     "needs the pinned CodeRipper 0.48.1 installed by the step above; the old spdx_gate.py rows below RUN"
-     + " the same per-file licence question locally until the hosted SUP-016 step has been read on a runner"),
+     "needs the pinned CodeRipper 0.52.4 installed by the step above (network and a long compile)"),
     ("/proc/cpuinfo", SKIP,
      "logs the Linux runner's CPU features; a record about that runner, not a gate"),
     ("apt-get", SKIP,
@@ -193,20 +192,6 @@ POLICIES = [
      "queries crates.io and downloads the published tarball of every"
      + " member sitting on a served version; there is no offline form of"
      + " the question, so a local run would depend on the network"),
-    # Both SPDX rows are RUN, and the self-test row must precede the bare one
-    # for the same reason the published_divergence pair does: same script name,
-    # first match wins. Neither reaches the network or a device -- the gate
-    # reads `git ls-files` and the first ten lines of each tracked source file,
-    # so a local run answers exactly the question a runner answers.
-    ("spdx_gate.py --self-test", RUN,
-     "the gate's own positive controls, over string fixtures held in the"
-     + " script; a checker nobody has watched FAIL is a checker nobody has"
-     + " evidence works. MUST precede the row below: same script, first"
-     + " match wins"),
-    ("spdx_gate.py", RUN,
-     "reads the tracked tree and the first ten lines of each source file;"
-     + " offline by construction, and the drift it catches -- a file added"
-     + " without a licence header -- is exactly as real locally as on a runner"),
     # Self-test row first, same reason as the SPDX pair: same script, first match wins.
     ("nul_gate.py --self-test", RUN,
      "the gate's own positive controls over throwaway git trees; offline"),

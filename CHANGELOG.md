@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.52.3] — Live test of the cooperative-matrix shape query on every device
+
+`tests/coopmat_live.rs` asks every physical device for its `cooperative_matrix_properties()` and checks each listed shape (non-zero M, N and K, and a scope this build can name), failing the test if the query itself errors, so "none" and "could not tell" stay apart. It prints the shapes per device (run with `--nocapture`). Run on this machine: the RTX 4070 Laptop GPU lists 21 subgroup-scope shapes (f16 and f32 accumulate at 16x16x16, 16x8x16 and 16x8x8; 8-bit integer at K=32; bf16; and two float8 forms), and the Radeon 610M lists 11 (16x16x16 only: f16, 8-bit integer with 32-bit accumulate, with and without saturation).
+
+## [0.52.2] — Per-file licence gate is CodeRipper's SUP-016 alone
+
+The workflow's per-file licence check now runs only CodeRipper's SUP-016 (pinned to 0.52.4, configured by `[sup016]` in `.coderipper.toml`); the old `.github/spdx_gate.py` script, its two CI steps and its two `local_gates.py` rows are removed.
+
 ## [0.52.1] — `Bool` locals and `AtomicCasWeak` in the five kernel emitters
 
 The kernel walkers accept a `Bool` local as an ordinary integer local of the compute dtype that holds 0 or 1 (declaration, and use as an `If` condition or `Select` condition); it adds no memory semantics. `AtomicCasWeak` is lowered as one atomic call per target, with nothing emitted around it and no coherent or volatile buffer: GLSL `atomicCompSwap`, HLSL `InterlockedCompareExchange`, WGSL `atomicCompareExchangeWeak`, MSL `atomic_compare_exchange_weak_explicit`, SPIR-V `OpAtomicCompareExchange`. `old` receives the value found and `stored` whether `desired` was written. GLSL, HLSL, WGSL and MSL spell relaxed success and failure orders only; SPIR-V takes the success order (relaxed, acquire, release, acq_rel) and the failure order (relaxed, acquire) as the semantics operands of that one instruction. Every other order is declined by name. New device tests (GLSL, SPIR-V, WGSL; SPIR-V at relaxed and at acq_rel/acquire) retry the exchange to a result and check exactly one thread stores; MSL and HLSL have text tests.
