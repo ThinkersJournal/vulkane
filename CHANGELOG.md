@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.52.7] — the SPIR-V kernel emitter accepts an F16 or F32 array beside the compute type
+
+In an `F16` or `F32` kernel the SPIR-V emitter now accepts a shared or private array of the other of those two float types (before, every array had to be of the compute dtype): the array is declared with its own element type, loads and stores through it use that type, and `Float16` and the float controls are declared when such an array is used. A byte-addressed place or an atomic over such an array is declined by name, and an array of another type in an integer kernel is still declined. Verified by a kernel that keeps `F16` values in a workgroup array across a barrier in an `F32` kernel: output matches a host rounding on an RTX 4070 and a Radeon 610M, and three tests in `tests/kernel_alloc_elems_live.rs` (lowering, the integer-kernel decline, the device run).
+
 ## [0.52.6] — a run-time index wider than 32 bits is now checked
 
 In the GLSL and HLSL kernel emitters a run-time index wider than 32 bits is now checked: one outside the range of a 32-bit signed index is replaced by the largest 32-bit index, which no buffer of fewer than 2^31 elements holds. Buffers of 2^31 or more elements are not supported. Two device tests per emitter (an index of 2^32 + 5 used for a store and for a load) run on an RTX 4070 and a Radeon 610M with `robustBufferAccess` enabled and show that the cell `5` is neither written nor read; with the check removed the store test fails on the RTX 4070.
