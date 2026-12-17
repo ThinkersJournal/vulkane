@@ -21,8 +21,9 @@
 //! Vulkan driver is available.
 
 use vulkane::safe::{
-    ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandPool, DeviceCreateInfo, DeviceMemory,
-    Fence, Instance, InstanceCreateInfo, MemoryPropertyFlags, QueueCreateInfo, QueueFlags,
+    ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandPool, Device, DeviceCreateInfo,
+    DeviceMemory, Fence, Instance, InstanceCreateInfo, MemoryPropertyFlags, QueueCreateInfo,
+    QueueFlags,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -61,10 +62,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expect("transfer-capable queue family was found above");
 
     // Create a logical device with one queue from that family.
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(queue_family_index, 0);
     println!("[OK] Created VkDevice and got transfer queue");
 

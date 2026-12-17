@@ -42,18 +42,8 @@ impl TypeGenerator {
         Self
     }
 
-    /// Public wrapper for generate_type, used by FunctionGenerator for funcpointer types
-    pub fn generate_type_public(
-        &self,
-        type_def: &TypeDefinition,
-        all_type_names: &std::collections::HashSet<String>,
-        output_dir: &Path,
-    ) -> String {
-        self.generate_type(type_def, all_type_names, output_dir)
-    }
-
-    /// Generate code for a single type alias
-    fn generate_type(
+    /// Generate code for a single type alias (also used by FunctionGenerator for funcpointer types)
+    pub fn generate_type(
         &self,
         type_def: &TypeDefinition,
         _all_type_names: &std::collections::HashSet<String>,

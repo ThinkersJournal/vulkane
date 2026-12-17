@@ -35,7 +35,7 @@ use vulkane::raw::bindings::{
 };
 use vulkane::safe::{
     ApiVersion, AttachmentDescription, AttachmentLoadOp, AttachmentStoreOp, CommandBuffer,
-    CommandPool, DeviceCreateInfo, DeviceExtensions, Fence, Framebuffer, GraphicsPipeline,
+    CommandPool, Device, DeviceCreateInfo, DeviceExtensions, Fence, Framebuffer, GraphicsPipeline,
     GraphicsPipelineBuilder, GraphicsShaderStage, ImageLayout, ImageUsage, ImageView, Instance,
     InstanceCreateInfo, InstanceExtensions, PipelineLayout, PipelineStage, PresentMode,
     QueueCreateInfo, QueueFlags, RenderPass, RenderPassCreateInfo, Semaphore, ShaderModule,
@@ -117,11 +117,14 @@ impl Renderer {
 
         // 5. Create the device with KHR_swapchain enabled.
         let device_exts = DeviceExtensions::new().khr_swapchain();
-        let device = physical.create_device(DeviceCreateInfo {
-            queue_create_infos: &[QueueCreateInfo::single(queue_family)],
-            enabled_extensions: Some(&device_exts),
-            ..Default::default()
-        })?;
+        let device = Device::new(
+            &physical,
+            DeviceCreateInfo {
+                queue_create_infos: &[QueueCreateInfo::single(queue_family)],
+                enabled_extensions: Some(&device_exts),
+                ..Default::default()
+            },
+        )?;
         let queue = device.get_queue(queue_family, 0);
 
         // 6. Pick a surface format and create the swapchain.

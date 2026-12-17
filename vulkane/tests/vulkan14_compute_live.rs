@@ -12,9 +12,9 @@ use vulkane::raw::bindings::*;
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandBufferRecordingSafeExt,
     ComputePipeline, DescriptorPool, DescriptorPoolSize, DescriptorSetLayout,
-    DescriptorSetLayoutBinding, DescriptorType, DeviceCreateInfo, DeviceExt, DeviceFeatures,
-    DeviceMemory, DeviceSafeExt, Error, Format, Image, Image2dCreateInfo, ImageUsage,
-    MemoryPropertyFlags, PNextChain, PipelineLayout, PipelineStage, PushConstantRange,
+    DescriptorSetLayoutBinding, DescriptorType, Device, DeviceCreateInfo, DeviceExt,
+    DeviceFeatures, DeviceMemory, DeviceSafeExt, Error, Format, Image, Image2dCreateInfo,
+    ImageUsage, MemoryPropertyFlags, PNextChain, PipelineLayout, PipelineStage, PushConstantRange,
     QueueCreateInfo, ShaderModule, ShaderStageFlags,
 };
 use vulkane_test_support::common;
@@ -980,13 +980,15 @@ fn every_reported_vulkan14_feature_bit_can_be_enabled() {
         ),
     ];
     let create = |features: &DeviceFeatures| {
-        physical
-            .create_device(DeviceCreateInfo {
+        Device::new(
+            &physical,
+            DeviceCreateInfo {
                 queue_create_infos: &[QueueCreateInfo::single(qf)],
                 enabled_features: Some(features),
                 ..Default::default()
-            })
-            .map(drop)
+            },
+        )
+        .map(drop)
     };
     let mut all = DeviceFeatures::new();
     let mut absent = Vec::new();

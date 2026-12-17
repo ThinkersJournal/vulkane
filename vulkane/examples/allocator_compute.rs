@@ -17,9 +17,9 @@
 use vulkane::safe::{
     AccessFlags, AllocationCreateInfo, AllocationUsage, Allocator, ApiVersion, BufferCreateInfo,
     BufferUsage, CommandPool, ComputePipeline, DescriptorPool, DescriptorPoolSize,
-    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, DeviceCreateInfo, Fence,
-    Instance, InstanceCreateInfo, PipelineLayout, PipelineStage, QueueCreateInfo, QueueFlags,
-    ShaderModule, ShaderStageFlags,
+    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, Device, DeviceCreateInfo,
+    Fence, Instance, InstanceCreateInfo, PipelineLayout, PipelineStage, QueueCreateInfo,
+    QueueFlags, ShaderModule, ShaderStageFlags,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -43,10 +43,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let qf = physical.find_queue_family(QueueFlags::COMPUTE).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(qf, 0);
 
     // Create the allocator — this is the VMA-style sub-allocator.
@@ -141,7 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Cleanup: free the allocation (returns the sub-allocation to
     // the TLSF pool), drop the buffer, let the allocator clean up
     // the rest.
-    allocator.free(alloc);
+    drop(alloc);
     drop(buffer);
 
     let stats = allocator.statistics();

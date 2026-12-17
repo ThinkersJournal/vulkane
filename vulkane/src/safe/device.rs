@@ -9,10 +9,10 @@
 //! ## Typical workflow
 //!
 //! ```ignore
-//! use vulkane::safe::{DeviceCreateInfo, QueueCreateInfo, QueueFlags};
+//! use vulkane::safe::{Device, DeviceCreateInfo, QueueCreateInfo, QueueFlags};
 //!
 //! let qf = physical.find_queue_family(QueueFlags::GRAPHICS).unwrap();
-//! let device = physical.create_device(DeviceCreateInfo {
+//! let device = Device::new(&physical, DeviceCreateInfo {
 //!     queue_create_infos: &[QueueCreateInfo::single(qf)],
 //!     ..Default::default()
 //! })?;
@@ -150,7 +150,7 @@ impl SignalSemaphore<'_> {
     }
 }
 
-/// Parameters for [`PhysicalDevice::create_device`].
+/// Parameters for [`Device::new`].
 #[derive(Debug, Clone)]
 pub struct DeviceCreateInfo<'a> {
     /// One or more queues to create from queue families.
@@ -217,7 +217,7 @@ impl Device {
     /// [`physical_device_count`](Self::physical_device_count) > 1 and
     /// every operation that takes a `device_mask` defaults to "all
     /// devices in the group".
-    pub(crate) fn new_group(
+    pub fn new_group(
         group: &super::physical::PhysicalDeviceGroup,
         info: DeviceCreateInfo<'_>,
     ) -> Result<Self> {
@@ -233,7 +233,8 @@ impl Device {
         Self::new_inner(physical, info, raw_handles)
     }
 
-    pub(crate) fn new(physical: &PhysicalDevice, info: DeviceCreateInfo<'_>) -> Result<Self> {
+    /// Create a logical [`Device`] from one [`PhysicalDevice`].
+    pub fn new(physical: &PhysicalDevice, info: DeviceCreateInfo<'_>) -> Result<Self> {
         // Single-physical-device case: store a length-1 group.
         Self::new_inner(physical, info, vec![physical.handle])
     }

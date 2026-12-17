@@ -12,9 +12,9 @@
 
 use vulkane::safe::{
     AccessFlags, ApiVersion, AttachmentDescription, AttachmentLoadOp, AttachmentStoreOp, Buffer,
-    BufferCreateInfo, BufferImageCopy, BufferUsage, ClearValue, CommandPool, DeviceCreateInfo,
-    Fence, Format, Framebuffer, GraphicsPipelineBuilder, GraphicsShaderStage, Image,
-    Image2dCreateInfo, ImageLayout, ImageUsage, InputRate, Instance, InstanceCreateInfo,
+    BufferCreateInfo, BufferImageCopy, BufferUsage, ClearValue, CommandPool, Device,
+    DeviceCreateInfo, Fence, Format, Framebuffer, GraphicsPipelineBuilder, GraphicsShaderStage,
+    Image, Image2dCreateInfo, ImageLayout, ImageUsage, InputRate, Instance, InstanceCreateInfo,
     MemoryPropertyFlags, PipelineLayout, PipelineStage, QueueCreateInfo, QueueFlags, RenderPass,
     RenderPassCreateInfo, ShaderModule, VertexInputAttribute, VertexInputBinding,
 };
@@ -42,10 +42,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let qf = physical.find_queue_family(QueueFlags::GRAPHICS).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(qf, 0);
 
     // Generate a simple triangle (3 vertices, position only = vec3<f32>).

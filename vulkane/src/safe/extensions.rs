@@ -24,9 +24,9 @@
 //! step.
 //!
 //! ```ignore
-//! use vulkane::safe::{DeviceExtensions, DeviceFeatures, DeviceCreateInfo};
+//! use vulkane::safe::{Device, DeviceExtensions, DeviceFeatures, DeviceCreateInfo};
 //!
-//! let device = physical.create_device(DeviceCreateInfo {
+//! let device = Device::new(&physical, DeviceCreateInfo {
 //!     enabled_features: Some(&DeviceFeatures::new().with_cooperative_matrix()),
 //!     enabled_extensions: Some(&DeviceExtensions::new()
 //!         .khr_swapchain()

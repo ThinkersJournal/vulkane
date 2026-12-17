@@ -33,7 +33,7 @@
 use vulkane::safe::{
     AccessFlags, ApiVersion, AttachmentLoadOp, AttachmentStoreOp, Buffer, BufferCreateInfo,
     BufferImageCopy, BufferUsage, CommandPool, DescriptorPool, DescriptorPoolSize,
-    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, DeviceCreateInfo,
+    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, Device, DeviceCreateInfo,
     DeviceMemory, Fence, Format, Framebuffer, GraphicsPipelineBuilder, GraphicsShaderStage, Image,
     Image2dCreateInfo, ImageBarrier, ImageLayout, ImageUsage, ImageView, Instance,
     InstanceCreateInfo, MemoryPropertyFlags, PipelineLayout, PipelineStage, PrimitiveTopology,
@@ -91,10 +91,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let queue_family_index = physical.find_queue_family(QueueFlags::GRAPHICS).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(queue_family_index, 0);
 
     // 3. Build the 4x4 RGBA8 checkerboard on the host.
