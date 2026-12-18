@@ -21,6 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.54.0] — **BREAKING**: the four public pass-through methods removed (`Allocator::free`, `PhysicalDevice::create_device`, `PhysicalDeviceGroup::create_device`, `TypeGenerator::generate_type_public`)
+
+Each of the four only forwarded to something else, so each is gone and the thing it forwarded to is the public call. Nothing else changes in behaviour.
+
+| Removed | Use instead |
+|---|---|
+| `Allocator::free(a)` | `drop(a)`; an `Allocation` frees itself on drop |
+| `physical.create_device(info)` | `Device::new(&physical, info)` (now `pub`; same `Result<Device, vulkane::safe::Error>`) |
+| `group.create_device(info)` | `Device::new_group(&group, info)` (now `pub`; same result type) |
+| `TypeGenerator::generate_type_public(..)` (`vulkan_gen`) | `TypeGenerator::generate_type(..)` (now `pub`; same arguments) |
+
+Before and after for the common call: `let device = physical.create_device(DeviceCreateInfo { .. })?;` becomes `let device = Device::new(&physical, DeviceCreateInfo { .. })?;`, with `Device` imported from `vulkane::safe`. Every in-repo caller (examples, tests, README and doc snippets) is updated. ROADMAP row 9b-api: the four MOD-008 pass-through findings close with this change.
+
 ## [0.53.0] — **BREAKING**: the SPIR-V kernel emitter lowers the dense half-in, f32-accumulate Mma atom through a cooperative matrix; RequiredFeatures gains two fields
 
 `Stmt::Mma` of the dense `m16n8k16` half-in, `f32`-accumulate atom now lowers in the SPIR-V kernel emitter on a block of exactly 32 threads in an `F16` or `F32` kernel: each lane's fragments go through four 16 x 16 workgroup tiles by the atom's own id maps, B and C are zero-padded to 16 x 16, one `OpCooperativeMatrixMulAddKHR` runs at subgroup scope, and the columns of D that the atom does not cover are never read; plain block barriers only. The module declares `CooperativeMatrixKHR` and the Vulkan memory model. Every other atom, a block of another size and a fragment of another type decline by name; `MatrixLoad` and `MatrixStore` stay declined by name. **Breaking:** `RequiredFeatures` gains the public fields `cooperative_matrix` and `vulkan_memory_model` (a struct literal naming every field stops compiling; `RequiredFeatures::default()` users are unaffected), and `MMA_SUBGROUP_SIZE` and `mma_device_check` are new. A host must enable `VK_KHR_cooperative_matrix`, `cooperativeMatrix`, `shaderFloat16` and `vulkanMemoryModel`, and `mma_device_check(subgroup_size)` declines a device whose subgroups are not 32, naming both sizes. Verified: `spirv-val` accepts the module; on the RTX 4070 Laptop (subgroup 32) and on the Radeon 610M (default subgroup 64, run with the pipeline pinned to 32 through `VK_EXT_subgroup_size_control`) the output agrees with the host oracle within 8 ulps on three launch cases, for all four D values; a device that cannot run subgroups of 32 is declined by the host check. `semver-checks` against `origin/main`: 1 failing check, the added fields.
