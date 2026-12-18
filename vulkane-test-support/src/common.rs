@@ -606,7 +606,7 @@ pub fn create_device_with(
     use vulkane::safe::{Device, DeviceCreateInfo, QueueCreateInfo};
 
     Device::new(
-        &physical,
+        physical,
         DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo::single(qf)],
             enabled_features: features.map(|(f, _)| f),

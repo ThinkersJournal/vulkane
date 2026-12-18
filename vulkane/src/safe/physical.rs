@@ -1657,10 +1657,10 @@ impl std::fmt::Display for ConformanceVersion {
 /// genuine groups via
 /// [`Instance::enumerate_physical_device_groups`](super::Instance::enumerate_physical_device_groups).
 ///
-/// Use [`Device::new_group`] to create a [`Device`]
+/// Use [`Device::new_group`](super::Device::new_group) to create a [`Device`](super::Device)
 /// that internally tracks every physical device in the group. Single
-/// physical devices created via [`Device::new`]
-/// produce a [`Device`] that internally wraps a singleton group, so
+/// physical devices created via [`Device::new`](super::Device::new)
+/// produce a [`Device`](super::Device) that internally wraps a singleton group, so
 /// every code path in the safe wrapper sees the same shape.
 #[derive(Clone)]
 #[allow(dead_code)] // `instance` keeps the parent alive even if unread.

@@ -210,7 +210,7 @@ pub struct Device {
 }
 
 impl Device {
-    /// Create a logical [`Device`] from a [`PhysicalDeviceGroup`].
+    /// Create a logical [`Device`] from a [`PhysicalDeviceGroup`](super::PhysicalDeviceGroup).
     /// Internally calls `vkCreateDevice` with a
     /// `VkDeviceGroupDeviceCreateInfo` chain listing every physical
     /// device in the group. The resulting `Device` exposes
