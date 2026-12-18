@@ -18,7 +18,7 @@ use vulkane::safe::{
     Allocator, AllocatorOptions, ApiVersion, Buffer, BufferCopy, BufferCreateInfo, BufferImageCopy,
     BufferUsage, CommandPool, ComputePipeline, DebugMessage, DebugMessageSeverity,
     DefragmentationMove, DefragmentationPlan, DescriptorPool, DescriptorPoolSize,
-    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, DeviceCreateInfo,
+    DescriptorSetLayout, DescriptorSetLayoutBinding, DescriptorType, Device, DeviceCreateInfo,
     DeviceFeatures, DeviceMemory, Fence, Format, Image, Image2dCreateInfo, ImageBarrier,
     ImageLayout, ImageUsage, ImageView, Instance, InstanceCreateInfo, KHRONOS_VALIDATION_LAYER,
     MemoryPropertyFlags, PipelineCache, PipelineLayout, PipelineStage, PipelineStage2,
@@ -111,15 +111,17 @@ fn test_safe_device_creation_and_drop() {
     let queue_family = physical.find_queue_family(QueueFlags::TRANSFER).unwrap();
 
     // Create and drop a device. The Drop impl should call vkDestroyDevice.
-    let device = physical
-        .create_device(DeviceCreateInfo {
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo {
                 queue_family_index: queue_family,
                 queue_priorities: vec![1.0],
             }],
             ..Default::default()
-        })
-        .expect("device creation should succeed");
+        },
+    )
+    .expect("device creation should succeed");
 
     // Verify we can get a queue handle from it.
     let _queue = device.get_queue(queue_family, 0);
@@ -145,15 +147,17 @@ fn test_safe_buffer_with_host_visible_memory() {
     };
 
     let queue_family = physical.find_queue_family(QueueFlags::TRANSFER).unwrap();
-    let device = physical
-        .create_device(DeviceCreateInfo {
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo {
                 queue_family_index: queue_family,
                 queue_priorities: vec![1.0],
             }],
             ..Default::default()
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
 
     // Create a buffer.
     let buffer = Buffer::new(
@@ -216,15 +220,17 @@ fn test_safe_full_gpu_round_trip() {
     };
 
     let queue_family = physical.find_queue_family(QueueFlags::TRANSFER).unwrap();
-    let device = physical
-        .create_device(DeviceCreateInfo {
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo {
                 queue_family_index: queue_family,
                 queue_priorities: vec![1.0],
             }],
             ..Default::default()
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     let queue = device.get_queue(queue_family, 0);
 
     // The buffer size, the fill length, and the number of chunks verified are
@@ -1886,7 +1892,7 @@ fn test_allocator_create_buffer_pool_path() {
     assert!(stats.allocation_bytes >= 4096);
     assert!(stats.block_count >= 1);
 
-    allocator.free(allocation);
+    drop(allocation);
     drop(buffer);
 
     let stats = allocator.statistics();
@@ -1900,7 +1906,7 @@ fn test_allocator_create_buffer_pool_path() {
 #[test]
 fn test_allocation_drop_returns_to_pool() {
     // Regression test for the auto-Drop on `Allocation`. Previously,
-    // a forgotten `allocator.free()` leaked the slot until the entire
+    // a forgotten explicit free leaked the slot until the entire
     // Allocator was dropped. Now dropping the Allocation directly is
     // equivalent.
     let Some((_inst, physical, device, _q, _qf)) = compute_or_skip() else {
@@ -2015,7 +2021,7 @@ fn test_allocator_many_buffers_share_one_block() {
     );
 
     for a in allocations.drain(..) {
-        allocator.free(a);
+        drop(a);
     }
     drop(buffers);
 }
@@ -2046,7 +2052,7 @@ fn test_allocator_dedicated_for_huge_buffer() {
     let stats = allocator.statistics();
     assert_eq!(stats.dedicated_allocation_count, 1);
 
-    allocator.free(alloc);
+    drop(alloc);
     drop(buffer);
     let stats = allocator.statistics();
     assert_eq!(stats.dedicated_allocation_count, 0);
@@ -2090,7 +2096,7 @@ fn test_allocator_per_allocation_device_mask_forces_dedicated() {
     // A dedicated allocation always sits at offset 0 in its own VkDeviceMemory.
     assert_eq!(alloc.offset(), 0);
 
-    allocator.free(alloc);
+    drop(alloc);
     drop(buffer);
 }
 
@@ -2170,7 +2176,7 @@ fn test_allocator_create_image_2d_via_pool() {
     assert!(alloc.size() >= 32 * 32 * 4);
     let _view = ImageView::new_2d_color(&image).unwrap();
 
-    allocator.free(alloc);
+    drop(alloc);
     drop(image);
 }
 
@@ -2212,7 +2218,7 @@ fn test_allocator_persistent_mapped_pointer() {
         }
     }
 
-    allocator.free(alloc);
+    drop(alloc);
     drop(buffer);
 }
 
@@ -2251,13 +2257,13 @@ fn test_allocator_peak_bytes_tracks_high_watermark() {
     let peak_after_two = allocator.statistics().peak_allocation_bytes;
     assert!(peak_after_two >= 24 * 1024);
 
-    allocator.free(a2);
+    drop(a2);
     drop(b2);
     let peak_after_one_freed = allocator.statistics().peak_allocation_bytes;
     // Peak does not regress when one is freed.
     assert_eq!(peak_after_two, peak_after_one_freed);
 
-    allocator.free(a1);
+    drop(a1);
     drop(b1);
 }
 
@@ -2845,7 +2851,7 @@ fn test_allocator_buffer_device_address() {
         }
     }
 
-    allocator.free(allocation);
+    drop(allocation);
     drop(buffer);
 }
 
@@ -3008,7 +3014,7 @@ fn test_allocator_custom_freelist_pool_round_trip() {
     assert_eq!(pool_stats.block_count, 1);
 
     for a in allocations.drain(..) {
-        allocator.free(a);
+        drop(a);
     }
     drop(buffers);
 
@@ -3258,7 +3264,7 @@ fn test_allocator_defragmentation_compacts_fragmented_pool() {
         if i % 2 == 1 {
             // free it.
             drop(buffer);
-            allocator.free(alloc);
+            drop(alloc);
         } else {
             // Keep this one alive across defrag.
             drop(buffer);
@@ -3372,7 +3378,7 @@ fn test_enumerate_physical_device_groups() {
 #[test]
 fn test_device_singleton_group_unification() {
     // Verify that a device created via the legacy
-    // physical.create_device(...) path internally exposes a length-1
+    // Device::new(&physical, ...) path internally exposes a length-1
     // physical-device group, matching the device-group representation.
     let Some((_inst, _physical, device, _q, _qf)) = compute_or_skip() else {
         return;
@@ -3440,7 +3446,7 @@ fn test_submit_with_groups_rejects_mask_length_mismatch() {
 
 #[test]
 fn test_device_create_via_physical_device_group() {
-    // Verify that PhysicalDeviceGroup::create_device works for
+    // Verify that Device::new_group works for
     // singleton groups (we can't reliably test multi-device on most CI
     // hardware) and that the resulting Device exposes the same fields.
     let (instance, _physicals) =
@@ -3461,15 +3467,17 @@ fn test_device_create_via_physical_device_group() {
         return;
     };
     let queue_family = physical.find_queue_family(QueueFlags::TRANSFER).unwrap();
-    let device = group
-        .create_device(DeviceCreateInfo {
+    let device = Device::new_group(
+        &group,
+        DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo {
                 queue_family_index: queue_family,
                 queue_priorities: vec![1.0],
             }],
             ..Default::default()
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     assert_eq!(device.physical_device_count(), group.count());
     assert!(device.default_device_mask() != 0);
 }

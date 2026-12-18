@@ -15,7 +15,7 @@
 
 use vulkane::raw::bindings::*;
 use vulkane::safe::{
-    ApiVersion, DeviceCreateInfo, Instance, InstanceCreateInfo, QueueCreateInfo, QueueFlags,
+    ApiVersion, Device, DeviceCreateInfo, Instance, InstanceCreateInfo, QueueCreateInfo, QueueFlags,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,10 +34,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let qf = physical
         .find_queue_family(QueueFlags::TRANSFER)
         .ok_or("no transfer queue family")?;
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            ..Default::default()
+        },
+    )?;
 
     println!("[OK] Created instance + device via the safe wrapper");
 

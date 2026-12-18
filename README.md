@@ -84,13 +84,13 @@ Vulkane exposes Vulkan through two complementary APIs:
 
 ```toml
 [dependencies]
-vulkane = { version = "0.50", features = ["fetch-spec"] }
+vulkane = { version = "0.53", features = ["fetch-spec"] }
 ```
 
 ```rust
 use vulkane::safe::{
     ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandPool,
-    DeviceCreateInfo, DeviceMemory, Fence, Instance, InstanceCreateInfo,
+    Device, DeviceCreateInfo, DeviceMemory, Fence, Instance, InstanceCreateInfo,
     MemoryPropertyFlags, PipelineStage, AccessFlags, QueueCreateInfo,
     QueueFlags,
 };
@@ -109,7 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("no compatible GPU")?;
     let qf = physical.find_queue_family(QueueFlags::TRANSFER).unwrap();
 
-    let device = physical.create_device(DeviceCreateInfo {
+    let device = Device::new(&physical, DeviceCreateInfo {
         queue_create_infos: &[QueueCreateInfo::single(qf)],
         ..Default::default()
     })?;
@@ -175,7 +175,7 @@ cargo run -p vulkane --features fetch-spec,derive --example derive_vertex
 Enable the `derive` feature to auto-generate vertex input layouts:
 
 ```toml
-vulkane = { version = "0.50", features = ["fetch-spec", "derive"] }
+vulkane = { version = "0.53", features = ["fetch-spec", "derive"] }
 ```
 
 ```rust
@@ -258,7 +258,7 @@ Zero external build dependencies. Best choice when:
 - WGSL's combined image-samplers fit your rendering code.
 
 ```toml
-vulkane = { version = "0.50", features = ["naga"] }
+vulkane = { version = "0.53", features = ["naga"] }
 ```
 
 ```rust
@@ -286,7 +286,7 @@ Wraps the Khronos reference compiler. Best choice when:
   `Performance`) or explicit macro defines / include resolution.
 
 ```toml
-vulkane = { version = "0.50", features = ["shaderc"] }
+vulkane = { version = "0.53", features = ["shaderc"] }
 ```
 
 ```rust

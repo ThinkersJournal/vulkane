@@ -24,7 +24,7 @@
 //! concrete list.
 //!
 //! ```ignore
-//! use vulkane::safe::{DeviceFeatures, DeviceCreateInfo, QueueCreateInfo};
+//! use vulkane::safe::{Device, DeviceFeatures, DeviceCreateInfo, QueueCreateInfo};
 //!
 //! let features = DeviceFeatures::new()
 //!     .with_buffer_device_address()      // Vulkan 1.2 core
@@ -32,7 +32,7 @@
 //!     .with_synchronization2()           // Vulkan 1.3 core
 //!     .with_cooperative_matrix();        // VK_KHR_cooperative_matrix
 //!
-//! let device = physical.create_device(DeviceCreateInfo {
+//! let device = Device::new(&physical, DeviceCreateInfo {
 //!     queue_create_infos: &[QueueCreateInfo { /* ... */ }],
 //!     enabled_features: Some(&features),
 //!     ..Default::default()
@@ -110,7 +110,7 @@ impl DeviceFeatures {
 
     /// Return a cloned pNext chain suitable for attaching to a
     /// `VkDeviceCreateInfo`. Used by
-    /// [`PhysicalDevice::create_device`](super::PhysicalDevice::create_device)
+    /// [`Device::new`](super::Device::new)
     /// so the caller's `DeviceFeatures` remains usable for additional
     /// device creations.
     pub(crate) fn clone_chain_for_device_create(&self) -> PNextChain {

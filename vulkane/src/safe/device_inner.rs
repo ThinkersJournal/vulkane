@@ -14,7 +14,7 @@ pub(crate) struct DeviceInner {
     pub(crate) instance: Arc<super::instance::InstanceInner>,
     /// All physical devices in the device group this `Device` was
     /// created from. Always at least one element. Length 1 for the
-    /// overwhelmingly common case of `physical.create_device(...)`.
+    /// overwhelmingly common case of `Device::new(&physical, ...)`.
     pub(crate) physical_devices: Vec<VkPhysicalDevice>,
     /// Names of device-level extensions that were passed to
     /// `vkCreateDevice`. Includes both extensions the caller explicitly

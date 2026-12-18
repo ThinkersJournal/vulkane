@@ -25,8 +25,8 @@
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferImageCopy, BufferUsage, CommandPool,
     ComputePipeline, DescriptorPool, DescriptorPoolSize, DescriptorSetLayout,
-    DescriptorSetLayoutBinding, DescriptorType, DeviceCreateInfo, DeviceMemory, Fence, Format,
-    Image, Image2dCreateInfo, ImageBarrier, ImageLayout, ImageUsage, ImageView, Instance,
+    DescriptorSetLayoutBinding, DescriptorType, Device, DeviceCreateInfo, DeviceMemory, Fence,
+    Format, Image, Image2dCreateInfo, ImageBarrier, ImageLayout, ImageUsage, ImageView, Instance,
     InstanceCreateInfo, MemoryPropertyFlags, PipelineLayout, PipelineStage, QueueCreateInfo,
     QueueFlags, ShaderModule, ShaderStageFlags,
 };
@@ -73,10 +73,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let queue_family_index = physical.find_queue_family(QueueFlags::COMPUTE).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(queue_family_index, 0);
 
     // 3. Allocate the image and a host-visible staging buffer.

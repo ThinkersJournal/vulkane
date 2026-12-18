@@ -12,7 +12,7 @@
 //! - Find memory types:
 //!   [`find_memory_type(bits, flags)`](PhysicalDevice::find_memory_type)
 //! - Create a logical device:
-//!   [`create_device(info)`](PhysicalDevice::create_device)
+//!   [`Device::new(&physical, info)`](Device::new)
 //!
 //! ```ignore
 //! let physical = instance
@@ -25,7 +25,7 @@
 //! ```
 
 use super::instance::{ApiVersion, ExtensionProperties, InstanceInner};
-use super::{Device, DeviceCreateInfo, Error, Result, check};
+use super::{Error, Result, check};
 use crate::raw::PNextChainable;
 use crate::raw::bindings::*;
 use std::ffi::CStr;
@@ -130,11 +130,6 @@ impl PhysicalDevice {
         let mut raw: VkPhysicalDeviceMemoryProperties = unsafe { std::mem::zeroed() };
         unsafe { get(self.handle, &mut raw) };
         MemoryProperties { raw }
-    }
-
-    /// Create a logical [`Device`] from this physical device.
-    pub fn create_device(&self, info: DeviceCreateInfo<'_>) -> Result<Device> {
-        Device::new(self, info)
     }
 
     /// Enumerate the device-level extensions exposed by this physical device.
@@ -1662,10 +1657,10 @@ impl std::fmt::Display for ConformanceVersion {
 /// genuine groups via
 /// [`Instance::enumerate_physical_device_groups`](super::Instance::enumerate_physical_device_groups).
 ///
-/// Use [`PhysicalDeviceGroup::create_device`] to create a [`Device`]
+/// Use [`Device::new_group`](super::Device::new_group) to create a [`Device`](super::Device)
 /// that internally tracks every physical device in the group. Single
-/// physical devices created via [`PhysicalDevice::create_device`]
-/// produce a [`Device`] that internally wraps a singleton group, so
+/// physical devices created via [`Device::new`](super::Device::new)
+/// produce a [`Device`](super::Device) that internally wraps a singleton group, so
 /// every code path in the safe wrapper sees the same shape.
 #[derive(Clone)]
 #[allow(dead_code)] // `instance` keeps the parent alive even if unread.
@@ -1693,11 +1688,6 @@ impl PhysicalDeviceGroup {
     /// Always `false` on single-device groups.
     pub fn supports_subset_allocation(&self) -> bool {
         self.subset_allocation
-    }
-
-    /// Create a logical [`Device`] from this group.
-    pub fn create_device(&self, info: DeviceCreateInfo<'_>) -> Result<Device> {
-        Device::new_group(self, info)
     }
 }
 

@@ -27,9 +27,9 @@ use vulkane::raw::bindings::{
     VkStructureType,
 };
 use vulkane::safe::{
-    ApiVersion, Buffer, BufferCreateInfo, BufferUsage, DeviceCreateInfo, DeviceMemory, Fence,
-    Format, Image, Image2dCreateInfo, ImageUsage, Instance, InstanceCreateInfo, MemoryAllocateInfo,
-    MemoryPropertyFlags, PNextChain, QueueCreateInfo, Semaphore,
+    ApiVersion, Buffer, BufferCreateInfo, BufferUsage, Device, DeviceCreateInfo, DeviceMemory,
+    Fence, Format, Image, Image2dCreateInfo, ImageUsage, Instance, InstanceCreateInfo,
+    MemoryAllocateInfo, MemoryPropertyFlags, PNextChain, QueueCreateInfo, Semaphore,
 };
 
 /// Boot an instance → physical device → device, or name the precondition that
@@ -286,13 +286,15 @@ fn device_create_info_pnext_is_plumbed_without_error() {
     let qf = 0u32;
 
     let empty = PNextChain::new();
-    let _device = physical
-        .create_device(DeviceCreateInfo {
+    let _device = Device::new(
+        &physical,
+        DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo::single(qf)],
             pnext: Some(&empty),
             ..Default::default()
-        })
-        .expect("device with empty extra pnext chain");
+        },
+    )
+    .expect("device with empty extra pnext chain");
 }
 
 #[test]

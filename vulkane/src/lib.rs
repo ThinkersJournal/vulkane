@@ -12,7 +12,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! vulkane = { version = "0.50", features = ["fetch-spec"] }
+//! vulkane = { version = "0.53", features = ["fetch-spec"] }
 //! ```
 //!
 //! # What's new in 0.10
@@ -124,10 +124,10 @@
 //! ## Step 2: Create a device and queue
 //!
 //! ```rust,ignore
-//! use vulkane::safe::{DeviceCreateInfo, QueueCreateInfo};
+//! use vulkane::safe::{Device, DeviceCreateInfo, QueueCreateInfo};
 //!
 //! let qf = physical.find_queue_family(QueueFlags::GRAPHICS).unwrap();
-//! let device = physical.create_device(DeviceCreateInfo {
+//! let device = Device::new(&physical, DeviceCreateInfo {
 //!     queue_create_infos: &[QueueCreateInfo::single(qf)],
 //!     ..Default::default()
 //! })?;

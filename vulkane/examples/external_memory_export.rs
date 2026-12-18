@@ -32,7 +32,7 @@ use std::sync::Arc;
 use vulkane::raw::PNextChainable;
 use vulkane::raw::bindings::{VkExportMemoryAllocateInfo, VkExternalMemoryBufferCreateInfo};
 use vulkane::safe::{
-    ApiVersion, Buffer, BufferCreateInfo, BufferUsage, DeviceCreateInfo, DeviceExtensions,
+    ApiVersion, Buffer, BufferCreateInfo, BufferUsage, Device, DeviceCreateInfo, DeviceExtensions,
     DeviceMemory, Instance, InstanceCreateInfo, InstanceExtensions, MemoryAllocateInfo,
     MemoryPropertyFlags, PNextChain, QueueCreateInfo, QueueFlags,
 };
@@ -82,11 +82,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .khr_external_memory()
         .khr_external_memory_fd();
 
-    let device = match physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        enabled_extensions: Some(&dev_exts),
-        ..Default::default()
-    }) {
+    let device = match Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            enabled_extensions: Some(&dev_exts),
+            ..Default::default()
+        },
+    ) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("SKIP: external-memory extension unsupported on this device: {e:?}");

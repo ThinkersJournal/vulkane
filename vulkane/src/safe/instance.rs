@@ -20,7 +20,7 @@
 //! ```
 //!
 //! Use [`Instance::enumerate_physical_devices`] to discover GPUs,
-//! then [`PhysicalDevice::create_device`](super::PhysicalDevice::create_device)
+//! then [`Device::new`](super::Device::new)
 //! to create a logical device.
 
 use super::debug::{

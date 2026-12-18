@@ -603,19 +603,21 @@ pub fn create_device_with(
     // call: "all current callers are guarded" is a fact about today.
     require_serialization_lock();
 
-    use vulkane::safe::{DeviceCreateInfo, QueueCreateInfo};
+    use vulkane::safe::{Device, DeviceCreateInfo, QueueCreateInfo};
 
-    physical
-        .create_device(DeviceCreateInfo {
+    Device::new(
+        physical,
+        DeviceCreateInfo {
             queue_create_infos: &[QueueCreateInfo::single(qf)],
             enabled_features: features.map(|(f, _)| f),
             enabled_extensions: extensions,
             ..Default::default()
-        })
-        .map_err(|_| match features {
-            Some((_, label)) => Missing::capability(label),
-            None => Missing::device("a compute-capable device was found but vkCreateDevice failed"),
-        })
+        },
+    )
+    .map_err(|_| match features {
+        Some((_, label)) => Missing::capability(label),
+        None => Missing::device("a compute-capable device was found but vkCreateDevice failed"),
+    })
 }
 
 #[cfg(test)]

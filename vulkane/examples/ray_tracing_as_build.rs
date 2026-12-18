@@ -39,8 +39,9 @@ use vulkane::safe::{
     AccelerationStructure, AccelerationStructureBuildFlags, AccelerationStructureBuildMode,
     AccelerationStructureBuildType, AccelerationStructureCreateInfo, AccelerationStructureGeometry,
     AccelerationStructureType, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, BuildRange,
-    DeviceCreateInfo, DeviceExtensions, DeviceFeatures, DeviceMemory, Instance, InstanceCreateInfo,
-    InstanceExtensions, MemoryAllocateInfo, MemoryPropertyFlags, QueueCreateInfo, QueueFlags,
+    Device, DeviceCreateInfo, DeviceExtensions, DeviceFeatures, DeviceMemory, Instance,
+    InstanceCreateInfo, InstanceExtensions, MemoryAllocateInfo, MemoryPropertyFlags,
+    QueueCreateInfo, QueueFlags,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -101,12 +102,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_buffer_device_address()
         .with_acceleration_structure()
         .with_ray_query();
-    let device = match physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        enabled_extensions: Some(&dev_exts),
-        enabled_features: Some(&features),
-        ..Default::default()
-    }) {
+    let device = match Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            enabled_extensions: Some(&dev_exts),
+            enabled_features: Some(&features),
+            ..Default::default()
+        },
+    ) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("SKIP: acceleration-structure extension not supported on this device: {e:?}");

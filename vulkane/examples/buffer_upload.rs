@@ -10,9 +10,9 @@
 //! Run with: `cargo run -p vulkane --features fetch-spec --example buffer_upload`
 
 use vulkane::safe::{
-    AccessFlags, ApiVersion, Buffer, BufferCopy, BufferCreateInfo, BufferUsage, DeviceCreateInfo,
-    DeviceMemory, Instance, InstanceCreateInfo, MemoryPropertyFlags, PipelineStage,
-    QueueCreateInfo, QueueFlags,
+    AccessFlags, ApiVersion, Buffer, BufferCopy, BufferCreateInfo, BufferUsage, Device,
+    DeviceCreateInfo, DeviceMemory, Instance, InstanceCreateInfo, MemoryPropertyFlags,
+    PipelineStage, QueueCreateInfo, QueueFlags,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -29,10 +29,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let qf = physical.find_queue_family(QueueFlags::TRANSFER).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(qf, 0);
 
     const DATA: [u32; 8] = [10, 20, 30, 40, 50, 60, 70, 80];

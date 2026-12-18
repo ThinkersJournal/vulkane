@@ -27,7 +27,7 @@
 use vulkane::safe::{
     AccessFlags, ApiVersion, Buffer, BufferCreateInfo, BufferUsage, CommandPool, ComputePipeline,
     DescriptorPool, DescriptorPoolSize, DescriptorSetLayout, DescriptorSetLayoutBinding,
-    DescriptorType, DeviceCreateInfo, DeviceMemory, Fence, Instance, InstanceCreateInfo,
+    DescriptorType, Device, DeviceCreateInfo, DeviceMemory, Fence, Instance, InstanceCreateInfo,
     MemoryPropertyFlags, PipelineLayout, PipelineStage, QueueCreateInfo, QueueFlags, ShaderModule,
     ShaderStageFlags,
 };
@@ -79,10 +79,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let queue_family_index = physical.find_queue_family(QueueFlags::COMPUTE).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(queue_family_index)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(queue_family_index, 0);
     println!("[OK] Created VkDevice with compute queue");
 

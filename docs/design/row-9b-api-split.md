@@ -73,7 +73,13 @@ the builder as it is and accept the finding, the other two splits stand without 
 
 ## Decisions that are not ours
 
-- **The four public pass-throughs** (`Allocator::free`, `PhysicalDevice::create_device`, `PhysicalDeviceGroup::create_device`,
-  `TypeGenerator::generate_type_public`): remove them in the same break, or keep them as an accepted finding. This is CireSnave's decision via the PM;
-  nothing here assumes either answer. `Allocator::free` is listed in the table above only because the split must put it somewhere.
+- **The four public pass-throughs: RULED, remove all four** (CireSnave, board 679 "A", 2026-12-17), in the same breaking minor as the three splits
+  (`Allocator::free`, `PhysicalDevice::create_device`, `PhysicalDeviceGroup::create_device`, `TypeGenerator::generate_type_public`). Migration:
+
+  | Removed | Replacement (same arguments, same `Result<Device>` / `vulkane::safe::Error`) |
+  |---|---|
+  | `Allocator::free(a)` | `drop(a)`: an `Allocation` frees itself on drop; the method only dropped its argument |
+  | `physical.create_device(info)` | `Device::new(&physical, info)` (now `pub`) |
+  | `group.create_device(info)` | `Device::new_group(&group, info)` (now `pub`) |
+  | `TypeGenerator::generate_type_public(..)` (vulkan_gen) | `TypeGenerator::generate_type(..)` (now `pub`; same arguments) |
 - **When** the break ships: "the next intended breaking minor" is a scheduling choice for the PM, not a dependency of the design.

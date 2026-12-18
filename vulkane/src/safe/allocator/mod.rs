@@ -295,7 +295,7 @@ pub struct AllocationCreateInfo {
     ///
     /// Only meaningful when the [`Device`] was created from a multi-GPU
     /// [`PhysicalDeviceGroup`](super::PhysicalDeviceGroup) via
-    /// [`PhysicalDeviceGroup::create_device`](super::PhysicalDeviceGroup::create_device).
+    /// [`Device::new_group`](super::Device::new_group).
     /// On a single-device group it's a no-op (the driver always uses
     /// device 0).
     pub device_mask: Option<u32>,
@@ -536,10 +536,8 @@ impl AllocatorInner {
         }
     }
 
-    /// Return a single allocation to its pool. Called both from
-    /// [`Allocator::free`] (explicitly) and from
-    /// [`AllocationInner::Drop`] (implicitly when the last clone goes
-    /// out of scope).
+    /// Return a single allocation to its pool. Called from
+    /// [`AllocationInner::Drop`] when the last clone goes out of scope.
     pub(crate) fn free_allocation_internal(&self, location: &AllocationLocation, alloc_size: u64) {
         let mut state = self.pools.lock().unwrap();
         match location.kind {
@@ -705,8 +703,7 @@ struct DedicatedBlock {
 unsafe impl Send for DedicatedBlock {}
 unsafe impl Sync for DedicatedBlock {}
 
-/// A live allocation handed out by the [`Allocator`]. Free it explicitly
-/// by passing it to [`Allocator::free`], or by dropping the
+/// A live allocation handed out by the [`Allocator`]. Free it by dropping it, or by dropping the
 /// [`Buffer`]/[`Image`] returned by `create_buffer` / `create_image_2d`.
 ///
 /// `Allocation` is `Clone` (cheap — internally a single `Arc`) so apps
@@ -906,19 +903,6 @@ impl Allocator {
         Self {
             inner: Arc::clone(&self.inner),
         }
-    }
-
-    /// Free a previously returned allocation.
-    ///
-    /// Equivalent to dropping `allocation` (every `Allocation` now
-    /// `Drop`s back into the allocator automatically). Kept as an
-    /// explicit method for callers who prefer the imperative style or
-    /// want a clear "free here" line in their code.
-    pub fn free(&self, allocation: Allocation) {
-        // The Drop impl on `AllocationInner` does the actual work; we
-        // just need to release our handle to it. If this was the last
-        // outstanding clone the slot is reclaimed immediately.
-        drop(allocation);
     }
 
     /// Allocate `size` bytes meeting `requirements` and the `info` hints,

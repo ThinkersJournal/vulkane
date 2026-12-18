@@ -330,7 +330,7 @@ impl GeneratorModule for FunctionGenerator {
                 let all_type_names = std::collections::HashSet::new();
                 generated_code.push_str("// Function pointer types\n");
                 for type_def in types.iter().filter(|t| t.category == "funcpointer") {
-                    generated_code.push_str(&type_gen.generate_type_public(
+                    generated_code.push_str(&type_gen.generate_type(
                         type_def,
                         &all_type_names,
                         output_dir,

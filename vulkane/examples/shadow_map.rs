@@ -23,7 +23,7 @@ use vulkane::safe::{
     AccessFlags, ApiVersion, AttachmentDescription, AttachmentLoadOp, AttachmentStoreOp, Buffer,
     BufferCreateInfo, BufferImageCopy, BufferUsage, ClearValue, CommandPool, CompareOp,
     DescriptorPool, DescriptorPoolSize, DescriptorSetLayout, DescriptorSetLayoutBinding,
-    DescriptorType, DeviceCreateInfo, DeviceMemory, Fence, Format, Framebuffer,
+    DescriptorType, Device, DeviceCreateInfo, DeviceMemory, Fence, Format, Framebuffer,
     GraphicsPipelineBuilder, GraphicsShaderStage, Image, Image2dCreateInfo, ImageBarrier,
     ImageLayout, ImageUsage, ImageView, Instance, InstanceCreateInfo, MemoryPropertyFlags,
     PipelineLayout, PipelineStage, QueueCreateInfo, QueueFlags, RenderPass, RenderPassCreateInfo,
@@ -111,10 +111,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("[OK] Using GPU: {}", physical.properties().device_name());
 
     let qf = physical.find_queue_family(QueueFlags::GRAPHICS).unwrap();
-    let device = physical.create_device(DeviceCreateInfo {
-        queue_create_infos: &[QueueCreateInfo::single(qf)],
-        ..Default::default()
-    })?;
+    let device = Device::new(
+        &physical,
+        DeviceCreateInfo {
+            queue_create_infos: &[QueueCreateInfo::single(qf)],
+            ..Default::default()
+        },
+    )?;
     let queue = device.get_queue(qf, 0);
     let shader = ShaderModule::from_spirv_bytes(&device, &spv_bytes)?;
 
