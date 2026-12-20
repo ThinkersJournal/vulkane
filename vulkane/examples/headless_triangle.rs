@@ -168,7 +168,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[BufferImageCopy::full_2d(W, H)],
         );
         // Transfer -> Host
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,

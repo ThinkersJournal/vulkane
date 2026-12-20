@@ -11,7 +11,7 @@
 //! 3. Create an [`ImageView`] over the image (typically the whole image,
 //!    one mip level, one array layer).
 //! 4. Transition the image from `UNDEFINED` to `GENERAL` (the layout that
-//!    storage images use) with `cmd.image_barrier(...)`.
+//!    storage images use) with `cmd.sync().image_barrier(...)`.
 //! 5. Bind the view to a `STORAGE_IMAGE` descriptor and dispatch.
 //! 6. Optionally `cmd.copy_image_to_buffer` to read the result back to
 //!    HOST_VISIBLE memory.

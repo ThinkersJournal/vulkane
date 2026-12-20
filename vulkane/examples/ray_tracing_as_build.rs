@@ -22,7 +22,7 @@
 //!    via [`Device::acceleration_structure_build_sizes`].
 //! 4. Allocate the BLAS backing buffer at the reported size, create
 //!    the AS handle via [`AccelerationStructure::new`], then record
-//!    the build via [`CommandBufferRecording::build_acceleration_structure`].
+//!    the build via [`RayTracingRecorder::build_acceleration_structure`].
 //! 5. Repeat for the TLAS: one `VkAccelerationStructureInstanceKHR`
 //!    pointing at the BLAS device address, one scratch allocation,
 //!    one build command.
@@ -260,7 +260,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A production-quality path would chain the two builds in one
     // command buffer with a sync2 AS→AS memory barrier between them.
     queue.one_shot(&device, qf, |rec| {
-        rec.build_acceleration_structure(
+        rec.ray_tracing().build_acceleration_structure(
             AccelerationStructureType::BottomLevel,
             AccelerationStructureBuildMode::Build,
             AccelerationStructureBuildFlags::PREFER_FAST_TRACE,
@@ -365,7 +365,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tlas_scratch_addr = tlas_scratch.device_address()?;
 
     queue.one_shot(&device, qf, |rec| {
-        rec.build_acceleration_structure(
+        rec.ray_tracing().build_acceleration_structure(
             AccelerationStructureType::TopLevel,
             AccelerationStructureBuildMode::Build,
             AccelerationStructureBuildFlags::PREFER_FAST_TRACE,

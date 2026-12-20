@@ -180,7 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &readback,
             &[BufferImageCopy::full_2d(W, H)],
         );
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,

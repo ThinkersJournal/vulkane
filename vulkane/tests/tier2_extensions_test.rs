@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Integration tests for Tier-2 extension wrappers:
 //!
-//! - `VK_KHR_push_descriptor` — `CommandBufferRecording::push_descriptor_set`.
+//! - `VK_KHR_push_descriptor` — `DescriptorRecorder::push_descriptor_set`.
 //! - `VK_KHR_dynamic_rendering` — `begin_rendering` / `end_rendering`.
 //! - `VK_KHR_shader_integer_dot_product` —
 //!   `PhysicalDevice::shader_integer_dot_product_properties`.
@@ -73,7 +73,7 @@ fn push_descriptor_set_graceful_missing_function() {
     let pipe_layout = PipelineLayout::new(&device, &[&set_layout]).expect("pipeline layout");
 
     let result = queue.one_shot(&device, qf, |rec| {
-        rec.push_descriptor_set(
+        rec.descriptors().push_descriptor_set(
             PipelineBindPoint::Compute,
             &pipe_layout,
             0,
@@ -253,7 +253,7 @@ fn buffer_barrier2_in_recording_via_tier2_path() {
     )
     .expect("buffer");
     let r = queue.one_shot(&device, qf, |rec| {
-        rec.buffer_barrier2(
+        rec.sync().buffer_barrier2(
             PipelineStage2::COMPUTE_SHADER,
             PipelineStage2::COMPUTE_SHADER,
             AccessFlags2::SHADER_WRITE,

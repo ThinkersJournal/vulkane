@@ -275,7 +275,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut rec = cmd.begin()?;
 
         // Texture: UNDEFINED -> TRANSFER_DST
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::TOP_OF_PIPE,
             PipelineStage::TRANSFER,
             ImageBarrier::color(
@@ -294,7 +294,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[BufferImageCopy::full_2d(TEX_W, TEX_H)],
         );
         // Texture: TRANSFER_DST -> SHADER_READ_ONLY (for the fragment stage)
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::FRAGMENT_SHADER,
             ImageBarrier::color(
@@ -324,7 +324,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[BufferImageCopy::full_2d(W, H)],
         );
         // Transfer -> Host so the host read sees the bytes.
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,
