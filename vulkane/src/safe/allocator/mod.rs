@@ -461,6 +461,21 @@ pub struct Allocator {
     inner: Arc<AllocatorInner>,
 }
 
+/// Statistics, budget queries and pressure callbacks of one [`Allocator`];
+/// obtained from [`Allocator::budget`].
+#[derive(Clone, Copy)]
+pub struct AllocatorBudget<'a>(&'a Allocator);
+
+/// Defragmentation of custom pools of one [`Allocator`]; obtained from
+/// [`Allocator::defrag`].
+#[derive(Clone, Copy)]
+pub struct AllocatorDefrag<'a>(&'a Allocator);
+
+/// Custom pool management of one [`Allocator`]; obtained from
+/// [`Allocator::pools`].
+#[derive(Clone, Copy)]
+pub struct AllocatorPools<'a>(&'a Allocator);
+
 pub(crate) struct AllocatorInner {
     device: Arc<DeviceInner>,
     /// Kept for budget queries via VK_EXT_memory_budget.
@@ -896,6 +911,29 @@ impl Allocator {
                 buffer_device_address: options.buffer_device_address,
             }),
         })
+    }
+
+    /// Returns the cached `PhysicalDevice` this allocator was created
+    /// with. Useful for follow-up queries that the allocator does not
+    /// proxy directly.
+    pub fn physical_device(&self) -> &PhysicalDevice {
+        &self.inner.physical
+    }
+
+    /// Statistics, budget queries and pressure callbacks. See
+    /// [`AllocatorBudget`].
+    pub fn budget(&self) -> AllocatorBudget<'_> {
+        AllocatorBudget(self)
+    }
+
+    /// Defragmentation of custom pools. See [`AllocatorDefrag`].
+    pub fn defrag(&self) -> AllocatorDefrag<'_> {
+        AllocatorDefrag(self)
+    }
+
+    /// Custom pool management. See [`AllocatorPools`].
+    pub fn pools(&self) -> AllocatorPools<'_> {
+        AllocatorPools(self)
     }
 
     /// Cheap clone — the underlying state is shared via `Arc`.

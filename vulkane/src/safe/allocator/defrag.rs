@@ -55,7 +55,7 @@ impl DefragmentationPlan {
     }
 }
 
-impl Allocator {
+impl AllocatorDefrag<'_> {
     /// Compute a defragmentation plan for the given custom pool.
     ///
     /// The plan compacts every live allocation in the pool to the start
@@ -68,7 +68,8 @@ impl Allocator {
     /// Returns an empty plan if the pool is unknown, is a Linear pool,
     /// or has no live allocations.
     pub fn build_defragmentation_plan(&self, pool: PoolHandle) -> DefragmentationPlan {
-        let mut state = self.inner.pools.lock().unwrap();
+        let a = self.0;
+        let mut state = a.inner.pools.lock().unwrap();
         let p = match state.custom_pools.get_mut(&pool.0) {
             Some(p) if p.strategy == AllocationStrategy::FreeList => p,
             _ => return DefragmentationPlan::default(),
@@ -167,11 +168,12 @@ impl Allocator {
     /// new `(memory, offset)` from `Allocation::memory()` /
     /// `Allocation::offset()`. The plan is consumed.
     pub fn apply_defragmentation_plan(&self, plan: DefragmentationPlan) {
+        let a = self.0;
         if plan.total_layout.is_empty() {
             return;
         }
         let pool_id = plan.pool_id;
-        let mut state = self.inner.pools.lock().unwrap();
+        let mut state = a.inner.pools.lock().unwrap();
 
         // Build an id -> Arc<AllocationInner> lookup so we can update
         // every live allocation in this pool.
@@ -237,7 +239,7 @@ impl Allocator {
             }
         }
 
-        self.refresh_free_region_count(&mut state);
+        a.refresh_free_region_count(&mut state);
 
         // Resolve the pool's heap before dropping `state` so we can
         // fire pressure with the lock released. Defrag doesn't actually
@@ -249,14 +251,14 @@ impl Allocator {
             .custom_pools
             .get(&pool_id)
             .map(|p| {
-                self.inner
+                a.inner
                     .pressure
                     .heap_index_for_memory_type(p.memory_type_index)
             })
             .unwrap_or(u32::MAX);
         drop(state);
         if affected_heap != u32::MAX {
-            self.inner.pressure.fire_for_heap(affected_heap, None);
+            a.inner.pressure.fire_for_heap(affected_heap, None);
         }
     }
 }

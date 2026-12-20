@@ -1857,7 +1857,7 @@ fn test_allocator_creation_and_statistics_start_zero() {
         return;
     };
     let alloc = Allocator::new(&device, &physical).unwrap();
-    let stats = alloc.statistics();
+    let stats = alloc.budget().statistics();
     assert_eq!(stats.allocation_bytes, 0);
     assert_eq!(stats.allocation_count, 0);
     assert_eq!(stats.block_bytes, 0);
@@ -1887,7 +1887,7 @@ fn test_allocator_create_buffer_pool_path() {
     assert!(allocation.size() >= 4096);
     assert!(allocation.memory() != 0);
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(stats.allocation_count, 1);
     assert!(stats.allocation_bytes >= 4096);
     assert!(stats.block_count >= 1);
@@ -1895,7 +1895,7 @@ fn test_allocator_create_buffer_pool_path() {
     drop(allocation);
     drop(buffer);
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(stats.allocation_count, 0);
     assert_eq!(stats.allocation_bytes, 0);
     // Block stays around — pool keeps the underlying VkDeviceMemory until
@@ -1928,14 +1928,14 @@ fn test_allocation_drop_returns_to_pool() {
                 },
             )
             .unwrap();
-        let stats = allocator.statistics();
+        let stats = allocator.budget().statistics();
         assert_eq!(stats.allocation_count, 1, "allocation visible to allocator");
         assert!(stats.allocation_bytes >= 4096);
         // Walk out of scope without explicit free() — Drop must reclaim.
         let _ = allocation;
     }
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(
         stats.allocation_count, 0,
         "Allocation's Drop returned the slot to the pool"
@@ -1966,9 +1966,9 @@ fn test_allocation_clone_keeps_alive_until_last_drop() {
         .unwrap();
     let clone = allocation.clone();
     drop(allocation); // not the last reference
-    assert_eq!(allocator.statistics().allocation_count, 1);
+    assert_eq!(allocator.budget().statistics().allocation_count, 1);
     drop(clone); // last reference — slot reclaimed now
-    assert_eq!(allocator.statistics().allocation_count, 0);
+    assert_eq!(allocator.budget().statistics().allocation_count, 0);
 }
 
 #[test]
@@ -2011,7 +2011,7 @@ fn test_allocator_many_buffers_share_one_block() {
         "expected at least 28 shared, got {shared_count}"
     );
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(stats.allocation_count, 32);
     // We should have only one block for all 32 small allocations.
     assert!(
@@ -2049,12 +2049,12 @@ fn test_allocator_dedicated_for_huge_buffer() {
         .unwrap();
     assert_eq!(alloc.offset(), 0);
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(stats.dedicated_allocation_count, 1);
 
     drop(alloc);
     drop(buffer);
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(stats.dedicated_allocation_count, 0);
 }
 
@@ -2071,7 +2071,7 @@ fn test_allocator_per_allocation_device_mask_forces_dedicated() {
     let allocator = Allocator::new(&device, &physical).unwrap();
     let mask = device.default_device_mask();
 
-    let stats_before = allocator.statistics();
+    let stats_before = allocator.budget().statistics();
 
     let (buffer, alloc) = allocator
         .create_buffer(
@@ -2087,7 +2087,7 @@ fn test_allocator_per_allocation_device_mask_forces_dedicated() {
         )
         .unwrap();
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     assert_eq!(
         stats.dedicated_allocation_count,
         stats_before.dedicated_allocation_count + 1,
@@ -2122,6 +2122,7 @@ fn test_allocator_device_mask_rejects_custom_pool() {
         .expect("expected at least one host-visible memory type");
 
     let pool = allocator
+        .pools()
         .create_pool(vulkane::safe::PoolCreateInfo {
             memory_type_index: mem_type,
             strategy: vulkane::safe::AllocationStrategy::FreeList,
@@ -2149,7 +2150,7 @@ fn test_allocator_device_mask_rejects_custom_pool() {
         Err(e) => panic!("expected InvalidArgument, got {e:?}"),
     }
 
-    allocator.destroy_pool(pool);
+    allocator.pools().destroy_pool(pool);
 }
 
 #[test]
@@ -2254,12 +2255,12 @@ fn test_allocator_peak_bytes_tracks_high_watermark() {
         )
         .unwrap();
 
-    let peak_after_two = allocator.statistics().peak_allocation_bytes;
+    let peak_after_two = allocator.budget().statistics().peak_allocation_bytes;
     assert!(peak_after_two >= 24 * 1024);
 
     drop(a2);
     drop(b2);
-    let peak_after_one_freed = allocator.statistics().peak_allocation_bytes;
+    let peak_after_one_freed = allocator.budget().statistics().peak_allocation_bytes;
     // Peak does not regress when one is freed.
     assert_eq!(peak_after_two, peak_after_one_freed);
 
@@ -2979,6 +2980,7 @@ fn test_allocator_custom_freelist_pool_round_trip() {
         .unwrap();
 
     let pool = allocator
+        .pools()
         .create_pool(PoolCreateInfo {
             memory_type_index: mt,
             strategy: AllocationStrategy::FreeList,
@@ -3007,7 +3009,7 @@ fn test_allocator_custom_freelist_pool_round_trip() {
         allocations.push(a);
     }
 
-    let pool_stats = allocator.pool_statistics(pool).unwrap();
+    let pool_stats = allocator.pools().pool_statistics(pool).unwrap();
     assert_eq!(pool_stats.allocation_count, 8);
     assert!(pool_stats.allocation_bytes >= 8 * 4096);
     // All 8 allocations should fit in the 1 MiB block.
@@ -3018,12 +3020,12 @@ fn test_allocator_custom_freelist_pool_round_trip() {
     }
     drop(buffers);
 
-    let pool_stats = allocator.pool_statistics(pool).unwrap();
+    let pool_stats = allocator.pools().pool_statistics(pool).unwrap();
     assert_eq!(pool_stats.allocation_count, 0);
 
-    allocator.destroy_pool(pool);
+    allocator.pools().destroy_pool(pool);
     // After destruction the pool handle is unknown.
-    assert!(allocator.pool_statistics(pool).is_none());
+    assert!(allocator.pools().pool_statistics(pool).is_none());
 }
 
 #[test]
@@ -3052,6 +3054,7 @@ fn test_allocator_linear_pool_supports_reset() {
         .unwrap();
 
     let pool = allocator
+        .pools()
         .create_pool(PoolCreateInfo {
             memory_type_index: mt,
             strategy: AllocationStrategy::Linear,
@@ -3081,15 +3084,15 @@ fn test_allocator_linear_pool_supports_reset() {
         allocations.push(a);
     }
 
-    let stats_before = allocator.pool_statistics(pool).unwrap();
+    let stats_before = allocator.pools().pool_statistics(pool).unwrap();
     assert_eq!(stats_before.allocation_count, 10);
 
     // Drop the buffers (which calls vkDestroyBuffer) before reset.
     drop(buffers);
 
     // Reset the pool — all 10 allocations are reclaimed in one shot.
-    allocator.reset_pool(pool);
-    let stats_after = allocator.pool_statistics(pool).unwrap();
+    allocator.pools().reset_pool(pool);
+    let stats_after = allocator.pools().pool_statistics(pool).unwrap();
     assert_eq!(stats_after.allocation_count, 0);
     assert_eq!(stats_after.allocation_bytes, 0);
 
@@ -3107,13 +3110,13 @@ fn test_allocator_linear_pool_supports_reset() {
         )
         .unwrap();
 
-    let stats_post = allocator.pool_statistics(pool).unwrap();
+    let stats_post = allocator.pools().pool_statistics(pool).unwrap();
     assert_eq!(stats_post.allocation_count, 1);
 
     drop(b2);
     drop(a2);
     // Don't bother freeing — the destroy_pool below will reclaim everything.
-    allocator.destroy_pool(pool);
+    allocator.pools().destroy_pool(pool);
 }
 
 #[test]
@@ -3142,6 +3145,7 @@ fn test_allocator_linear_pool_full_returns_error() {
 
     // Tiny linear pool — only one tiny block.
     let pool = allocator
+        .pools()
         .create_pool(PoolCreateInfo {
             memory_type_index: mt,
             strategy: AllocationStrategy::Linear,
@@ -3193,7 +3197,7 @@ fn test_allocator_linear_pool_full_returns_error() {
         "expected linear pool to refuse over-budget allocation"
     );
 
-    allocator.destroy_pool(pool);
+    allocator.pools().destroy_pool(pool);
 }
 
 #[test]
@@ -3231,6 +3235,7 @@ fn test_allocator_defragmentation_compacts_fragmented_pool() {
         .unwrap();
 
     let pool = allocator
+        .pools()
         .create_pool(PoolCreateInfo {
             memory_type_index: mt,
             strategy: AllocationStrategy::FreeList,
@@ -3279,7 +3284,7 @@ fn test_allocator_defragmentation_compacts_fragmented_pool() {
         .collect();
 
     // Build the defragmentation plan.
-    let plan = allocator.build_defragmentation_plan(pool);
+    let plan = allocator.defrag().build_defragmentation_plan(pool);
     assert!(
         !plan.total_layout().is_empty(),
         "defrag plan should include all 4 surviving allocations"
@@ -3299,7 +3304,7 @@ fn test_allocator_defragmentation_compacts_fragmented_pool() {
     // test only verifies the bookkeeping side of defrag, not data
     // integrity. A full GPU-copy test would need a command buffer +
     // submit + fence-wait per move.)
-    allocator.apply_defragmentation_plan(plan);
+    allocator.defrag().apply_defragmentation_plan(plan);
 
     // Post-defrag: every survivor still has its original id, size, and
     // user_data, but offset() may have changed. The positions should be
@@ -3344,7 +3349,7 @@ fn test_allocator_defragmentation_compacts_fragmented_pool() {
     // Cleanup.
     drop(survivors);
     drop(post_alloc);
-    allocator.destroy_pool(pool);
+    allocator.pools().destroy_pool(pool);
 }
 
 #[test]

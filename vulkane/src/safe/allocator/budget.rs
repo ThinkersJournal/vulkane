@@ -3,10 +3,11 @@
 
 use super::*;
 
-impl Allocator {
+impl AllocatorBudget<'_> {
     /// Snapshot the current statistics.
     pub fn statistics(&self) -> AllocationStatistics {
-        self.inner.pools.lock().unwrap().statistics
+        let a = self.0;
+        a.inner.pools.lock().unwrap().statistics
     }
 
     /// Query the per-heap memory budget via `VK_EXT_memory_budget`.
@@ -19,7 +20,8 @@ impl Allocator {
     /// (which [`Device`] does automatically when the physical device
     /// supports it — see [`Allocator::has_memory_budget_support`]).
     pub fn query_budget(&self) -> Option<crate::safe::MemoryBudget> {
-        self.inner.physical.memory_budget()
+        let a = self.0;
+        a.inner.physical.memory_budget()
     }
 
     /// `true` iff this allocator can return meaningful budget numbers.
@@ -37,13 +39,14 @@ impl Allocator {
     /// the budget numbers come from the driver's fallback reporting and
     /// should not be treated as authoritative.
     pub fn has_memory_budget_support(&self) -> bool {
-        let get2_loaded = self
+        let a = self.0;
+        let get2_loaded = a
             .inner
             .physical
             .instance()
             .vkGetPhysicalDeviceMemoryProperties2
             .is_some();
-        let ext_enabled = self
+        let ext_enabled = a
             .inner
             .device_enabled_extensions()
             .iter()
@@ -67,6 +70,7 @@ impl Allocator {
     /// first if you need to distinguish "no budget" from "no query
     /// support".
     pub fn vram_budget(&self) -> u64 {
+        let a = self.0;
         self.sum_device_local_heaps(|budget, heap| budget.budget[heap])
     }
 
@@ -85,6 +89,7 @@ impl Allocator {
     /// }
     /// ```
     pub fn vram_used(&self) -> u64 {
+        let a = self.0;
         self.sum_device_local_heaps(|budget, heap| budget.usage[heap])
     }
 
@@ -94,10 +99,11 @@ impl Allocator {
     where
         F: Fn(&crate::safe::MemoryBudget, usize) -> u64,
     {
+        let a = self.0;
         let Some(budget) = self.query_budget() else {
             return 0;
         };
-        let props = self.inner.physical.memory_properties();
+        let props = a.inner.physical.memory_properties();
         let mut total: u64 = 0;
         for heap_idx in 0..(budget.heap_count as usize) {
             if props
@@ -109,13 +115,6 @@ impl Allocator {
             }
         }
         total
-    }
-
-    /// Returns the cached `PhysicalDevice` this allocator was created
-    /// with. Useful for follow-up queries that the allocator does not
-    /// proxy directly.
-    pub fn physical_device(&self) -> &PhysicalDevice {
-        &self.inner.physical
     }
 
     /// Register a budget-pressure callback that fires when the
@@ -177,7 +176,8 @@ impl Allocator {
     where
         F: Fn(PressureEvent) + Send + Sync + 'static,
     {
-        let mut ps = self.inner.pressure.state.lock().unwrap();
+        let a = self.0;
+        let mut ps = a.inner.pressure.state.lock().unwrap();
         let id = ps.next_id;
         ps.next_id += 1;
         ps.callbacks.push(PressureCallbackEntry {
@@ -194,7 +194,8 @@ impl Allocator {
     /// `true` if the callback was found and removed, `false` if the
     /// id was already unregistered.
     pub fn unregister_pressure_callback(&self, id: PressureCallbackId) -> bool {
-        let mut ps = self.inner.pressure.state.lock().unwrap();
+        let a = self.0;
+        let mut ps = a.inner.pressure.state.lock().unwrap();
         let before = ps.callbacks.len();
         ps.callbacks.retain(|c| c.id != id.0);
         ps.callbacks.len() != before
@@ -221,7 +222,8 @@ impl Allocator {
     /// This method never actually allocates and has no effect on the
     /// allocator state beyond firing callbacks.
     pub fn would_fit(&self, size: u64, memory_type_index: u32) -> FitStatus {
-        let heap_index = self
+        let a = self.0;
+        let heap_index = a
             .inner
             .pressure
             .heap_index_for_memory_type(memory_type_index);
@@ -244,7 +246,7 @@ impl Allocator {
         // would cross. Only do this when the heap index is a real heap
         // and we have a meaningful budget number to compare against.
         if heap_index != u32::MAX && budget != 0 {
-            self.inner.pressure.fire_for_heap(heap_index, Some(size));
+            a.inner.pressure.fire_for_heap(heap_index, Some(size));
         }
 
         FitStatus {

@@ -103,8 +103,9 @@ pub use acceleration_structure::{
 };
 pub use allocator::{
     Allocation, AllocationCreateInfo, AllocationStatistics, AllocationStrategy, AllocationUsage,
-    Allocator, AllocatorOptions, DefragmentationMove, DefragmentationPlan, FitStatus,
-    PoolCreateInfo, PoolHandle, PressureCallbackId, PressureEvent, PressureKind,
+    Allocator, AllocatorBudget, AllocatorDefrag, AllocatorOptions, AllocatorPools,
+    DefragmentationMove, DefragmentationPlan, FitStatus, PoolCreateInfo, PoolHandle,
+    PressureCallbackId, PressureEvent, PressureKind,
 };
 pub use auto::{
     CommandBufferRecordingExt, CommandBufferRecordingSafeExt, DeviceExt, DeviceSafeExt,
