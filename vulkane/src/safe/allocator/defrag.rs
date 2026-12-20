@@ -3,13 +3,13 @@
 
 use super::*;
 
-/// One source -> destination move computed by [`Allocator::build_defragmentation_plan`].
+/// One source -> destination move computed by [`AllocatorDefrag::build_defragmentation_plan`].
 ///
 /// The user is responsible for issuing the GPU work that copies the
 /// data from `(src_memory, src_offset)` to `(dst_memory, dst_offset)`,
 /// destroying the old `VkBuffer`/`VkImage`, creating a new one bound to
 /// `(dst_memory, dst_offset)`, and waiting for the copy to complete
-/// before calling [`Allocator::apply_defragmentation_plan`]. The
+/// before calling [`AllocatorDefrag::apply_defragmentation_plan`]. The
 /// `user_data` field surfaces the value the caller attached at
 /// allocation time, so apps can map a move back to whichever buffer or
 /// image the allocation was bound to.
@@ -25,7 +25,7 @@ pub struct DefragmentationMove {
 }
 
 /// A complete defragmentation plan returned by
-/// [`Allocator::build_defragmentation_plan`].
+/// [`AllocatorDefrag::build_defragmentation_plan`].
 #[derive(Debug, Clone, Default)]
 pub struct DefragmentationPlan {
     /// The list of moves the user must execute on the GPU side. Each
@@ -62,7 +62,7 @@ impl AllocatorDefrag<'_> {
     /// of the lowest-numbered block, ordered by `(block_index, offset)`.
     ///
     /// `pool` must be a `FreeList` (TLSF) custom pool. Linear pools
-    /// don't need defragmentation — call [`reset_pool`](Self::reset_pool)
+    /// don't need defragmentation — call [`reset_pool`](AllocatorPools::reset_pool)
     /// to reclaim them in bulk.
     ///
     /// Returns an empty plan if the pool is unknown, is a Linear pool,

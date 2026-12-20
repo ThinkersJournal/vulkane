@@ -6,9 +6,9 @@ use super::*;
 impl AllocatorPools<'_> {
     /// Create a custom user pool. Returns an opaque [`PoolHandle`] you
     /// can pass to [`AllocationCreateInfo::pool`] to allocate from this
-    /// pool, and to [`destroy_pool`](Self::destroy_pool),
-    /// [`reset_pool`](Self::reset_pool), and
-    /// [`pool_statistics`](Self::pool_statistics) to manage it.
+    /// pool, and to [`destroy_pool`](AllocatorPools::destroy_pool),
+    /// [`reset_pool`](AllocatorPools::reset_pool), and
+    /// [`pool_statistics`](AllocatorPools::pool_statistics) to manage it.
     ///
     /// `Linear` pools always grow to exactly one block. `FreeList`
     /// pools grow on demand up to `info.max_block_count` (or unlimited

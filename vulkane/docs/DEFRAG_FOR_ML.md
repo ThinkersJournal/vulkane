@@ -9,7 +9,7 @@ already-shipped API; no feature-gating or version check is required.
 
 Fragmentation shows up as a specific failure mode:
 
-- `Allocator::query_budget()` says you have, e.g., 6 GB free on the heap.
+- `AllocatorBudget::query_budget()` says you have, e.g., 6 GB free on the heap.
 - You ask for a 4 GB activation buffer.
 - `allocate()` returns `Err(Vk(ERROR_OUT_OF_DEVICE_MEMORY))`.
 
@@ -22,7 +22,7 @@ does.
 Not every scenario needs defrag:
 
 - **Linear / bump pools** — reset the whole pool in one call
-  ([`Allocator::reset_pool`]). The transient/per-step pool pattern is almost
+  ([`AllocatorPools::reset_pool`]). The transient/per-step pool pattern is almost
   always the right shape for activations. Only reach for defrag when you have
   long-lived, irregular allocations in a general-purpose (TLSF) pool.
 - **Dedicated allocations** — backing resources that each live in their own
@@ -303,12 +303,12 @@ state.
 
 ## Where to look in the crate
 
-- [`vulkane::safe::Allocator::build_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.build_defragmentation_plan)
-- [`vulkane::safe::Allocator::apply_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.apply_defragmentation_plan)
+- [`vulkane::safe::AllocatorDefrag::build_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.build_defragmentation_plan)
+- [`vulkane::safe::AllocatorDefrag::apply_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.apply_defragmentation_plan)
 - [`vulkane::safe::DefragmentationPlan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.DefragmentationPlan.html)
 - [`vulkane::safe::DefragmentationMove`](https://docs.rs/vulkane/latest/vulkane/safe/struct.DefragmentationMove.html)
 - Companion budget / pressure API:
-  [`Allocator::vram_budget`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.vram_budget),
+  [`AllocatorBudget::vram_budget`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.vram_budget),
   [`vram_used`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.vram_used),
   [`register_pressure_callback`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.register_pressure_callback),
   [`would_fit`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.would_fit).

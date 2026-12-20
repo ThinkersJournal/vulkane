@@ -18,7 +18,7 @@ impl AllocatorBudget<'_> {
     /// inside the returned [`crate::safe::MemoryBudget`] are only
     /// meaningful when `VK_EXT_memory_budget` was enabled on the device
     /// (which [`Device`] does automatically when the physical device
-    /// supports it — see [`Allocator::has_memory_budget_support`]).
+    /// supports it — see [`AllocatorBudget::has_memory_budget_support`]).
     pub fn query_budget(&self) -> Option<crate::safe::MemoryBudget> {
         let a = self.0;
         a.inner.physical.memory_budget()
@@ -33,9 +33,9 @@ impl AllocatorBudget<'_> {
     /// extension when the physical device supports it, so in practice
     /// this returns `true` on any reasonably modern driver.
     ///
-    /// When this returns `false`, [`query_budget`](Self::query_budget),
-    /// [`vram_budget`](Self::vram_budget), and
-    /// [`vram_used`](Self::vram_used) will still return values, but
+    /// When this returns `false`, [`query_budget`](AllocatorBudget::query_budget),
+    /// [`vram_budget`](AllocatorBudget::vram_budget), and
+    /// [`vram_used`](AllocatorBudget::vram_used) will still return values, but
     /// the budget numbers come from the driver's fallback reporting and
     /// should not be treated as authoritative.
     pub fn has_memory_budget_support(&self) -> bool {
@@ -66,11 +66,10 @@ impl AllocatorBudget<'_> {
     ///
     /// Returns `0` if the budget query fails for any reason (old driver,
     /// extension not loaded). Check
-    /// [`has_memory_budget_support`](Self::has_memory_budget_support)
+    /// [`has_memory_budget_support`](AllocatorBudget::has_memory_budget_support)
     /// first if you need to distinguish "no budget" from "no query
     /// support".
     pub fn vram_budget(&self) -> u64 {
-        let a = self.0;
         self.sum_device_local_heaps(|budget, heap| budget.budget[heap])
     }
 
@@ -80,7 +79,7 @@ impl AllocatorBudget<'_> {
     /// internal state.
     ///
     /// Returns `0` if the budget query fails. Pair with
-    /// [`vram_budget`](Self::vram_budget) for a ratio:
+    /// [`vram_budget`](AllocatorBudget::vram_budget) for a ratio:
     ///
     /// ```ignore
     /// let frac = allocator.vram_used() as f64 / allocator.vram_budget() as f64;
@@ -89,7 +88,6 @@ impl AllocatorBudget<'_> {
     /// }
     /// ```
     pub fn vram_used(&self) -> u64 {
-        let a = self.0;
         self.sum_device_local_heaps(|budget, heap| budget.usage[heap])
     }
 
@@ -140,12 +138,12 @@ impl AllocatorBudget<'_> {
     ///
     /// - After every successful allocation — reactive, fires
     ///   [`PressureKind::Crossed`] if usage just rose past `threshold`.
-    /// - After every free, [`reset_pool`](Self::reset_pool),
-    ///   [`destroy_pool`](Self::destroy_pool), and
-    ///   [`apply_defragmentation_plan`](Self::apply_defragmentation_plan)
+    /// - After every free, [`reset_pool`](AllocatorPools::reset_pool),
+    ///   [`destroy_pool`](AllocatorPools::destroy_pool), and
+    ///   [`apply_defragmentation_plan`](AllocatorDefrag::apply_defragmentation_plan)
     ///   — fires [`PressureKind::Relieved`] if usage dropped below
     ///   `threshold - hysteresis`.
-    /// - From every call to [`would_fit`](Self::would_fit) — proactive,
+    /// - From every call to [`would_fit`](AllocatorBudget::would_fit) — proactive,
     ///   fires [`PressureKind::Predictive`] if the projected usage
     ///   (current + requested) would cross `threshold`.
     ///
@@ -163,7 +161,7 @@ impl AllocatorBudget<'_> {
     /// # Meaningful budget requires the extension
     ///
     /// The budget numbers are only authoritative when
-    /// [`has_memory_budget_support`](Self::has_memory_budget_support)
+    /// [`has_memory_budget_support`](AllocatorBudget::has_memory_budget_support)
     /// is `true`. When it is `false`, callbacks still fire based on
     /// whatever numbers the driver returns, but those numbers may not
     /// reflect reality.
