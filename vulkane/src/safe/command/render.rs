@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Render-pass and dynamic-rendering recording on [`CommandBufferRecording`].
+//! Render-pass and dynamic-rendering recording on [`CommandBufferRecording`], through [`RenderRecorder`].
 
 use super::*;
 
-impl<'a> CommandBufferRecording<'a> {
+/// Render-pass and dynamic-rendering recording; obtained from [`CommandBufferRecording::render`].
+///
+/// Borrows the recording mutably, so no command can outlive it.
+pub struct RenderRecorder<'r, 'a>(pub(super) &'r mut CommandBufferRecording<'a>);
+
+impl<'r, 'a> RenderRecorder<'r, 'a> {
     /// Record `vkCmdBeginRenderPass`: start a render pass instance
     /// targeting `framebuffer`. The clear values must contain one
     /// entry per render-pass attachment that uses
@@ -17,7 +22,8 @@ impl<'a> CommandBufferRecording<'a> {
         framebuffer: &Framebuffer,
         clear_colors: &[[f32; 4]],
     ) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -54,7 +60,7 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording, info+raw_clears live until call end.
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 &info,
                 VkSubpassContents::SUBPASS_CONTENTS_INLINE,
             )
@@ -71,7 +77,8 @@ impl<'a> CommandBufferRecording<'a> {
         framebuffer: &Framebuffer,
         clear_values: &[ClearValue],
     ) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -114,7 +121,7 @@ impl<'a> CommandBufferRecording<'a> {
         };
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 &info,
                 VkSubpassContents::SUBPASS_CONTENTS_INLINE,
             )
@@ -123,14 +130,15 @@ impl<'a> CommandBufferRecording<'a> {
 
     /// Record `vkCmdEndRenderPass`.
     pub fn end_render_pass(&mut self) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
             .vkCmdEndRenderPass
             .expect("vkCmdEndRenderPass is required by Vulkan 1.0");
         // Safety: command buffer is in recording state.
-        unsafe { cmd(self.buffer.handle) };
+        unsafe { cmd(rec.buffer.handle) };
     }
 
     /// Record `vkCmdBeginRendering` (Vulkan 1.3 core, or
@@ -144,7 +152,8 @@ impl<'a> CommandBufferRecording<'a> {
     /// Returns `MissingFunction("vkCmdBeginRendering")` if the feature /
     /// extension is not enabled on the device.
     pub fn begin_rendering(&mut self, info: RenderingInfo<'_>) -> Result<()> {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -205,7 +214,7 @@ impl<'a> CommandBufferRecording<'a> {
 
         // Safety: command buffer recording; raw, color_raw, depth_raw,
         // stencil_raw all outlive the synchronous call.
-        unsafe { cmd(self.buffer.handle, &raw) };
+        unsafe { cmd(rec.buffer.handle, &raw) };
         Ok(())
     }
 
@@ -215,14 +224,15 @@ impl<'a> CommandBufferRecording<'a> {
     /// Returns `MissingFunction("vkCmdEndRendering")` if the
     /// corresponding feature / extension is not enabled.
     pub fn end_rendering(&mut self) -> Result<()> {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
             .vkCmdEndRendering
             .ok_or(Error::MissingFunction("vkCmdEndRendering"))?;
         // Safety: command buffer is in recording state.
-        unsafe { cmd(self.buffer.handle) };
+        unsafe { cmd(rec.buffer.handle) };
         Ok(())
     }
 }

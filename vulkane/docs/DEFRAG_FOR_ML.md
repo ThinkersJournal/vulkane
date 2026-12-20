@@ -194,7 +194,7 @@ fn defrag_tensor_pool(
             };
             vulkane::safe::check(r)?;
 
-            rec.copy_buffer(
+            rec.transfer().copy_buffer(
                 &tensors[tensor_idx].buffer,
                 &new_buffer,
                 &[BufferCopy {

@@ -138,7 +138,7 @@ fn bind_descriptor_sets2_and_push_constants2_reach_the_shader() {
         let sets = [set.raw()];
         queue
             .one_shot(&device, qf, |rec| {
-                rec.bind_compute_pipeline(&pipeline);
+                rec.compute().bind_compute_pipeline(&pipeline);
                 rec.cmd_bind_descriptor_sets2(&VkBindDescriptorSetsInfo {
                     sType: VkStructureType::STRUCTURE_TYPE_BIND_DESCRIPTOR_SETS_INFO,
                     stageFlags: ShaderStageFlags::COMPUTE.0,
@@ -155,7 +155,7 @@ fn bind_descriptor_sets2_and_push_constants2_reach_the_shader() {
                     pValues: (&raw const add).cast(),
                     ..Default::default()
                 });
-                rec.dispatch(1, 1, 1);
+                rec.compute().dispatch(1, 1, 1);
                 rec.memory_barrier(
                     PipelineStage::COMPUTE_SHADER,
                     PipelineStage::HOST,
@@ -289,7 +289,7 @@ fn push_descriptor_set2_reaches_the_shader() {
     };
     queue
         .one_shot(&device, qf, |rec| {
-            rec.bind_compute_pipeline(&pipeline);
+            rec.compute().bind_compute_pipeline(&pipeline);
             rec.cmd_push_descriptor_set2(&VkPushDescriptorSetInfo {
                 sType: VkStructureType::STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_INFO,
                 stageFlags: ShaderStageFlags::COMPUTE.0,
@@ -306,7 +306,7 @@ fn push_descriptor_set2_reaches_the_shader() {
                 pValues: (&raw const add).cast(),
                 ..Default::default()
             });
-            rec.dispatch(1, 1, 1);
+            rec.compute().dispatch(1, 1, 1);
             rec.memory_barrier(
                 PipelineStage::COMPUTE_SHADER,
                 PipelineStage::HOST,
@@ -679,12 +679,12 @@ fn push_descriptor_templates_reach_the_shader() {
     };
     queue
         .one_shot(&device, qf, |rec| {
-            rec.bind_compute_pipeline(&pipeline);
+            rec.compute().bind_compute_pipeline(&pipeline);
             // SAFETY: the template reads one `VkDescriptorBufferInfo` at offset 0.
             let data = unsafe { &*(&raw const first_info).cast::<std::ffi::c_void>() };
             rec.cmd_push_descriptor_set_with_template(template, layout.raw(), 0, data);
             rec.cmd_push_constants2(&push(&add_first));
-            rec.dispatch(1, 1, 1);
+            rec.compute().dispatch(1, 1, 1);
             rec.cmd_push_descriptor_set_with_template2(&VkPushDescriptorSetWithTemplateInfo {
                 sType: VkStructureType::STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_WITH_TEMPLATE_INFO,
                 descriptorUpdateTemplate: template,
@@ -694,7 +694,7 @@ fn push_descriptor_templates_reach_the_shader() {
                 ..Default::default()
             });
             rec.cmd_push_constants2(&push(&add_second));
-            rec.dispatch(1, 1, 1);
+            rec.compute().dispatch(1, 1, 1);
             rec.memory_barrier(
                 PipelineStage::COMPUTE_SHADER,
                 PipelineStage::HOST,

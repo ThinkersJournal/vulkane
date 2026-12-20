@@ -81,8 +81,8 @@
 //! - **Push descriptors**
 //!   ([`CommandBufferRecording::push_descriptor_set`](safe::CommandBufferRecording::push_descriptor_set))
 //!   and **dynamic rendering**
-//!   ([`begin_rendering`](safe::CommandBufferRecording::begin_rendering) /
-//!   [`end_rendering`](safe::CommandBufferRecording::end_rendering)).
+//!   ([`begin_rendering`](safe::RenderRecorder::begin_rendering) /
+//!   [`end_rendering`](safe::RenderRecorder::end_rendering)).
 //! - **Generated ergonomic traits** — import
 //!   [`DeviceSafeExt`](safe::DeviceSafeExt),
 //!   [`InstanceSafeExt`](safe::InstanceSafeExt),
@@ -152,7 +152,7 @@
 //! use vulkane::safe::{PipelineStage, AccessFlags};
 //!
 //! queue.one_shot(&device, qf, |rec| {
-//!     rec.fill_buffer(&buffer, 0, 4096, 0xDEADBEEF);
+//!     rec.transfer().fill_buffer(&buffer, 0, 4096, 0xDEADBEEF);
 //!     rec.memory_barrier(
 //!         PipelineStage::TRANSFER, PipelineStage::HOST,
 //!         AccessFlags::TRANSFER_WRITE, AccessFlags::HOST_READ,

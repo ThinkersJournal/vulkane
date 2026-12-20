@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Graphics-pipeline binding, draws and dynamic state on [`CommandBufferRecording`].
+//! Graphics-pipeline binding, draws and dynamic state on [`CommandBufferRecording`], through [`GraphicsRecorder`].
 
 use super::*;
 
-impl<'a> CommandBufferRecording<'a> {
+/// Graphics-pipeline binding, draws and dynamic state; obtained from [`CommandBufferRecording::graphics`].
+///
+/// Borrows the recording mutably, so no command can outlive it.
+pub struct GraphicsRecorder<'r, 'a>(pub(super) &'r mut CommandBufferRecording<'a>);
+
+impl<'r, 'a> GraphicsRecorder<'r, 'a> {
     /// Record `vkCmdBindPipeline` for a graphics pipeline.
     pub fn bind_graphics_pipeline(&mut self, pipeline: &GraphicsPipeline) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -15,7 +21,7 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording, pipeline handle is valid.
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 VkPipelineBindPoint::PIPELINE_BIND_POINT_GRAPHICS,
                 pipeline.handle,
             )
@@ -29,7 +35,8 @@ impl<'a> CommandBufferRecording<'a> {
         first_set: u32,
         descriptor_sets: &[&DescriptorSet],
     ) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -40,7 +47,7 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording, raw lives until call end.
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 VkPipelineBindPoint::PIPELINE_BIND_POINT_GRAPHICS,
                 layout.handle,
                 first_set,
@@ -56,7 +63,8 @@ impl<'a> CommandBufferRecording<'a> {
     /// tuple. The first entry is bound to slot `first_binding`, the
     /// next to `first_binding + 1`, etc.
     pub fn bind_vertex_buffers(&mut self, first_binding: u32, buffers_offsets: &[(&Buffer, u64)]) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -68,7 +76,7 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording, raw_* outlive the call.
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 first_binding,
                 raw_buffers.len() as u32,
                 raw_buffers.as_ptr(),
@@ -80,7 +88,8 @@ impl<'a> CommandBufferRecording<'a> {
     /// Record `vkCmdBindIndexBuffer`. `index_type` is `VK_INDEX_TYPE_UINT16` (0)
     /// or `VK_INDEX_TYPE_UINT32` (1).
     pub fn bind_index_buffer(&mut self, buffer: &Buffer, offset: u64, index_type: u32) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -91,7 +100,7 @@ impl<'a> CommandBufferRecording<'a> {
             0 => VkIndexType::INDEX_TYPE_UINT16,
             _ => VkIndexType::INDEX_TYPE_UINT32,
         };
-        unsafe { cmd(self.buffer.handle, buffer.handle, offset, it) };
+        unsafe { cmd(rec.buffer.handle, buffer.handle, offset, it) };
     }
 
     /// Record `vkCmdDraw`: emit `vertex_count` vertices starting at
@@ -104,7 +113,8 @@ impl<'a> CommandBufferRecording<'a> {
         first_vertex: u32,
         first_instance: u32,
     ) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -113,7 +123,7 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording, pipeline must be bound.
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 vertex_count,
                 instance_count,
                 first_vertex,
@@ -131,7 +141,8 @@ impl<'a> CommandBufferRecording<'a> {
         vertex_offset: i32,
         first_instance: u32,
     ) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -140,7 +151,7 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording, pipeline + index buffer must be bound.
         unsafe {
             cmd(
-                self.buffer.handle,
+                rec.buffer.handle,
                 index_count,
                 instance_count,
                 first_index,
@@ -153,7 +164,8 @@ impl<'a> CommandBufferRecording<'a> {
     /// Record `vkCmdSetViewport`. Used when the pipeline was built with
     /// `VK_DYNAMIC_STATE_VIEWPORT`.
     pub fn set_viewport(&mut self, x: f32, y: f32, width: f32, height: f32) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -168,12 +180,13 @@ impl<'a> CommandBufferRecording<'a> {
             maxDepth: 1.0,
         };
         // Safety: command buffer is recording, viewport lives until call end.
-        unsafe { cmd(self.buffer.handle, 0, 1, &viewport) };
+        unsafe { cmd(rec.buffer.handle, 0, 1, &viewport) };
     }
 
     /// Record `vkCmdSetScissor`.
     pub fn set_scissor(&mut self, x: i32, y: i32, width: u32, height: u32) {
-        let cmd = self
+        let rec = &mut *self.0;
+        let cmd = rec
             .buffer
             .device
             .dispatch
@@ -184,6 +197,6 @@ impl<'a> CommandBufferRecording<'a> {
             extent: VkExtent2D { width, height },
         };
         // Safety: command buffer is recording, scissor lives until call end.
-        unsafe { cmd(self.buffer.handle, 0, 1, &scissor) };
+        unsafe { cmd(rec.buffer.handle, 0, 1, &scissor) };
     }
 }

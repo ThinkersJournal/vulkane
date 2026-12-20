@@ -169,12 +169,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cmd = cmd_pool.allocate_primary()?;
     {
         let mut rec = cmd.begin()?;
-        rec.bind_compute_pipeline(&pipeline);
-        rec.bind_compute_descriptor_sets(&pipeline_layout, 0, &[&descriptor_set]);
+        rec.compute().bind_compute_pipeline(&pipeline);
+        rec.compute()
+            .bind_compute_descriptor_sets(&pipeline_layout, 0, &[&descriptor_set]);
 
         // Dispatch ceil(N/local_size_x) workgroups along X.
         let group_count_x = ELEMENT_COUNT.div_ceil(WORKGROUP_SIZE);
-        rec.dispatch(group_count_x, 1, 1);
+        rec.compute().dispatch(group_count_x, 1, 1);
 
         // Memory barrier so the host read after fence wait sees the GPU writes.
         rec.memory_barrier(

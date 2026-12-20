@@ -404,7 +404,7 @@ fn render_with(
                     ),
                 );
             }
-            rec.begin_rendering(RenderingInfo {
+            rec.render().begin_rendering(RenderingInfo {
                 render_area: whole_area(),
                 layer_count: 1,
                 view_mask: 0,
@@ -427,7 +427,7 @@ fn render_with(
                         AccessFlags::TRANSFER_READ,
                     ),
                 );
-                rec.copy_image_to_buffer(
+                rec.transfer().copy_image_to_buffer(
                     image,
                     ImageLayout::GENERAL,
                     buffer,
@@ -502,7 +502,7 @@ fn bind_index_buffer2_draws_the_indices_at_its_offset() {
         let images = render(&gpu, 1, |rec| {
             bind(rec, &pipeline);
             rec.cmd_bind_index_buffer2(indices.raw(), offset, 6, VkIndexType::INDEX_TYPE_UINT16);
-            rec.draw_indexed(3, 1, 0, 0, 0);
+            rec.graphics().draw_indexed(3, 1, 0, 0, 0);
         });
         assert_eq!(texel(&images[0], 16, 32), left, "offset {offset}");
         assert_eq!(texel(&images[0], 48, 32), right, "offset {offset}");
@@ -545,7 +545,7 @@ fn set_line_stipple_leaves_gaps_in_a_line() {
         let images = render(&gpu, 1, |rec| {
             bind(rec, &pipeline);
             rec.cmd_set_line_stipple(1, pattern);
-            rec.draw(2, 1, 0, 0);
+            rec.graphics().draw(2, 1, 0, 0);
         });
         (0..SIDE)
             .map(|x| texel(&images[0], x, 32) == RED)
@@ -599,7 +599,7 @@ fn rendering_attachment_locations_move_a_shader_output_to_another_attachment() {
         let images = render(&gpu, 2, |rec| {
             bind(rec, &pipeline);
             rec.cmd_set_rendering_attachment_locations(&location_info(&locations));
-            rec.draw(3, 1, 0, 0);
+            rec.graphics().draw(3, 1, 0, 0);
         });
         assert_eq!(texel(&images[0], 16, 32), first, "{locations:?}");
         assert_eq!(texel(&images[1], 16, 32), second, "{locations:?}");
@@ -702,7 +702,7 @@ fn a_shader_reads_an_input_attachment_under_identity_and_swapped_mappings() {
             rec.cmd_set_rendering_input_attachment_indices(&input_index_info(&indices));
             bind(rec, &writer);
             rec.cmd_set_rendering_attachment_locations(&location_info(&write_locations));
-            rec.draw(3, 1, 0, 0);
+            rec.graphics().draw(3, 1, 0, 0);
             let barrier = VkMemoryBarrier2 {
                 sType: VkStructureType::STRUCTURE_TYPE_MEMORY_BARRIER_2,
                 srcStageMask: PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -720,8 +720,9 @@ fn a_shader_reads_an_input_attachment_under_identity_and_swapped_mappings() {
             });
             bind(rec, &reader);
             rec.cmd_set_rendering_attachment_locations(&location_info(&read_locations));
-            rec.bind_graphics_descriptor_sets(&layout, 0, &[&set]);
-            rec.draw(3, 1, 0, 0);
+            rec.graphics()
+                .bind_graphics_descriptor_sets(&layout, 0, &[&set]);
+            rec.graphics().draw(3, 1, 0, 0);
         });
         assert_eq!(texel(&images[0], 16, 32), RED, "{indices:?}");
         assert_eq!(texel(&images[1], 16, 32), GREEN, "{indices:?}");

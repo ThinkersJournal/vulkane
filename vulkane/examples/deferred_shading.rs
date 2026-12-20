@@ -248,7 +248,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut rec = cmd.begin()?;
 
         // G-buffer pass.
-        rec.begin_render_pass_ext(
+        rec.render().begin_render_pass_ext(
             &gbuf_rp,
             &gbuf_fb,
             &[
@@ -257,26 +257,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ClearValue::Color([0.0, 0.0, 0.0, 0.0]),
             ],
         );
-        rec.bind_graphics_pipeline(&gbuf_pipeline);
-        rec.draw(VERTEX_COUNT, 1, 0, 0);
+        rec.graphics().bind_graphics_pipeline(&gbuf_pipeline);
+        rec.graphics().draw(VERTEX_COUNT, 1, 0, 0);
         rec.end_render_pass();
 
         // G-buffer images are now in SHADER_READ_ONLY_OPTIMAL
         // (set by the render pass finalLayout).
 
         // Lighting pass.
-        rec.begin_render_pass_ext(
+        rec.render().begin_render_pass_ext(
             &light_rp,
             &light_fb,
             &[ClearValue::Color([0.0, 0.0, 0.0, 1.0])],
         );
-        rec.bind_graphics_pipeline(&light_pipeline);
-        rec.bind_graphics_descriptor_sets(&light_layout, 0, &[&desc_set]);
-        rec.draw(3, 1, 0, 0); // fullscreen triangle
+        rec.graphics().bind_graphics_pipeline(&light_pipeline);
+        rec.graphics()
+            .bind_graphics_descriptor_sets(&light_layout, 0, &[&desc_set]);
+        rec.graphics().draw(3, 1, 0, 0); // fullscreen triangle
         rec.end_render_pass();
 
         // Copy final output to readback.
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &final_img,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &readback,

@@ -182,7 +182,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         );
         // Upload pixels.
-        rec.copy_buffer_to_image(
+        rec.transfer().copy_buffer_to_image(
             &staging,
             &image,
             ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -202,9 +202,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
 
         // Dispatch the invert shader.
-        rec.bind_compute_pipeline(&pipeline);
-        rec.bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
-        rec.dispatch(W.div_ceil(8), H.div_ceil(8), 1);
+        rec.compute().bind_compute_pipeline(&pipeline);
+        rec.compute()
+            .bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
+        rec.compute().dispatch(W.div_ceil(8), H.div_ceil(8), 1);
 
         // GENERAL -> TRANSFER_SRC for readback.
         rec.image_barrier(
@@ -219,7 +220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         );
         // Copy back to staging.
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &image,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &staging,

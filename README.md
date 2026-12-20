@@ -124,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // One-shot command recording + submit + wait.
     queue.one_shot(&device, qf, |rec| {
-        rec.fill_buffer(&buffer, 0, 1024, 0xDEADBEEF);
+        rec.transfer().fill_buffer(&buffer, 0, 1024, 0xDEADBEEF);
         rec.memory_barrier(
             PipelineStage::TRANSFER, PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE, AccessFlags::HOST_READ,

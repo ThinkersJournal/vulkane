@@ -20,7 +20,7 @@
 //!
 //! // One-shot command recording + submit + wait:
 //! queue.one_shot(&device, qf, |rec| {
-//!     rec.fill_buffer(&buffer, 0, 1024, 0xDEADBEEF);
+//!     rec.transfer().fill_buffer(&buffer, 0, 1024, 0xDEADBEEF);
 //!     Ok(())
 //! })?;
 //! ```
@@ -757,7 +757,7 @@ impl Queue {
     ///
     /// ```ignore
     /// queue.one_shot(&device, queue_family, |rec| {
-    ///     rec.copy_buffer(&staging, &device_buf, &[BufferCopy::full(size)]);
+    ///     rec.transfer().copy_buffer(&staging, &device_buf, &[BufferCopy::full(size)]);
     ///     Ok(())
     /// })?;
     /// ```
@@ -843,7 +843,8 @@ impl Queue {
 
         // One-shot copy.
         self.one_shot(device, queue_family_index, |rec| {
-            rec.copy_buffer(&staging, &gpu_buf, &[BufferCopy::full(byte_size)]);
+            rec.transfer()
+                .copy_buffer(&staging, &gpu_buf, &[BufferCopy::full(byte_size)]);
             Ok(())
         })?;
 
@@ -936,7 +937,7 @@ impl Queue {
                     AccessFlags::TRANSFER_WRITE,
                 ),
             );
-            rec.copy_buffer_to_image(
+            rec.transfer().copy_buffer_to_image(
                 &staging,
                 &image,
                 super::ImageLayout::TRANSFER_DST_OPTIMAL,

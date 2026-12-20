@@ -137,7 +137,7 @@ fn dynamic_rendering_begin_end_graceful_missing_function() {
     let _ = &view;
 
     let result = queue.one_shot(&device, qf, |rec| {
-        rec.begin_rendering(RenderingInfo {
+        rec.render().begin_rendering(RenderingInfo {
             render_area: VkRect2D {
                 offset: VkOffset2D { x: 0, y: 0 },
                 extent: VkExtent2D {

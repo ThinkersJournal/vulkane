@@ -457,7 +457,7 @@ impl Drop for ImageView {
     }
 }
 
-/// One image-region copy descriptor for [`copy_buffer_to_image`](super::CommandBufferRecording::copy_buffer_to_image).
+/// One image-region copy descriptor for [`copy_buffer_to_image`](super::TransferRecorder::copy_buffer_to_image).
 #[derive(Debug, Clone, Copy)]
 pub struct BufferImageCopy {
     /// Byte offset in the source/destination buffer.

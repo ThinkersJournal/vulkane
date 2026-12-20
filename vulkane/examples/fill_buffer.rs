@@ -116,7 +116,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let mut recording = cmd.begin()?;
         // vkCmdFillBuffer fills `size` bytes with the 32-bit constant `data`.
-        recording.fill_buffer(&buffer, 0, BUFFER_SIZE, 0xDEADBEEF);
+        recording
+            .transfer()
+            .fill_buffer(&buffer, 0, BUFFER_SIZE, 0xDEADBEEF);
         recording.end()?;
     }
     println!("[OK] Recorded vkCmdFillBuffer with pattern 0xDEADBEEF");

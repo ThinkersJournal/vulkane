@@ -243,9 +243,10 @@ fn dispatch_and_wait(device: &Dev, queue: &vulkane::safe::Queue, qf: u32, b: &Bo
     let mut cmd = cmd_pool.allocate_primary().unwrap();
     {
         let mut rec = cmd.begin().unwrap();
-        rec.bind_compute_pipeline(b.pipeline);
-        rec.bind_compute_descriptor_sets(b.layout, 0, &[b.dset]);
-        rec.dispatch(b.n_rows, 1, 1);
+        rec.compute().bind_compute_pipeline(b.pipeline);
+        rec.compute()
+            .bind_compute_descriptor_sets(b.layout, 0, &[b.dset]);
+        rec.compute().dispatch(b.n_rows, 1, 1);
         rec.memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
