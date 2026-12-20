@@ -157,7 +157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .begin_render_pass(&render_pass, &framebuffer, &[[0.0, 0.0, 0.0, 1.0]]);
         rec.graphics().bind_graphics_pipeline(&pipeline);
         rec.graphics().draw(3, 1, 0, 0);
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Image is now in TRANSFER_SRC_OPTIMAL (per render pass finalLayout).
         // Copy it to the staging buffer.

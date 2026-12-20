@@ -157,7 +157,7 @@ fn dynamic_rendering_begin_end_graceful_missing_function() {
             depth_attachment: None,
             stencil_attachment: None,
         })?;
-        rec.end_rendering()?;
+        rec.render().end_rendering()?;
         Ok(())
     });
 

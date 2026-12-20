@@ -209,7 +209,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.graphics().bind_vertex_buffers(0, &[(&vert_buf, 0)]);
         rec.graphics().bind_vertex_buffers(1, &[(&inst_buf, 0)]);
         rec.graphics().draw(3, INSTANCE_COUNT, 0, 0);
-        rec.end_render_pass();
+        rec.render().end_render_pass();
         rec.transfer().copy_image_to_buffer(
             &color_img,
             ImageLayout::TRANSFER_SRC_OPTIMAL,

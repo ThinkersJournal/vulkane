@@ -414,7 +414,7 @@ fn render_with(
             })?;
             let views: Vec<&ImageView> = images.iter().map(|(_, _, view)| view).collect();
             draw(rec, &views);
-            rec.end_rendering()?;
+            rec.render().end_rendering()?;
             for ((image, _, _), (buffer, _)) in images.iter().zip(&buffers) {
                 rec.image_barrier(
                     PipelineStage::COLOR_ATTACHMENT_OUTPUT,

@@ -385,7 +385,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.graphics()
             .bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&desc_set]);
         rec.graphics().draw(VERTEX_COUNT, 1, 0, 0);
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Transition shadow map: DEPTH_STENCIL_ATTACHMENT → SHADER_READ_ONLY.
         rec.image_barrier(
@@ -422,7 +422,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.graphics()
             .bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&desc_set]);
         rec.graphics().draw(VERTEX_COUNT, 1, 0, 0);
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Copy color to readback.
         rec.transfer().copy_image_to_buffer(

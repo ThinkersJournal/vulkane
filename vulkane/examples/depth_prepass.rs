@@ -178,7 +178,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.graphics().bind_graphics_pipeline(&color_pipeline);
         rec.graphics().draw(3, 1, 0, 0);
 
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Copy color to readback.
         rec.transfer().copy_image_to_buffer(

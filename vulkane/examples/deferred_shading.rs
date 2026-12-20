@@ -259,7 +259,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         rec.graphics().bind_graphics_pipeline(&gbuf_pipeline);
         rec.graphics().draw(VERTEX_COUNT, 1, 0, 0);
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // G-buffer images are now in SHADER_READ_ONLY_OPTIMAL
         // (set by the render pass finalLayout).
@@ -274,7 +274,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.graphics()
             .bind_graphics_descriptor_sets(&light_layout, 0, &[&desc_set]);
         rec.graphics().draw(3, 1, 0, 0); // fullscreen triangle
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Copy final output to readback.
         rec.transfer().copy_image_to_buffer(

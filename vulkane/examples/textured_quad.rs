@@ -313,7 +313,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.graphics()
             .bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&descriptor_set]);
         rec.graphics().draw(4, 1, 0, 0);
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Color attachment is now in TRANSFER_SRC_OPTIMAL (per the
         // render pass finalLayout). Copy it to the readback buffer.
