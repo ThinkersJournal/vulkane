@@ -24,7 +24,7 @@
 //! - **Statistics** — per-pool, per-type, and total: bytes used, bytes
 //!   free, allocation count, free-region count, peak usage.
 //! - **Budget queries** — when `VK_EXT_memory_budget` is enabled and
-//!   loadable, [`Allocator::query_budget`] returns the per-heap soft
+//!   loadable, [`AllocatorBudget::query_budget`] returns the per-heap soft
 //!   budget the driver suggests respecting.
 //!
 //! The default block size is **256 MiB** for "large" heaps (≥ 4 GiB) and
@@ -123,7 +123,7 @@ pub enum AllocationUsage {
     /// Note this never requests `HOST_CACHED`, so CPU *reads* from the
     /// result are uncached. For a readback pool, pin the memory type
     /// explicitly with [`PhysicalDevice::find_memory_type`] and
-    /// [`Allocator::create_pool`], which bypasses usage-based selection.
+    /// [`AllocatorPools::create_pool`], which bypasses usage-based selection.
     HostVisible,
     /// `HOST_VISIBLE | HOST_COHERENT | DEVICE_LOCAL` (BAR / ReBAR /
     /// integrated GPUs) — the deliberate way to ask for BAR memory. Falls
@@ -137,7 +137,7 @@ pub enum AllocationUsage {
 /// long-lived mixed-size allocations: O(1) alloc/free, low fragmentation.
 ///
 /// `Linear` is a bump pointer that only frees on
-/// [`Allocator::reset_pool`]; suitable for transient per-frame or
+/// [`AllocatorPools::reset_pool`]; suitable for transient per-frame or
 /// per-pass allocations where you batch-reset everything at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AllocationStrategy {
@@ -149,16 +149,16 @@ pub enum AllocationStrategy {
 }
 
 /// Opaque handle to a custom user pool created via
-/// [`Allocator::create_pool`]. Pass to
+/// [`AllocatorPools::create_pool`]. Pass to
 /// [`AllocationCreateInfo::pool`] to allocate from this pool, and to
-/// [`Allocator::destroy_pool`] / [`Allocator::reset_pool`] /
-/// [`Allocator::pool_statistics`] to manage it.
+/// [`AllocatorPools::destroy_pool`] / [`AllocatorPools::reset_pool`] /
+/// [`AllocatorPools::pool_statistics`] to manage it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PoolHandle(u64);
 
 /// Opaque identifier for a registered budget-pressure callback.
-/// Returned by [`Allocator::register_pressure_callback`]; pass to
-/// [`Allocator::unregister_pressure_callback`] to remove it.
+/// Returned by [`AllocatorBudget::register_pressure_callback`]; pass to
+/// [`AllocatorBudget::unregister_pressure_callback`] to remove it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PressureCallbackId(u64);
 
@@ -170,10 +170,10 @@ pub enum PressureKind {
     Crossed,
     /// The heap's usage-vs-budget fraction just **fell below**
     /// `threshold - hysteresis`. Fired after a free,
-    /// [`Allocator::reset_pool`], or
-    /// [`Allocator::apply_defragmentation_plan`].
+    /// [`AllocatorPools::reset_pool`], or
+    /// [`AllocatorDefrag::apply_defragmentation_plan`].
     Relieved,
-    /// A proactive check (via [`Allocator::would_fit`]) found that the
+    /// A proactive check (via [`AllocatorBudget::would_fit`]) found that the
     /// pending allocation would push the heap past the registered
     /// threshold **if it were attempted**. Does not imply the
     /// allocation was actually issued, and does not latch the
@@ -184,7 +184,7 @@ pub enum PressureKind {
 
 /// Payload delivered to a pressure-callback closure.
 ///
-/// See [`Allocator::register_pressure_callback`] for the contract.
+/// See [`AllocatorBudget::register_pressure_callback`] for the contract.
 #[derive(Debug, Clone, Copy)]
 pub struct PressureEvent {
     /// Which memory heap crossed the threshold. Matches the indices
@@ -205,12 +205,12 @@ pub struct PressureEvent {
     /// What caused the event to fire.
     pub kind: PressureKind,
     /// For [`PressureKind::Predictive`] only: the byte size the caller
-    /// asked about in [`Allocator::would_fit`]. Zero for
+    /// asked about in [`AllocatorBudget::would_fit`]. Zero for
     /// [`PressureKind::Crossed`] and [`PressureKind::Relieved`].
     pub predictive_size: u64,
 }
 
-/// Result of [`Allocator::would_fit`]: the proactive check that
+/// Result of [`AllocatorBudget::would_fit`]: the proactive check that
 /// predicts whether a forthcoming allocation will violate the driver's
 /// soft budget on the relevant heap.
 #[derive(Debug, Clone, Copy)]
@@ -219,7 +219,7 @@ pub struct FitStatus {
     pub heap_index: u32,
     /// Current bytes in use on this heap per the driver's estimate.
     /// (Zero when the budget query is unsupported — compare with
-    /// [`Allocator::has_memory_budget_support`] to distinguish "heap
+    /// [`AllocatorBudget::has_memory_budget_support`] to distinguish "heap
     /// is empty" from "no query support".)
     pub current_usage: u64,
     /// Driver-provided soft budget on this heap.
@@ -236,7 +236,7 @@ pub struct FitStatus {
     pub projected_fraction: f64,
 }
 
-/// Parameters for [`Allocator::create_pool`]. Custom pools let users
+/// Parameters for [`AllocatorPools::create_pool`]. Custom pools let users
 /// segregate allocations (e.g. all transient buffers from one frame go
 /// into a single linear pool that gets reset together) and pick a
 /// non-default strategy.
@@ -271,7 +271,7 @@ pub struct AllocationCreateInfo {
     /// allocation. Only meaningful for host-visible memory.
     pub mapped: bool,
     /// Allocate from a specific custom pool (created via
-    /// [`Allocator::create_pool`]). When `None`, the default per-memory-type
+    /// [`AllocatorPools::create_pool`]). When `None`, the default per-memory-type
     /// pool is used.
     pub pool: Option<PoolHandle>,
     /// Opaque caller data attached to the allocation. Surfaced via
@@ -461,6 +461,21 @@ pub struct Allocator {
     inner: Arc<AllocatorInner>,
 }
 
+/// Statistics, budget queries and pressure callbacks of one [`Allocator`];
+/// obtained from [`Allocator::budget`].
+#[derive(Clone, Copy)]
+pub struct AllocatorBudget<'a>(&'a Allocator);
+
+/// Defragmentation of custom pools of one [`Allocator`]; obtained from
+/// [`Allocator::defrag`].
+#[derive(Clone, Copy)]
+pub struct AllocatorDefrag<'a>(&'a Allocator);
+
+/// Custom pool management of one [`Allocator`]; obtained from
+/// [`Allocator::pools`].
+#[derive(Clone, Copy)]
+pub struct AllocatorPools<'a>(&'a Allocator);
+
 pub(crate) struct AllocatorInner {
     device: Arc<DeviceInner>,
     /// Kept for budget queries via VK_EXT_memory_budget.
@@ -479,7 +494,7 @@ pub(crate) struct AllocatorInner {
 
 impl AllocatorInner {
     /// Accessor for the set of extensions enabled on the underlying
-    /// [`Device`]. Thin shim used by [`Allocator::has_memory_budget_support`]
+    /// [`Device`]. Thin shim used by [`AllocatorBudget::has_memory_budget_support`]
     /// so the allocator can ask "did VK_EXT_memory_budget get enabled?"
     /// without re-exporting the full `Device` public surface.
     fn device_enabled_extensions(&self) -> &[String] {
@@ -896,6 +911,29 @@ impl Allocator {
                 buffer_device_address: options.buffer_device_address,
             }),
         })
+    }
+
+    /// Returns the cached `PhysicalDevice` this allocator was created
+    /// with. Useful for follow-up queries that the allocator does not
+    /// proxy directly.
+    pub fn physical_device(&self) -> &PhysicalDevice {
+        &self.inner.physical
+    }
+
+    /// Statistics, budget queries and pressure callbacks. See
+    /// [`AllocatorBudget`].
+    pub fn budget(&self) -> AllocatorBudget<'_> {
+        AllocatorBudget(self)
+    }
+
+    /// Defragmentation of custom pools. See [`AllocatorDefrag`].
+    pub fn defrag(&self) -> AllocatorDefrag<'_> {
+        AllocatorDefrag(self)
+    }
+
+    /// Custom pool management. See [`AllocatorPools`].
+    pub fn pools(&self) -> AllocatorPools<'_> {
+        AllocatorPools(self)
     }
 
     /// Cheap clone — the underlying state is shared via `Arc`.

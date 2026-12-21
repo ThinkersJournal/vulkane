@@ -68,7 +68,7 @@ impl PressureMonitor {
     ///
     /// `predictive_size`: when `Some`, this is a
     /// [`PressureKind::Predictive`] check triggered from
-    /// [`Allocator::would_fit`] — we evaluate the transitions against
+    /// [`AllocatorBudget::would_fit`] — we evaluate the transitions against
     /// `current_usage + predictive_size` but **do not** update the
     /// `latched` bits (predictive events are advisory and must not
     /// suppress a real `Crossed` event on a subsequent allocation).

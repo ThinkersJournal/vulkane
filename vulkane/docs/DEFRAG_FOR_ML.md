@@ -9,7 +9,7 @@ already-shipped API; no feature-gating or version check is required.
 
 Fragmentation shows up as a specific failure mode:
 
-- `Allocator::query_budget()` says you have, e.g., 6 GB free on the heap.
+- `AllocatorBudget::query_budget()` says you have, e.g., 6 GB free on the heap.
 - You ask for a 4 GB activation buffer.
 - `allocate()` returns `Err(Vk(ERROR_OUT_OF_DEVICE_MEMORY))`.
 
@@ -22,7 +22,7 @@ does.
 Not every scenario needs defrag:
 
 - **Linear / bump pools** — reset the whole pool in one call
-  ([`Allocator::reset_pool`]). The transient/per-step pool pattern is almost
+  ([`AllocatorPools::reset_pool`]). The transient/per-step pool pattern is almost
   always the right shape for activations. Only reach for defrag when you have
   long-lived, irregular allocations in a general-purpose (TLSF) pool.
 - **Dedicated allocations** — backing resources that each live in their own
@@ -52,9 +52,9 @@ use vulkane::safe::{
     DefragmentationPlan,  // the complete plan returned by build_...
 };
 
-let plan: DefragmentationPlan = allocator.build_defragmentation_plan(pool_handle);
+let plan: DefragmentationPlan = allocator.defrag().build_defragmentation_plan(pool_handle);
 // ... issue GPU copies and resource rebinds ...
-allocator.apply_defragmentation_plan(plan);
+allocator.defrag().apply_defragmentation_plan(plan);
 ```
 
 ### `build_defragmentation_plan(pool: PoolHandle) -> DefragmentationPlan`
@@ -145,7 +145,7 @@ fn defrag_tensor_pool(
     tensors: &mut [Tensor],
 ) -> Result<(), vulkane::safe::Error> {
     // 1. Build the plan. No GPU work yet; pure bookkeeping.
-    let plan = allocator.build_defragmentation_plan(pool);
+    let plan = allocator.defrag().build_defragmentation_plan(pool);
     if plan.moves.is_empty() {
         return Ok(()); // already compact
     }
@@ -222,7 +222,7 @@ fn defrag_tensor_pool(
 
     // 4. Commit the plan. Every Allocation clone now returns the new
     //    (memory, offset) via its accessors.
-    allocator.apply_defragmentation_plan(plan);
+    allocator.defrag().apply_defragmentation_plan(plan);
 
     // 5. Swap each tensor's Buffer to the new one we created and bound.
     //    The old Buffer's Drop destroys it (its VkDeviceMemory is still
@@ -256,14 +256,14 @@ The key observations:
 A robust ML scheduler will layer defrag under its existing eviction paths:
 
 1. **Budget-based planning** (cheap, first-line):
-   `allocator.vram_budget()` and `allocator.vram_used()` (see
+   `allocator.budget().vram_budget()` and `allocator.budget().vram_used()` (see
    `VK_EXT_memory_budget` — auto-enabled by Vulkane when the driver
    supports it). If projected usage would push past, say, 85 % of budget,
    start evicting LRU tensors preemptively.
 
 2. **Proactive pressure callbacks**:
-   `allocator.register_pressure_callback(threshold, hysteresis, cb)` and
-   `allocator.would_fit(size, memory_type_index)` let the scheduler register
+   `allocator.budget().register_pressure_callback(threshold, hysteresis, cb)` and
+   `allocator.budget().would_fit(size, memory_type_index)` let the scheduler register
    a threshold once and be notified (including *before* an attempted
    allocation crosses it) instead of polling.
 
@@ -303,12 +303,12 @@ state.
 
 ## Where to look in the crate
 
-- [`vulkane::safe::Allocator::build_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.build_defragmentation_plan)
-- [`vulkane::safe::Allocator::apply_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.apply_defragmentation_plan)
+- [`vulkane::safe::AllocatorDefrag::build_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.build_defragmentation_plan)
+- [`vulkane::safe::AllocatorDefrag::apply_defragmentation_plan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.apply_defragmentation_plan)
 - [`vulkane::safe::DefragmentationPlan`](https://docs.rs/vulkane/latest/vulkane/safe/struct.DefragmentationPlan.html)
 - [`vulkane::safe::DefragmentationMove`](https://docs.rs/vulkane/latest/vulkane/safe/struct.DefragmentationMove.html)
 - Companion budget / pressure API:
-  [`Allocator::vram_budget`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.vram_budget),
+  [`AllocatorBudget::vram_budget`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.vram_budget),
   [`vram_used`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.vram_used),
   [`register_pressure_callback`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.register_pressure_callback),
   [`would_fit`](https://docs.rs/vulkane/latest/vulkane/safe/struct.Allocator.html#method.would_fit).

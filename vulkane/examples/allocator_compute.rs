@@ -147,7 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(alloc);
     drop(buffer);
 
-    let stats = allocator.statistics();
+    let stats = allocator.budget().statistics();
     println!(
         "[OK] Allocator stats: {} block(s), {} bytes allocated",
         stats.block_count, stats.block_bytes
