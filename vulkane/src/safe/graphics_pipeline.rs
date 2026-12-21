@@ -322,8 +322,8 @@ impl<'a> GraphicsPipelineBuilder<'a> {
     /// Enable dynamic viewport and scissor state. When set, the
     /// pipeline is created without baked-in viewport/scissor values
     /// and the user must call
-    /// [`set_viewport`](super::CommandBufferRecording::set_viewport) /
-    /// [`set_scissor`](super::CommandBufferRecording::set_scissor)
+    /// [`set_viewport`](super::GraphicsRecorder::set_viewport) /
+    /// [`set_scissor`](super::GraphicsRecorder::set_scissor)
     /// before each draw.
     pub fn dynamic_viewport_scissor(mut self) -> Self {
         self.dynamic_viewport_scissor = true;

@@ -21,16 +21,16 @@
 //! - **Barriers:** [`memory_barrier`](CommandBufferRecording::memory_barrier),
 //!   [`image_barrier`](CommandBufferRecording::image_barrier) (typed
 //!   [`PipelineStage`](super::PipelineStage) / [`AccessFlags`](super::AccessFlags))
-//! - **Copies:** [`copy_buffer`](CommandBufferRecording::copy_buffer),
-//!   [`copy_buffer_to_image`](CommandBufferRecording::copy_buffer_to_image),
-//!   [`copy_image_to_buffer`](CommandBufferRecording::copy_image_to_buffer),
-//!   [`fill_buffer`](CommandBufferRecording::fill_buffer)
-//! - **Compute:** [`bind_compute_pipeline`](CommandBufferRecording::bind_compute_pipeline),
-//!   [`dispatch`](CommandBufferRecording::dispatch)
-//! - **Graphics:** [`begin_render_pass`](CommandBufferRecording::begin_render_pass),
-//!   [`bind_graphics_pipeline`](CommandBufferRecording::bind_graphics_pipeline),
-//!   [`draw`](CommandBufferRecording::draw),
-//!   [`draw_indexed`](CommandBufferRecording::draw_indexed)
+//! - **Copies:** [`copy_buffer`](TransferRecorder::copy_buffer),
+//!   [`copy_buffer_to_image`](TransferRecorder::copy_buffer_to_image),
+//!   [`copy_image_to_buffer`](TransferRecorder::copy_image_to_buffer),
+//!   [`fill_buffer`](TransferRecorder::fill_buffer)
+//! - **Compute:** [`bind_compute_pipeline`](ComputeRecorder::bind_compute_pipeline),
+//!   [`dispatch`](ComputeRecorder::dispatch)
+//! - **Graphics:** [`begin_render_pass`](RenderRecorder::begin_render_pass),
+//!   [`bind_graphics_pipeline`](GraphicsRecorder::bind_graphics_pipeline),
+//!   [`draw`](GraphicsRecorder::draw),
+//!   [`draw_indexed`](GraphicsRecorder::draw_indexed)
 
 use super::acceleration_structure::{
     AccelerationStructure, AccelerationStructureBuildFlags, AccelerationStructureBuildMode,
@@ -49,8 +49,15 @@ use super::{Buffer, Device, Error, Result, check};
 use crate::raw::bindings::*;
 use std::sync::Arc;
 
+mod compute;
 mod graphics;
 mod render;
+mod transfer;
+
+pub use compute::ComputeRecorder;
+pub use graphics::GraphicsRecorder;
+pub use render::RenderRecorder;
+pub use transfer::TransferRecorder;
 
 /// Which pipeline type a command applies to. Mirrors the subset of
 /// `VkPipelineBindPoint` that the safe wrapper actually supports
@@ -122,7 +129,7 @@ pub enum PushDescriptorWrite<'a> {
     Sampler { binding: u32, sampler: &'a Sampler },
 }
 
-/// A clear value for [`begin_render_pass_ext`](CommandBufferRecording::begin_render_pass_ext).
+/// A clear value for [`begin_render_pass_ext`](RenderRecorder::begin_render_pass_ext).
 ///
 /// Use [`Color`](Self::Color) for color attachments and
 /// [`DepthStencil`](Self::DepthStencil) for depth/stencil attachments.
@@ -135,7 +142,7 @@ pub enum ClearValue {
 }
 
 /// Description of a single attachment for
-/// [`CommandBufferRecording::begin_rendering`] — the dynamic-rendering
+/// [`RenderRecorder::begin_rendering`] — the dynamic-rendering
 /// replacement for per-subpass `VkRenderPass` attachment references.
 ///
 /// Unlike the classic render-pass model, dynamic rendering has no
@@ -161,7 +168,7 @@ pub struct RenderingAttachment<'a> {
     pub clear_value: Option<ClearValue>,
 }
 
-/// Parameters for [`CommandBufferRecording::begin_rendering`] — the
+/// Parameters for [`RenderRecorder::begin_rendering`] — the
 /// `VK_KHR_dynamic_rendering` (core in 1.3) replacement for
 /// `VkRenderPassBeginInfo`.
 ///
@@ -215,7 +222,7 @@ pub struct DescriptorBufferBinding {
     pub usage: u32,
 }
 
-/// One source -> destination region for [`CommandBufferRecording::copy_buffer`].
+/// One source -> destination region for [`TransferRecorder::copy_buffer`].
 #[derive(Debug, Clone, Copy)]
 pub struct BufferCopy {
     /// Byte offset in the source buffer.
@@ -418,70 +425,6 @@ impl<'a> CommandBufferRecording<'a> {
         &self.buffer.device.dispatch
     }
 
-    /// Record `vkCmdFillBuffer`: fill `size` bytes of `buffer` starting at
-    /// `dst_offset` with the constant `data`.
-    pub fn fill_buffer(&mut self, buffer: &Buffer, dst_offset: u64, size: u64, data: u32) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdFillBuffer
-            .expect("vkCmdFillBuffer is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, buffer handle is valid.
-        unsafe { cmd(self.buffer.handle, buffer.handle, dst_offset, size, data) };
-    }
-
-    /// Record `vkCmdBindPipeline` for a compute pipeline.
-    pub fn bind_compute_pipeline(&mut self, pipeline: &ComputePipeline) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdBindPipeline
-            .expect("vkCmdBindPipeline is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, pipeline handle is valid.
-        // VK_PIPELINE_BIND_POINT_COMPUTE = 1
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                VkPipelineBindPoint::PIPELINE_BIND_POINT_COMPUTE,
-                pipeline.handle,
-            )
-        };
-    }
-
-    /// Record `vkCmdBindDescriptorSets` to bind one or more descriptor sets
-    /// to a compute pipeline starting at the given set number.
-    pub fn bind_compute_descriptor_sets(
-        &mut self,
-        layout: &PipelineLayout,
-        first_set: u32,
-        descriptor_sets: &[&DescriptorSet],
-    ) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdBindDescriptorSets
-            .expect("vkCmdBindDescriptorSets is required by Vulkan 1.0");
-
-        let raw: Vec<VkDescriptorSet> = descriptor_sets.iter().map(|s| s.handle).collect();
-        // Safety: command buffer is in recording state, layout and sets are valid,
-        // raw lives for the duration of the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                VkPipelineBindPoint::PIPELINE_BIND_POINT_COMPUTE,
-                layout.handle,
-                first_set,
-                raw.len() as u32,
-                raw.as_ptr(),
-                0,
-                std::ptr::null(),
-            )
-        };
-    }
-
     /// Record `vkCmdPushDescriptorSetKHR` — `VK_KHR_push_descriptor`.
     ///
     /// Push descriptors bypass the descriptor-pool + `VkDescriptorSet`
@@ -681,126 +624,6 @@ impl<'a> CommandBufferRecording<'a> {
         Ok(())
     }
 
-    /// Record `vkCmdDispatch` to launch a 3D grid of workgroups.
-    pub fn dispatch(&mut self, group_count_x: u32, group_count_y: u32, group_count_z: u32) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdDispatch
-            .expect("vkCmdDispatch is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, a compute pipeline
-        // and compatible descriptor sets must be bound (caller's responsibility).
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                group_count_x,
-                group_count_y,
-                group_count_z,
-            )
-        };
-    }
-
-    /// Record `vkCmdDispatchIndirect`: read the workgroup count from a
-    /// buffer at runtime.
-    ///
-    /// `buffer` must be a `INDIRECT_BUFFER` and at `offset` must contain a
-    /// `VkDispatchIndirectCommand` (three `u32`s: x, y, z workgroup counts).
-    /// The buffer is read on the GPU at dispatch time, so the host can pass
-    /// counts that another shader wrote earlier in the same submission.
-    pub fn dispatch_indirect(&mut self, buffer: &Buffer, offset: u64) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdDispatchIndirect
-            .expect("vkCmdDispatchIndirect is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, buffer handle is
-        // valid and contains a VkDispatchIndirectCommand at the given offset
-        // (caller's responsibility).
-        unsafe { cmd(self.buffer.handle, buffer.handle, offset) };
-    }
-
-    /// Record `vkCmdCopyBuffer`: copy one or more byte regions from `src`
-    /// to `dst`. Both buffers must have appropriate transfer usage flags.
-    ///
-    /// At least one region must be supplied.
-    pub fn copy_buffer(&mut self, src: &Buffer, dst: &Buffer, regions: &[BufferCopy]) {
-        debug_assert!(
-            !regions.is_empty(),
-            "vkCmdCopyBuffer requires at least one region"
-        );
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdCopyBuffer
-            .expect("vkCmdCopyBuffer is required by Vulkan 1.0");
-
-        let raw: Vec<VkBufferCopy> = regions
-            .iter()
-            .map(|r| VkBufferCopy {
-                srcOffset: r.src_offset,
-                dstOffset: r.dst_offset,
-                size: r.size,
-            })
-            .collect();
-
-        // Safety: command buffer is in recording state, buffer handles are
-        // valid, raw outlives the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                src.handle,
-                dst.handle,
-                raw.len() as u32,
-                raw.as_ptr(),
-            )
-        };
-    }
-
-    /// Record `vkCmdPushConstants`: copy the `bytes` slice into the push
-    /// constant range starting at `offset` in pipeline layout `layout` for
-    /// the given shader `stages`.
-    ///
-    /// `offset` and `bytes.len()` must both be multiples of 4 and must lie
-    /// entirely within a push constant range declared in `layout` for the
-    /// given stages.
-    pub fn push_constants(
-        &mut self,
-        layout: &PipelineLayout,
-        stages: ShaderStageFlags,
-        offset: u32,
-        bytes: &[u8],
-    ) {
-        debug_assert!(
-            offset.is_multiple_of(4),
-            "push constant offset must be a multiple of 4"
-        );
-        debug_assert!(
-            bytes.len().is_multiple_of(4),
-            "push constant size must be a multiple of 4"
-        );
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPushConstants
-            .expect("vkCmdPushConstants is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, layout is valid,
-        // bytes lives for the duration of the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                layout.handle,
-                stages.0,
-                offset,
-                bytes.len() as u32,
-                bytes.as_ptr() as *const _,
-            )
-        };
-    }
-
     /// Record `vkCmdResetQueryPool`: reset all queries in `pool` in the
     /// given range to the unavailable state. Must be called before any
     /// query in the range is used in this submission.
@@ -883,41 +706,6 @@ impl<'a> CommandBufferRecording<'a> {
                 std::ptr::null(),
                 1,
                 &raw,
-            )
-        };
-    }
-
-    /// Record `vkCmdCopyBufferToImage`: copy bytes from a buffer into one
-    /// or more regions of an image. The image must be in
-    /// `TRANSFER_DST_OPTIMAL` (or `GENERAL`) layout.
-    pub fn copy_buffer_to_image(
-        &mut self,
-        src: &Buffer,
-        dst: &Image,
-        dst_layout: super::ImageLayout,
-        regions: &[BufferImageCopy],
-    ) {
-        debug_assert!(
-            !regions.is_empty(),
-            "vkCmdCopyBufferToImage requires at least one region"
-        );
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdCopyBufferToImage
-            .expect("vkCmdCopyBufferToImage is required by Vulkan 1.0");
-
-        let raw: Vec<VkBufferImageCopy> = regions.iter().map(|r| r.to_raw()).collect();
-        // Safety: handles are valid, raw outlives the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                src.handle,
-                dst.handle,
-                dst_layout.0,
-                raw.len() as u32,
-                raw.as_ptr(),
             )
         };
     }
@@ -1060,41 +848,6 @@ impl<'a> CommandBufferRecording<'a> {
         // Safety: command buffer is recording; info and bb live until end of call.
         unsafe { cmd(self.buffer.handle, &info) };
         Ok(())
-    }
-
-    /// Record `vkCmdCopyImageToBuffer`: copy bytes from one or more image
-    /// regions into a buffer. The image must be in `TRANSFER_SRC_OPTIMAL`
-    /// (or `GENERAL`) layout.
-    pub fn copy_image_to_buffer(
-        &mut self,
-        src: &Image,
-        src_layout: super::ImageLayout,
-        dst: &Buffer,
-        regions: &[BufferImageCopy],
-    ) {
-        debug_assert!(
-            !regions.is_empty(),
-            "vkCmdCopyImageToBuffer requires at least one region"
-        );
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdCopyImageToBuffer
-            .expect("vkCmdCopyImageToBuffer is required by Vulkan 1.0");
-
-        let raw: Vec<VkBufferImageCopy> = regions.iter().map(|r| r.to_raw()).collect();
-        // Safety: handles are valid, raw outlives the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                src.handle,
-                src_layout.0,
-                dst.handle,
-                raw.len() as u32,
-                raw.as_ptr(),
-            )
-        };
     }
 
     /// Record a global memory barrier between two pipeline stages.
@@ -1396,6 +1149,26 @@ impl<'a> CommandBufferRecording<'a> {
         // Suppress the Drop impl's call.
         std::mem::forget(self);
         check(result)
+    }
+
+    /// Compute-pipeline binding, dispatch and push constants. See [`ComputeRecorder`].
+    pub fn compute(&mut self) -> ComputeRecorder<'_, 'a> {
+        ComputeRecorder(self)
+    }
+
+    /// Graphics-pipeline binding, draws and dynamic state. See [`GraphicsRecorder`].
+    pub fn graphics(&mut self) -> GraphicsRecorder<'_, 'a> {
+        GraphicsRecorder(self)
+    }
+
+    /// Render-pass and dynamic-rendering recording. See [`RenderRecorder`].
+    pub fn render(&mut self) -> RenderRecorder<'_, 'a> {
+        RenderRecorder(self)
+    }
+
+    /// Buffer and image copies and fills. See [`TransferRecorder`].
+    pub fn transfer(&mut self) -> TransferRecorder<'_, 'a> {
+        TransferRecorder(self)
     }
 }
 

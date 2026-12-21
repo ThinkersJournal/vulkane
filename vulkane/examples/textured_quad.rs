@@ -287,7 +287,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ),
         );
         // Upload texture from staging buffer.
-        rec.copy_buffer_to_image(
+        rec.transfer().copy_buffer_to_image(
             &stage,
             &texture,
             ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -307,15 +307,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
 
         // Begin render pass on the color attachment, draw the textured quad.
-        rec.begin_render_pass(&render_pass, &framebuffer, &[[0.0, 0.0, 0.0, 1.0]]);
-        rec.bind_graphics_pipeline(&pipeline);
-        rec.bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&descriptor_set]);
-        rec.draw(4, 1, 0, 0);
-        rec.end_render_pass();
+        rec.render()
+            .begin_render_pass(&render_pass, &framebuffer, &[[0.0, 0.0, 0.0, 1.0]]);
+        rec.graphics().bind_graphics_pipeline(&pipeline);
+        rec.graphics()
+            .bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&descriptor_set]);
+        rec.graphics().draw(4, 1, 0, 0);
+        rec.render().end_render_pass();
 
         // Color attachment is now in TRANSFER_SRC_OPTIMAL (per the
         // render pass finalLayout). Copy it to the readback buffer.
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &color,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &readback,

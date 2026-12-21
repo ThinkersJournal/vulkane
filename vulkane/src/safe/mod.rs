@@ -113,9 +113,9 @@ pub use auto::{
 };
 pub use buffer::{Buffer, BufferCreateInfo, BufferUsage, MemoryRequirements};
 pub use command::{
-    BufferCopy, ClearValue, CommandBuffer, CommandBufferRecording, CommandPool,
-    DescriptorBufferBinding, PipelineBindPoint, PushDescriptorWrite, RenderingAttachment,
-    RenderingInfo,
+    BufferCopy, ClearValue, CommandBuffer, CommandBufferRecording, CommandPool, ComputeRecorder,
+    DescriptorBufferBinding, GraphicsRecorder, PipelineBindPoint, PushDescriptorWrite,
+    RenderRecorder, RenderingAttachment, RenderingInfo, TransferRecorder,
 };
 pub use debug::{
     DebugCallback, DebugMessage, DebugMessageSeverity, DebugMessageType, default_callback,

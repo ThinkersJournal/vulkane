@@ -163,18 +163,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cmd = cmd_pool.allocate_primary()?;
     {
         let mut rec = cmd.begin()?;
-        rec.begin_render_pass_ext(
+        rec.render().begin_render_pass_ext(
             &render_pass,
             &framebuffer,
             &[ClearValue::Color([0.0, 0.0, 0.0, 1.0])],
         );
-        rec.bind_graphics_pipeline(&pipeline);
-        rec.bind_vertex_buffers(0, &[(&vert_buf, 0)]);
-        rec.bind_vertex_buffers(1, &[(&inst_buf, 0)]);
-        rec.draw(3, INSTANCE_COUNT, 0, 0);
-        rec.end_render_pass();
+        rec.graphics().bind_graphics_pipeline(&pipeline);
+        rec.graphics().bind_vertex_buffers(0, &[(&vert_buf, 0)]);
+        rec.graphics().bind_vertex_buffers(1, &[(&inst_buf, 0)]);
+        rec.graphics().draw(3, INSTANCE_COUNT, 0, 0);
+        rec.render().end_render_pass();
 
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &color_img,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &readback,

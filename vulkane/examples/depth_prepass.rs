@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cmd = cmd_pool.allocate_primary()?;
     {
         let mut rec = cmd.begin()?;
-        rec.begin_render_pass_ext(
+        rec.render().begin_render_pass_ext(
             &render_pass,
             &framebuffer,
             &[
@@ -171,17 +171,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
 
         // Pass 1: depth only.
-        rec.bind_graphics_pipeline(&depth_pipeline);
-        rec.draw(3, 1, 0, 0);
+        rec.graphics().bind_graphics_pipeline(&depth_pipeline);
+        rec.graphics().draw(3, 1, 0, 0);
 
         // Pass 2: color with depth EQUAL.
-        rec.bind_graphics_pipeline(&color_pipeline);
-        rec.draw(3, 1, 0, 0);
+        rec.graphics().bind_graphics_pipeline(&color_pipeline);
+        rec.graphics().draw(3, 1, 0, 0);
 
-        rec.end_render_pass();
+        rec.render().end_render_pass();
 
         // Copy color to readback.
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &color_img,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &readback,

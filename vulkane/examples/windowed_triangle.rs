@@ -197,10 +197,11 @@ impl Renderer {
             let mut cb = cmd_pool.allocate_primary()?;
             {
                 let mut rec = cb.begin()?;
-                rec.begin_render_pass(&render_pass, fb, &[[0.0, 0.0, 0.0, 1.0]]);
-                rec.bind_graphics_pipeline(&pipeline);
-                rec.draw(3, 1, 0, 0);
-                rec.end_render_pass();
+                rec.render()
+                    .begin_render_pass(&render_pass, fb, &[[0.0, 0.0, 0.0, 1.0]]);
+                rec.graphics().bind_graphics_pipeline(&pipeline);
+                rec.graphics().draw(3, 1, 0, 0);
+                rec.render().end_render_pass();
                 rec.end()?;
             }
             cmd_buffers.push(cb);

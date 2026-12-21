@@ -556,9 +556,10 @@ fn run(
     let mut cmd = cmd_pool.allocate_primary().unwrap();
     {
         let mut rec = cmd.begin().unwrap();
-        rec.bind_compute_pipeline(&pipeline);
-        rec.bind_compute_descriptor_sets(&layout, 0, &[&dset]);
-        rec.dispatch(n_rows, 1, 1);
+        rec.compute().bind_compute_pipeline(&pipeline);
+        rec.compute()
+            .bind_compute_descriptor_sets(&layout, 0, &[&dset]);
+        rec.compute().dispatch(n_rows, 1, 1);
         rec.memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,

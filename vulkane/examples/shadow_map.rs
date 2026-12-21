@@ -373,7 +373,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut rec = cmd.begin()?;
 
         // Pass 1: shadow depth.
-        rec.begin_render_pass_ext(
+        rec.render().begin_render_pass_ext(
             &shadow_rp,
             &shadow_fb,
             &[ClearValue::DepthStencil {
@@ -381,10 +381,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 stencil: 0,
             }],
         );
-        rec.bind_graphics_pipeline(&shadow_pipeline);
-        rec.bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&desc_set]);
-        rec.draw(VERTEX_COUNT, 1, 0, 0);
-        rec.end_render_pass();
+        rec.graphics().bind_graphics_pipeline(&shadow_pipeline);
+        rec.graphics()
+            .bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&desc_set]);
+        rec.graphics().draw(VERTEX_COUNT, 1, 0, 0);
+        rec.render().end_render_pass();
 
         // Transition shadow map: DEPTH_STENCIL_ATTACHMENT → SHADER_READ_ONLY.
         rec.image_barrier(
@@ -406,7 +407,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // only needs to be correct at draw time, not at write time.
 
         // Pass 2: main color.
-        rec.begin_render_pass_ext(
+        rec.render().begin_render_pass_ext(
             &main_rp,
             &main_fb,
             &[
@@ -417,13 +418,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 },
             ],
         );
-        rec.bind_graphics_pipeline(&main_pipeline);
-        rec.bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&desc_set]);
-        rec.draw(VERTEX_COUNT, 1, 0, 0);
-        rec.end_render_pass();
+        rec.graphics().bind_graphics_pipeline(&main_pipeline);
+        rec.graphics()
+            .bind_graphics_descriptor_sets(&pipeline_layout, 0, &[&desc_set]);
+        rec.graphics().draw(VERTEX_COUNT, 1, 0, 0);
+        rec.render().end_render_pass();
 
         // Copy color to readback.
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &color_img,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &readback,

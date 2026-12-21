@@ -268,7 +268,8 @@ fn test_safe_full_gpu_round_trip() {
     let mut cmd = pool.allocate_primary().unwrap();
     {
         let mut rec = cmd.begin().unwrap();
-        rec.fill_buffer(&buffer, 0, FILLED_BYTES as u64, 0xCAFEBABE);
+        rec.transfer()
+            .fill_buffer(&buffer, 0, FILLED_BYTES as u64, 0xCAFEBABE);
         rec.end().unwrap();
     }
 
@@ -458,9 +459,10 @@ fn test_compute_pipeline_full_dispatch() {
     let mut cmd = cmd_pool.allocate_primary().unwrap();
     {
         let mut rec = cmd.begin().unwrap();
-        rec.bind_compute_pipeline(&pipeline);
-        rec.bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
-        rec.dispatch(N.div_ceil(64), 1, 1);
+        rec.compute().bind_compute_pipeline(&pipeline);
+        rec.compute()
+            .bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
+        rec.compute().dispatch(N.div_ceil(64), 1, 1);
         // Compute -> Host barrier (compute_shader_bit -> host_bit, shader_write -> host_read)
         rec.memory_barrier(
             PipelineStage::COMPUTE_SHADER,
@@ -771,7 +773,7 @@ fn test_copy_buffer_staging_round_trip() {
     let mut cmd = pool.allocate_primary().unwrap();
     {
         let mut rec = cmd.begin().unwrap();
-        rec.copy_buffer(
+        rec.transfer().copy_buffer(
             &src,
             &dst,
             &[BufferCopy {
@@ -905,9 +907,10 @@ fn test_dispatch_indirect_with_explicit_count() {
     let mut cmd = cmd_pool.allocate_primary().unwrap();
     {
         let mut rec = cmd.begin().unwrap();
-        rec.bind_compute_pipeline(&pipeline);
-        rec.bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
-        rec.dispatch_indirect(&indirect, 0);
+        rec.compute().bind_compute_pipeline(&pipeline);
+        rec.compute()
+            .bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
+        rec.compute().dispatch_indirect(&indirect, 0);
         // Compute -> Host
         rec.memory_barrier(
             PipelineStage::COMPUTE_SHADER,
@@ -1021,9 +1024,9 @@ fn test_query_pool_records_timestamp_around_dispatch() {
         // Reset is required before any timestamp can be written.
         rec.reset_query_pool(&qpool, 0, 2);
         rec.write_timestamp(PipelineStage::TOP_OF_PIPE, &qpool, 0);
-        rec.bind_compute_pipeline(&pipe);
-        rec.bind_compute_descriptor_sets(&pl, 0, &[&dset]);
-        rec.dispatch(N.div_ceil(64), 1, 1);
+        rec.compute().bind_compute_pipeline(&pipe);
+        rec.compute().bind_compute_descriptor_sets(&pl, 0, &[&dset]);
+        rec.compute().dispatch(N.div_ceil(64), 1, 1);
         rec.write_timestamp(PipelineStage::BOTTOM_OF_PIPE, &qpool, 1);
         // Compute -> Host
         rec.memory_barrier(
@@ -1508,7 +1511,7 @@ fn test_image_buffer_round_trip_via_layout_transitions() {
             ),
         );
         // 2) Copy buffer -> image
-        rec.copy_buffer_to_image(
+        rec.transfer().copy_buffer_to_image(
             &src,
             &image,
             ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -1527,7 +1530,7 @@ fn test_image_buffer_round_trip_via_layout_transitions() {
             ),
         );
         // 4) Copy image -> buffer
-        rec.copy_image_to_buffer(
+        rec.transfer().copy_image_to_buffer(
             &image,
             ImageLayout::TRANSFER_SRC_OPTIMAL,
             &dst,
