@@ -18,8 +18,8 @@
 //!
 //! ## Key recording methods
 //!
-//! - **Barriers:** [`memory_barrier`](CommandBufferRecording::memory_barrier),
-//!   [`image_barrier`](CommandBufferRecording::image_barrier) (typed
+//! - **Barriers:** [`memory_barrier`](SyncRecorder::memory_barrier),
+//!   [`image_barrier`](SyncRecorder::image_barrier) (typed
 //!   [`PipelineStage`](super::PipelineStage) / [`AccessFlags`](super::AccessFlags))
 //! - **Copies:** [`copy_buffer`](TransferRecorder::copy_buffer),
 //!   [`copy_buffer_to_image`](TransferRecorder::copy_buffer_to_image),
@@ -88,7 +88,7 @@ impl PipelineBindPoint {
 }
 
 /// A single descriptor write recorded by
-/// [`CommandBufferRecording::push_descriptor_set`].
+/// [`DescriptorRecorder::push_descriptor_set`].
 ///
 /// Each variant corresponds to one of the descriptor types currently
 /// supported by the safe wrapper (the same set covered by
@@ -205,7 +205,7 @@ pub struct RenderingInfo<'a> {
 }
 
 /// One bound descriptor buffer for
-/// [`CommandBufferRecording::bind_descriptor_buffers`] —
+/// [`DescriptorRecorder::bind_descriptor_buffers`] —
 /// `VK_EXT_descriptor_buffer`.
 ///
 /// A descriptor buffer is any `VkBuffer` allocated with the
@@ -214,7 +214,7 @@ pub struct RenderingInfo<'a> {
 /// bytes written via `vkGetDescriptorEXT`. At record time the caller
 /// passes up to `maxDescriptorBufferBindings` of them in a single
 /// command, then addresses individual sets with
-/// [`CommandBufferRecording::set_descriptor_buffer_offsets`].
+/// [`DescriptorRecorder::set_descriptor_buffer_offsets`].
 #[derive(Debug, Clone, Copy)]
 pub struct DescriptorBufferBinding {
     /// GPU virtual address of the buffer — typically
