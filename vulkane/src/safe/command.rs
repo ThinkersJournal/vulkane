@@ -21,16 +21,16 @@
 //! - **Barriers:** [`memory_barrier`](CommandBufferRecording::memory_barrier),
 //!   [`image_barrier`](CommandBufferRecording::image_barrier) (typed
 //!   [`PipelineStage`](super::PipelineStage) / [`AccessFlags`](super::AccessFlags))
-//! - **Copies:** [`copy_buffer`](CommandBufferRecording::copy_buffer),
-//!   [`copy_buffer_to_image`](CommandBufferRecording::copy_buffer_to_image),
-//!   [`copy_image_to_buffer`](CommandBufferRecording::copy_image_to_buffer),
-//!   [`fill_buffer`](CommandBufferRecording::fill_buffer)
-//! - **Compute:** [`bind_compute_pipeline`](CommandBufferRecording::bind_compute_pipeline),
-//!   [`dispatch`](CommandBufferRecording::dispatch)
-//! - **Graphics:** [`begin_render_pass`](CommandBufferRecording::begin_render_pass),
-//!   [`bind_graphics_pipeline`](CommandBufferRecording::bind_graphics_pipeline),
-//!   [`draw`](CommandBufferRecording::draw),
-//!   [`draw_indexed`](CommandBufferRecording::draw_indexed)
+//! - **Copies:** [`copy_buffer`](TransferRecorder::copy_buffer),
+//!   [`copy_buffer_to_image`](TransferRecorder::copy_buffer_to_image),
+//!   [`copy_image_to_buffer`](TransferRecorder::copy_image_to_buffer),
+//!   [`fill_buffer`](TransferRecorder::fill_buffer)
+//! - **Compute:** [`bind_compute_pipeline`](ComputeRecorder::bind_compute_pipeline),
+//!   [`dispatch`](ComputeRecorder::dispatch)
+//! - **Graphics:** [`begin_render_pass`](RenderRecorder::begin_render_pass),
+//!   [`bind_graphics_pipeline`](GraphicsRecorder::bind_graphics_pipeline),
+//!   [`draw`](GraphicsRecorder::draw),
+//!   [`draw_indexed`](GraphicsRecorder::draw_indexed)
 
 use super::acceleration_structure::{
     AccelerationStructure, AccelerationStructureBuildFlags, AccelerationStructureBuildMode,
@@ -129,7 +129,7 @@ pub enum PushDescriptorWrite<'a> {
     Sampler { binding: u32, sampler: &'a Sampler },
 }
 
-/// A clear value for [`begin_render_pass_ext`](CommandBufferRecording::begin_render_pass_ext).
+/// A clear value for [`begin_render_pass_ext`](RenderRecorder::begin_render_pass_ext).
 ///
 /// Use [`Color`](Self::Color) for color attachments and
 /// [`DepthStencil`](Self::DepthStencil) for depth/stencil attachments.
@@ -142,7 +142,7 @@ pub enum ClearValue {
 }
 
 /// Description of a single attachment for
-/// [`CommandBufferRecording::begin_rendering`] — the dynamic-rendering
+/// [`RenderRecorder::begin_rendering`] — the dynamic-rendering
 /// replacement for per-subpass `VkRenderPass` attachment references.
 ///
 /// Unlike the classic render-pass model, dynamic rendering has no
@@ -168,7 +168,7 @@ pub struct RenderingAttachment<'a> {
     pub clear_value: Option<ClearValue>,
 }
 
-/// Parameters for [`CommandBufferRecording::begin_rendering`] — the
+/// Parameters for [`RenderRecorder::begin_rendering`] — the
 /// `VK_KHR_dynamic_rendering` (core in 1.3) replacement for
 /// `VkRenderPassBeginInfo`.
 ///
@@ -222,7 +222,7 @@ pub struct DescriptorBufferBinding {
     pub usage: u32,
 }
 
-/// One source -> destination region for [`CommandBufferRecording::copy_buffer`].
+/// One source -> destination region for [`TransferRecorder::copy_buffer`].
 #[derive(Debug, Clone, Copy)]
 pub struct BufferCopy {
     /// Byte offset in the source buffer.
