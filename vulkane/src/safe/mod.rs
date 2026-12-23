@@ -138,8 +138,9 @@ pub use external_semaphore::SemaphoreImportWin32;
 pub use features::DeviceFeatures;
 pub use flags::{AccessFlags, AccessFlags2, PipelineStage, PipelineStage2};
 pub use graphics_pipeline::{
-    CompareOp, CullMode, FrontFace, GraphicsPipeline, GraphicsPipelineBuilder, GraphicsShaderStage,
-    InputRate, PolygonMode, PrimitiveTopology, VertexInputAttribute, VertexInputBinding,
+    BlendState, CompareOp, CullMode, DepthBias, DepthState, FrontFace, GraphicsPipeline,
+    GraphicsPipelineBuilder, GraphicsShaderStage, InputRate, PolygonMode, PrimitiveTopology,
+    RasterState, VertexInputAttribute, VertexInputBinding,
 };
 pub use image::{
     BufferImageCopy, Format, Image, Image2dCreateInfo, ImageBarrier, ImageLayout, ImageUsage,

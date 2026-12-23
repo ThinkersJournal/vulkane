@@ -166,7 +166,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &shader, "vs_gbuffer")
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_gbuffer")
         .viewport_extent(W, H)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
         .color_attachment_count(3)
         .build(&device)?;
 
@@ -205,7 +208,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &shader, "vs_lighting")
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_lighting")
         .viewport_extent(W, H)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
         .build(&device)?;
 
     let desc_pool = DescriptorPool::new(

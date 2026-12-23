@@ -121,8 +121,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &vert, "main")
         .stage(GraphicsShaderStage::Fragment, &frag, "main")
         .viewport_extent(W, H)
-        .cull_mode(vulkane::safe::CullMode::NONE)
-        .front_face(vulkane::safe::FrontFace::COUNTER_CLOCKWISE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            front_face: vulkane::safe::FrontFace::COUNTER_CLOCKWISE,
+            ..Default::default()
+        })
         .build(&device)?;
     println!("[OK] Built graphics pipeline");
 

@@ -339,9 +339,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &shader, "vs_depth")
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_depth")
         .viewport_extent(SHADOW_SIZE, SHADOW_SIZE)
-        .depth_test(true, true)
-        .depth_bias(1.25, 1.75, 0.0)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            depth_bias: Some(vulkane::safe::DepthBias {
+                constant: 1.25,
+                slope: 1.75,
+                clamp: 0.0,
+            }),
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
+        .depth(vulkane::safe::DepthState {
+            test: true,
+            write: true,
+            ..Default::default()
+        })
         .color_attachment_count(0)
         .build(&device)?;
 
@@ -350,8 +361,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &shader, "vs_main")
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_main")
         .viewport_extent(W, H)
-        .depth_test(true, true)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
+        .depth(vulkane::safe::DepthState {
+            test: true,
+            write: true,
+            ..Default::default()
+        })
         .build(&device)?;
     println!("[OK] Built shadow + main pipelines");
 

@@ -124,8 +124,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &shader, "vs_main")
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_depth")
         .viewport_extent(W, H)
-        .depth_test(true, true)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
+        .depth(vulkane::safe::DepthState {
+            test: true,
+            write: true,
+            ..Default::default()
+        })
         .build(&device)?;
 
     // Pass 2 pipeline: depth test EQUAL, no depth write, color write (use fs_color).
@@ -133,9 +140,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Vertex, &shader, "vs_main")
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_color")
         .viewport_extent(W, H)
-        .depth_test(true, false)
-        .depth_compare_op(CompareOp::EQUAL)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
+        .depth(vulkane::safe::DepthState {
+            test: true,
+            write: false,
+            compare_op: CompareOp::EQUAL,
+        })
         .build(&device)?;
     println!("[OK] Built depth + color pipelines");
 
