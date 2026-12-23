@@ -206,7 +206,7 @@ fn defrag_tensor_pool(
             new_buffers.push((mv.allocation_id, new_buffer));
         }
         // Make every copy visible before any subsequent shader read.
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::COMPUTE_SHADER | PipelineStage::VERTEX_SHADER,
             AccessFlags::TRANSFER_WRITE,

@@ -430,7 +430,7 @@ fn buffer_barrier2_graceful_missing_function() {
     .expect("buffer");
 
     let result = queue.one_shot(&device, qf, |rec| {
-        rec.buffer_barrier2(
+        rec.sync().buffer_barrier2(
             PipelineStage2::COMPUTE_SHADER,
             PipelineStage2::COMPUTE_SHADER,
             AccessFlags2::SHADER_WRITE,

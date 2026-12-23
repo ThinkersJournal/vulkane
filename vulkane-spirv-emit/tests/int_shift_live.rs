@@ -193,7 +193,7 @@ fn dispatch_and_wait(
         rec.compute()
             .bind_compute_descriptor_sets(layout, 0, &[dset]);
         rec.compute().dispatch(groups, 1, 1);
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
             AccessFlags::SHADER_WRITE,

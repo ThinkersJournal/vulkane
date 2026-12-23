@@ -37,7 +37,7 @@
 //!    SHADER_DEVICE_ADDRESS` usage at ≥ `build_scratch_size` bytes.
 //! 6. Create the AS handle: [`AccelerationStructure::new`].
 //! 7. Record the build:
-//!    [`CommandBufferRecording::build_acceleration_structure`].
+//!    [`RayTracingRecorder::build_acceleration_structure`].
 //! 8. Barrier between the build command and any shader that reads the
 //!    AS (`VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR` in the
 //!    destination mask).
@@ -359,7 +359,7 @@ impl AccelerationStructure {
     /// Create a fresh acceleration-structure handle over a backing
     /// buffer range. Does *not* build the structure — the returned
     /// handle contains no geometry yet; call
-    /// [`CommandBufferRecording::build_acceleration_structure`](crate::safe::CommandBufferRecording::build_acceleration_structure)
+    /// [`RayTracingRecorder::build_acceleration_structure`](crate::safe::RayTracingRecorder::build_acceleration_structure)
     /// next.
     pub fn new(device: &Device, info: AccelerationStructureCreateInfo<'_>) -> Result<Self> {
         let raw_info = VkAccelerationStructureCreateInfoKHR {

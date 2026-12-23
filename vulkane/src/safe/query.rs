@@ -5,9 +5,9 @@
 //! typical workflow:
 //!
 //! 1. Create a [`QueryPool`] of the desired type and size.
-//! 2. In a command buffer, call [`reset_query_pool`](super::CommandBufferRecording::reset_query_pool)
+//! 2. In a command buffer, call [`reset_query_pool`](super::QueryRecorder::reset_query_pool)
 //!    *before* writing any queries (this is **required** every submission).
-//! 3. Record [`write_timestamp`](super::CommandBufferRecording::write_timestamp)
+//! 3. Record [`write_timestamp`](super::QueryRecorder::write_timestamp)
 //!    or `vkCmdBeginQuery`/`vkCmdEndQuery` to populate the queries.
 //! 4. Submit the command buffer and wait for it to finish.
 //! 5. Read the results back with [`QueryPool::get_results_u64`].

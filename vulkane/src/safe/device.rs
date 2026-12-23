@@ -926,7 +926,7 @@ impl Queue {
 
         // One-shot: transition → copy → transition.
         self.one_shot(device, queue_family_index, |rec| {
-            rec.image_barrier(
+            rec.sync().image_barrier(
                 PipelineStage::TOP_OF_PIPE,
                 PipelineStage::TRANSFER,
                 ImageBarrier::color(
@@ -943,7 +943,7 @@ impl Queue {
                 super::ImageLayout::TRANSFER_DST_OPTIMAL,
                 &[BufferImageCopy::full_2d(width, height)],
             );
-            rec.image_barrier(
+            rec.sync().image_barrier(
                 PipelineStage::TRANSFER,
                 PipelineStage::FRAGMENT_SHADER,
                 ImageBarrier::color(

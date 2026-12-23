@@ -97,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     queue.one_shot(&device, qf, |rec| {
         rec.transfer()
             .copy_buffer(&gpu_buf, &staging, &[BufferCopy::full(SIZE)]);
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,

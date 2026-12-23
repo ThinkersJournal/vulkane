@@ -388,7 +388,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.render().end_render_pass();
 
         // Transition shadow map: DEPTH_STENCIL_ATTACHMENT → SHADER_READ_ONLY.
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::LATE_FRAGMENT_TESTS,
             PipelineStage::FRAGMENT_SHADER,
             ImageBarrier::depth(
@@ -431,7 +431,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &readback,
             &[BufferImageCopy::full_2d(W, H)],
         );
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,

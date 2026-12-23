@@ -61,9 +61,9 @@
 //! - **Ray tracing**:
 //!   [`AccelerationStructure`](safe::AccelerationStructure),
 //!   [`RayTracingPipeline`](safe::RayTracingPipeline),
-//!   [`CommandBufferRecording::build_acceleration_structure`](safe::CommandBufferRecording::build_acceleration_structure)
+//!   [`RayTracingRecorder::build_acceleration_structure`](safe::RayTracingRecorder::build_acceleration_structure)
 //!   and
-//!   [`CommandBufferRecording::trace_rays`](safe::CommandBufferRecording::trace_rays).
+//!   [`RayTracingRecorder::trace_rays`](safe::RayTracingRecorder::trace_rays).
 //! - **External memory / semaphore interop**:
 //!   `DeviceMemory::get_win32_handle` / `get_fd` and the corresponding
 //!   [`Semaphore`](safe::Semaphore) methods for CUDA / HIP / DX12
@@ -75,11 +75,11 @@
 //!   `Buffer::new_with_pnext` / `Image::new_2d_with_pnext` / sync
 //!   `*_with_pnext` constructors).
 //! - **Synchronization 2** command surface:
-//!   [`memory_barrier2`](safe::CommandBufferRecording::memory_barrier2),
-//!   [`image_barrier2`](safe::CommandBufferRecording::image_barrier2),
-//!   [`buffer_barrier2`](safe::CommandBufferRecording::buffer_barrier2).
+//!   [`memory_barrier2`](safe::SyncRecorder::memory_barrier2),
+//!   [`image_barrier2`](safe::SyncRecorder::image_barrier2),
+//!   [`buffer_barrier2`](safe::SyncRecorder::buffer_barrier2).
 //! - **Push descriptors**
-//!   ([`CommandBufferRecording::push_descriptor_set`](safe::CommandBufferRecording::push_descriptor_set))
+//!   ([`DescriptorRecorder::push_descriptor_set`](safe::DescriptorRecorder::push_descriptor_set))
 //!   and **dynamic rendering**
 //!   ([`begin_rendering`](safe::RenderRecorder::begin_rendering) /
 //!   [`end_rendering`](safe::RenderRecorder::end_rendering)).
@@ -153,7 +153,7 @@
 //!
 //! queue.one_shot(&device, qf, |rec| {
 //!     rec.transfer().fill_buffer(&buffer, 0, 4096, 0xDEADBEEF);
-//!     rec.memory_barrier(
+//!     rec.sync().memory_barrier(
 //!         PipelineStage::TRANSFER, PipelineStage::HOST,
 //!         AccessFlags::TRANSFER_WRITE, AccessFlags::HOST_READ,
 //!     );

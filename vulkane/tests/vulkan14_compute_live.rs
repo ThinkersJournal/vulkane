@@ -156,7 +156,7 @@ fn bind_descriptor_sets2_and_push_constants2_reach_the_shader() {
                     ..Default::default()
                 });
                 rec.compute().dispatch(1, 1, 1);
-                rec.memory_barrier(
+                rec.sync().memory_barrier(
                     PipelineStage::COMPUTE_SHADER,
                     PipelineStage::HOST,
                     AccessFlags::SHADER_WRITE,
@@ -307,7 +307,7 @@ fn push_descriptor_set2_reaches_the_shader() {
                 ..Default::default()
             });
             rec.compute().dispatch(1, 1, 1);
-            rec.memory_barrier(
+            rec.sync().memory_barrier(
                 PipelineStage::COMPUTE_SHADER,
                 PipelineStage::HOST,
                 AccessFlags::SHADER_WRITE,
@@ -695,7 +695,7 @@ fn push_descriptor_templates_reach_the_shader() {
             });
             rec.cmd_push_constants2(&push(&add_second));
             rec.compute().dispatch(1, 1, 1);
-            rec.memory_barrier(
+            rec.sync().memory_barrier(
                 PipelineStage::COMPUTE_SHADER,
                 PipelineStage::HOST,
                 AccessFlags::SHADER_WRITE,
