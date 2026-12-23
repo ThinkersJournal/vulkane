@@ -392,7 +392,7 @@ fn render_with(
         .get_queue(gpu.qf, 0)
         .one_shot(&gpu.device, gpu.qf, |rec| {
             for (image, _, _) in &images {
-                rec.image_barrier(
+                rec.sync().image_barrier(
                     PipelineStage::TOP_OF_PIPE,
                     PipelineStage::COLOR_ATTACHMENT_OUTPUT,
                     ImageBarrier::color(
@@ -416,7 +416,7 @@ fn render_with(
             draw(rec, &views);
             rec.render().end_rendering()?;
             for ((image, _, _), (buffer, _)) in images.iter().zip(&buffers) {
-                rec.image_barrier(
+                rec.sync().image_barrier(
                     PipelineStage::COLOR_ATTACHMENT_OUTPUT,
                     PipelineStage::TRANSFER,
                     ImageBarrier::color(
@@ -434,7 +434,7 @@ fn render_with(
                     &[BufferImageCopy::full_2d(SIDE, SIDE)],
                 );
             }
-            rec.memory_barrier(
+            rec.sync().memory_barrier(
                 PipelineStage::TRANSFER,
                 PipelineStage::HOST,
                 AccessFlags::TRANSFER_WRITE,

@@ -170,7 +170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut rec = cmd.begin()?;
 
         // UNDEFINED -> TRANSFER_DST_OPTIMAL
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::TOP_OF_PIPE,
             PipelineStage::TRANSFER,
             ImageBarrier::color(
@@ -189,7 +189,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[BufferImageCopy::full_2d(W, H)],
         );
         // TRANSFER_DST -> GENERAL (storage layout)
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::COMPUTE_SHADER,
             ImageBarrier::color(
@@ -208,7 +208,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.compute().dispatch(W.div_ceil(8), H.div_ceil(8), 1);
 
         // GENERAL -> TRANSFER_SRC for readback.
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::TRANSFER,
             ImageBarrier::color(
@@ -227,7 +227,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[BufferImageCopy::full_2d(W, H)],
         );
         // Transfer -> Host barrier so the host map sees the bytes.
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,

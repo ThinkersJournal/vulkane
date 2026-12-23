@@ -195,7 +195,7 @@ fn build_acceleration_structure_rejects_length_mismatch() {
     };
 
     let r = queue.one_shot(&device, qf, |rec| {
-        rec.build_acceleration_structure(
+        rec.ray_tracing().build_acceleration_structure(
             AccelerationStructureType::BottomLevel,
             AccelerationStructureBuildMode::Build,
             AccelerationStructureBuildFlags::default(),
@@ -230,7 +230,7 @@ fn trace_rays_graceful_missing_function() {
     let queue: Queue = device.get_queue(qf, 0);
 
     let r = queue.one_shot(&device, qf, |rec| {
-        rec.trace_rays(
+        rec.ray_tracing().trace_rays(
             ShaderBindingRegion::default(),
             ShaderBindingRegion::default(),
             ShaderBindingRegion::default(),

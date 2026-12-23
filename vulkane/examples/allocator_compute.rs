@@ -122,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rec.compute()
             .bind_compute_descriptor_sets(&layout, 0, &[&desc_set]);
         rec.compute().dispatch((N as u32).div_ceil(64), 1, 1);
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
             AccessFlags::SHADER_WRITE,

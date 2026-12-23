@@ -247,11 +247,18 @@ fn bind_descriptor_buffers_graceful_missing_function() {
     let pipe_layout = PipelineLayout::new(&device, &[&set_layout]).expect("pipeline layout");
 
     let r = queue.one_shot(&device, qf, |rec| {
-        rec.bind_descriptor_buffers(&[DescriptorBufferBinding {
-            address: 0x1000,
-            usage: 0x0020_0000, // RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT
-        }])?;
-        rec.set_descriptor_buffer_offsets(PipelineBindPoint::Compute, &pipe_layout, 0, &[0], &[0])?;
+        rec.descriptors()
+            .bind_descriptor_buffers(&[DescriptorBufferBinding {
+                address: 0x1000,
+                usage: 0x0020_0000, // RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT
+            }])?;
+        rec.descriptors().set_descriptor_buffer_offsets(
+            PipelineBindPoint::Compute,
+            &pipe_layout,
+            0,
+            &[0],
+            &[0],
+        )?;
         Ok(())
     });
     match r {
@@ -293,7 +300,7 @@ fn set_descriptor_buffer_offsets_rejects_mismatched_lengths() {
     let pipe_layout = PipelineLayout::new(&device, &[&set_layout]).expect("pipeline layout");
 
     let r = queue.one_shot(&device, qf, |rec| {
-        rec.set_descriptor_buffer_offsets(
+        rec.descriptors().set_descriptor_buffer_offsets(
             PipelineBindPoint::Compute,
             &pipe_layout,
             0,

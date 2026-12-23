@@ -18,8 +18,8 @@
 //!
 //! ## Key recording methods
 //!
-//! - **Barriers:** [`memory_barrier`](CommandBufferRecording::memory_barrier),
-//!   [`image_barrier`](CommandBufferRecording::image_barrier) (typed
+//! - **Barriers:** [`memory_barrier`](SyncRecorder::memory_barrier),
+//!   [`image_barrier`](SyncRecorder::image_barrier) (typed
 //!   [`PipelineStage`](super::PipelineStage) / [`AccessFlags`](super::AccessFlags))
 //! - **Copies:** [`copy_buffer`](TransferRecorder::copy_buffer),
 //!   [`copy_buffer_to_image`](TransferRecorder::copy_buffer_to_image),
@@ -50,8 +50,17 @@ use crate::raw::bindings::*;
 use std::sync::Arc;
 
 mod compute;
+mod descriptors;
 mod graphics;
+mod query;
+mod ray_tracing;
 mod render;
+mod sync;
+
+pub use descriptors::DescriptorRecorder;
+pub use query::QueryRecorder;
+pub use ray_tracing::RayTracingRecorder;
+pub use sync::SyncRecorder;
 mod transfer;
 
 pub use compute::ComputeRecorder;
@@ -79,7 +88,7 @@ impl PipelineBindPoint {
 }
 
 /// A single descriptor write recorded by
-/// [`CommandBufferRecording::push_descriptor_set`].
+/// [`DescriptorRecorder::push_descriptor_set`].
 ///
 /// Each variant corresponds to one of the descriptor types currently
 /// supported by the safe wrapper (the same set covered by
@@ -196,7 +205,7 @@ pub struct RenderingInfo<'a> {
 }
 
 /// One bound descriptor buffer for
-/// [`CommandBufferRecording::bind_descriptor_buffers`] —
+/// [`DescriptorRecorder::bind_descriptor_buffers`] —
 /// `VK_EXT_descriptor_buffer`.
 ///
 /// A descriptor buffer is any `VkBuffer` allocated with the
@@ -205,7 +214,7 @@ pub struct RenderingInfo<'a> {
 /// bytes written via `vkGetDescriptorEXT`. At record time the caller
 /// passes up to `maxDescriptorBufferBindings` of them in a single
 /// command, then addresses individual sets with
-/// [`CommandBufferRecording::set_descriptor_buffer_offsets`].
+/// [`DescriptorRecorder::set_descriptor_buffer_offsets`].
 #[derive(Debug, Clone, Copy)]
 pub struct DescriptorBufferBinding {
     /// GPU virtual address of the buffer — typically
@@ -425,716 +434,6 @@ impl<'a> CommandBufferRecording<'a> {
         &self.buffer.device.dispatch
     }
 
-    /// Record `vkCmdPushDescriptorSetKHR` — `VK_KHR_push_descriptor`.
-    ///
-    /// Push descriptors bypass the descriptor-pool + `VkDescriptorSet`
-    /// lifecycle entirely: the writes are embedded directly in the
-    /// command buffer and consumed by the driver at execution time.
-    /// There is nothing to allocate, free, or reset.
-    ///
-    /// Typical use cases:
-    ///
-    /// - Per-dispatch descriptor updates that would otherwise need a
-    ///   fresh `DescriptorSet` per frame (dynamic per-object resources).
-    /// - Small ML graphs where allocating and retiring a
-    ///   `DescriptorPool` per dispatch would dominate the workload.
-    ///
-    /// Requirements:
-    ///
-    /// - `VK_KHR_push_descriptor` enabled on the device.
-    /// - The `PipelineLayout` was created with a descriptor-set layout
-    ///   whose `flags` include `PUSH_DESCRIPTOR_BIT_KHR` at the
-    ///   corresponding set index.
-    ///
-    /// Returns `MissingFunction("vkCmdPushDescriptorSetKHR")` if the
-    /// extension wasn't enabled.
-    pub fn push_descriptor_set(
-        &mut self,
-        bind_point: PipelineBindPoint,
-        layout: &PipelineLayout,
-        set: u32,
-        writes: &[PushDescriptorWrite<'_>],
-    ) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPushDescriptorSet
-            .ok_or(Error::MissingFunction("vkCmdPushDescriptorSetKHR"))?;
-
-        // Owning backing storage for per-write `VkDescriptor{Buffer,Image}Info`
-        // values — we need stable pointers into these for the duration of
-        // the call, which is why they are allocated here rather than inside
-        // the match arm.
-        let mut buffer_infos: Vec<VkDescriptorBufferInfo> = Vec::with_capacity(writes.len());
-        let mut image_infos: Vec<VkDescriptorImageInfo> = Vec::with_capacity(writes.len());
-        let mut raw_writes: Vec<VkWriteDescriptorSet> = Vec::with_capacity(writes.len());
-
-        // First pass: populate the owning Vecs. Capacity is pre-reserved
-        // above so addresses of pushed elements are stable through the
-        // loop.
-        for w in writes {
-            match w {
-                PushDescriptorWrite::StorageBuffer {
-                    buffer,
-                    offset,
-                    range,
-                    ..
-                }
-                | PushDescriptorWrite::UniformBuffer {
-                    buffer,
-                    offset,
-                    range,
-                    ..
-                } => {
-                    buffer_infos.push(VkDescriptorBufferInfo {
-                        buffer: buffer.handle,
-                        offset: *offset,
-                        range: *range,
-                    });
-                }
-                PushDescriptorWrite::StorageImage { view, layout, .. }
-                | PushDescriptorWrite::SampledImage { view, layout, .. } => {
-                    image_infos.push(VkDescriptorImageInfo {
-                        sampler: 0,
-                        imageView: view.handle,
-                        imageLayout: layout.0,
-                    });
-                }
-                PushDescriptorWrite::CombinedImageSampler {
-                    sampler,
-                    view,
-                    layout,
-                    ..
-                } => {
-                    image_infos.push(VkDescriptorImageInfo {
-                        sampler: sampler.handle,
-                        imageView: view.handle,
-                        imageLayout: layout.0,
-                    });
-                }
-                PushDescriptorWrite::Sampler { sampler, .. } => {
-                    image_infos.push(VkDescriptorImageInfo {
-                        sampler: sampler.handle,
-                        imageView: 0,
-                        imageLayout: VkImageLayout::IMAGE_LAYOUT_UNDEFINED,
-                    });
-                }
-            }
-        }
-
-        // Second pass: build the `VkWriteDescriptorSet` array, pointing
-        // each entry at the matching slot in the owning Vecs by the
-        // consumption counters below.
-        let mut buf_i = 0usize;
-        let mut img_i = 0usize;
-        for w in writes {
-            let (descriptor_type, p_buf, p_img) = match w {
-                PushDescriptorWrite::StorageBuffer { .. } => {
-                    let p = &buffer_infos[buf_i] as *const _;
-                    buf_i += 1;
-                    (
-                        VkDescriptorType::DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                        p,
-                        std::ptr::null(),
-                    )
-                }
-                PushDescriptorWrite::UniformBuffer { .. } => {
-                    let p = &buffer_infos[buf_i] as *const _;
-                    buf_i += 1;
-                    (
-                        VkDescriptorType::DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                        p,
-                        std::ptr::null(),
-                    )
-                }
-                PushDescriptorWrite::StorageImage { .. } => {
-                    let p = &image_infos[img_i] as *const _;
-                    img_i += 1;
-                    (
-                        VkDescriptorType::DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                        std::ptr::null(),
-                        p,
-                    )
-                }
-                PushDescriptorWrite::SampledImage { .. } => {
-                    let p = &image_infos[img_i] as *const _;
-                    img_i += 1;
-                    (
-                        VkDescriptorType::DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                        std::ptr::null(),
-                        p,
-                    )
-                }
-                PushDescriptorWrite::CombinedImageSampler { .. } => {
-                    let p = &image_infos[img_i] as *const _;
-                    img_i += 1;
-                    (
-                        VkDescriptorType::DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                        std::ptr::null(),
-                        p,
-                    )
-                }
-                PushDescriptorWrite::Sampler { .. } => {
-                    let p = &image_infos[img_i] as *const _;
-                    img_i += 1;
-                    (
-                        VkDescriptorType::DESCRIPTOR_TYPE_SAMPLER,
-                        std::ptr::null(),
-                        p,
-                    )
-                }
-            };
-            let binding = match w {
-                PushDescriptorWrite::StorageBuffer { binding, .. }
-                | PushDescriptorWrite::UniformBuffer { binding, .. }
-                | PushDescriptorWrite::StorageImage { binding, .. }
-                | PushDescriptorWrite::SampledImage { binding, .. }
-                | PushDescriptorWrite::CombinedImageSampler { binding, .. }
-                | PushDescriptorWrite::Sampler { binding, .. } => *binding,
-            };
-            raw_writes.push(VkWriteDescriptorSet {
-                sType: VkStructureType::STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                dstSet: 0, // Unused for push descriptors — the set is pushed by index.
-                dstBinding: binding,
-                dstArrayElement: 0,
-                descriptorCount: 1,
-                descriptorType: descriptor_type,
-                pImageInfo: p_img,
-                pBufferInfo: p_buf,
-                ..Default::default()
-            });
-        }
-
-        // Safety: command buffer is recording; layout handle is valid;
-        // the owning `buffer_infos` / `image_infos` / `raw_writes` Vecs
-        // live until end of this function and their addresses were
-        // frozen before any raw_writes entry captured them (capacity
-        // was reserved so no reallocation occurs during fill).
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                bind_point.to_raw(),
-                layout.handle,
-                set,
-                raw_writes.len() as u32,
-                raw_writes.as_ptr(),
-            )
-        };
-        Ok(())
-    }
-
-    /// Record `vkCmdResetQueryPool`: reset all queries in `pool` in the
-    /// given range to the unavailable state. Must be called before any
-    /// query in the range is used in this submission.
-    pub fn reset_query_pool(&mut self, pool: &QueryPool, first_query: u32, query_count: u32) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdResetQueryPool
-            .expect("vkCmdResetQueryPool is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, pool handle is valid.
-        unsafe { cmd(self.buffer.handle, pool.handle, first_query, query_count) };
-    }
-
-    /// Record `vkCmdWriteTimestamp`: write the current pipeline-stage
-    /// timestamp into the given query slot.
-    ///
-    /// `pipeline_stage` should be a single [`PipelineStage`] bit (e.g.
-    /// `PipelineStage::TOP_OF_PIPE`, `PipelineStage::BOTTOM_OF_PIPE`,
-    /// `PipelineStage::COMPUTE_SHADER`).
-    pub fn write_timestamp(&mut self, pipeline_stage: PipelineStage, pool: &QueryPool, query: u32) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdWriteTimestamp
-            .expect("vkCmdWriteTimestamp is required by Vulkan 1.0");
-        // Safety: command buffer is in recording state, pool is valid,
-        // query slot must be in bounds (caller's responsibility).
-        unsafe { cmd(self.buffer.handle, pipeline_stage.0, pool.handle, query) };
-    }
-
-    /// Record an image memory barrier (one-image, color-aspect, single-mip,
-    /// single-layer). This is the simplified path that compute storage
-    /// images use for layout transitions like
-    /// `UNDEFINED -> GENERAL` (before writing) or
-    /// `GENERAL -> TRANSFER_SRC_OPTIMAL` (before reading back).
-    pub fn image_barrier(
-        &mut self,
-        src_stage: PipelineStage,
-        dst_stage: PipelineStage,
-        barrier: ImageBarrier<'_>,
-    ) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPipelineBarrier
-            .expect("vkCmdPipelineBarrier is required by Vulkan 1.0");
-
-        let raw = VkImageMemoryBarrier {
-            sType: VkStructureType::STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-            srcAccessMask: barrier.src_access.0,
-            dstAccessMask: barrier.dst_access.0,
-            oldLayout: barrier.old_layout.0,
-            newLayout: barrier.new_layout.0,
-            srcQueueFamilyIndex: !0u32, // VK_QUEUE_FAMILY_IGNORED
-            dstQueueFamilyIndex: !0u32,
-            image: barrier.image.handle,
-            subresourceRange: VkImageSubresourceRange {
-                aspectMask: barrier.aspect_mask,
-                baseMipLevel: 0,
-                levelCount: 1,
-                baseArrayLayer: 0,
-                layerCount: 1,
-            },
-            ..Default::default()
-        };
-
-        // Safety: command buffer is in recording state, raw outlives the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                src_stage.0,
-                dst_stage.0,
-                0,
-                0,
-                std::ptr::null(),
-                0,
-                std::ptr::null(),
-                1,
-                &raw,
-            )
-        };
-    }
-
-    /// Record a global memory barrier using `vkCmdPipelineBarrier2`
-    /// (Synchronization2 — Vulkan 1.3 core, or
-    /// `VK_KHR_synchronization2` on 1.1/1.2). Stage and access masks are
-    /// 64-bit (`VK_PIPELINE_STAGE_2_*` / `VK_ACCESS_2_*`).
-    ///
-    /// Sync2 is strictly more expressive than the legacy
-    /// [`memory_barrier`](Self::memory_barrier): it has explicit stage 2
-    /// bits for compute, transfer, and host that the legacy API leaves
-    /// implicit. Returns an error wrapping `MissingFunction` if the device
-    /// does not expose `vkCmdPipelineBarrier2`.
-    pub fn memory_barrier2(
-        &mut self,
-        src_stage: PipelineStage2,
-        dst_stage: PipelineStage2,
-        src_access: AccessFlags2,
-        dst_access: AccessFlags2,
-    ) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPipelineBarrier2
-            .ok_or(Error::MissingFunction("vkCmdPipelineBarrier2"))?;
-
-        let mb = VkMemoryBarrier2 {
-            sType: VkStructureType::STRUCTURE_TYPE_MEMORY_BARRIER_2,
-            srcStageMask: src_stage.0,
-            srcAccessMask: src_access.0,
-            dstStageMask: dst_stage.0,
-            dstAccessMask: dst_access.0,
-            ..Default::default()
-        };
-        let info = VkDependencyInfo {
-            sType: VkStructureType::STRUCTURE_TYPE_DEPENDENCY_INFO,
-            memoryBarrierCount: 1,
-            pMemoryBarriers: &mb,
-            ..Default::default()
-        };
-        // Safety: command buffer is recording, info and mb live until end of call.
-        unsafe { cmd(self.buffer.handle, &info) };
-        Ok(())
-    }
-
-    /// Record an image memory barrier using `vkCmdPipelineBarrier2`
-    /// (Synchronization2). Same one-image, color-aspect, single-mip,
-    /// single-layer simplification as [`image_barrier`](Self::image_barrier).
-    /// Stage masks are 64-bit. See [`memory_barrier2`](Self::memory_barrier2)
-    /// for general notes.
-    pub fn image_barrier2(
-        &mut self,
-        src_stage: PipelineStage2,
-        dst_stage: PipelineStage2,
-        barrier: ImageBarrier<'_>,
-    ) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPipelineBarrier2
-            .ok_or(Error::MissingFunction("vkCmdPipelineBarrier2"))?;
-
-        let ib = VkImageMemoryBarrier2 {
-            sType: VkStructureType::STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            srcStageMask: src_stage.0,
-            srcAccessMask: barrier.src_access.0 as u64,
-            dstStageMask: dst_stage.0,
-            dstAccessMask: barrier.dst_access.0 as u64,
-            oldLayout: barrier.old_layout.0,
-            newLayout: barrier.new_layout.0,
-            srcQueueFamilyIndex: !0u32,
-            dstQueueFamilyIndex: !0u32,
-            image: barrier.image.handle,
-            subresourceRange: VkImageSubresourceRange {
-                aspectMask: barrier.aspect_mask,
-                baseMipLevel: 0,
-                levelCount: 1,
-                baseArrayLayer: 0,
-                layerCount: 1,
-            },
-            ..Default::default()
-        };
-        let info = VkDependencyInfo {
-            sType: VkStructureType::STRUCTURE_TYPE_DEPENDENCY_INFO,
-            imageMemoryBarrierCount: 1,
-            pImageMemoryBarriers: &ib,
-            ..Default::default()
-        };
-        // Safety: command buffer is recording, info and ib live until end of call.
-        unsafe { cmd(self.buffer.handle, &info) };
-        Ok(())
-    }
-
-    /// Record a buffer memory barrier using `vkCmdPipelineBarrier2`
-    /// (Synchronization2). Use this when you need per-buffer hazard
-    /// tracking — for example, between a compute dispatch that writes a
-    /// result buffer and a later dispatch that reads it. Covers the
-    /// entire buffer (offset 0, size `VK_WHOLE_SIZE`).
-    ///
-    /// Stage and access masks are 64-bit. Returns an error wrapping
-    /// `MissingFunction` if the device does not expose
-    /// `vkCmdPipelineBarrier2`.
-    pub fn buffer_barrier2(
-        &mut self,
-        src_stage: PipelineStage2,
-        dst_stage: PipelineStage2,
-        src_access: AccessFlags2,
-        dst_access: AccessFlags2,
-        buffer: &Buffer,
-    ) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPipelineBarrier2
-            .ok_or(Error::MissingFunction("vkCmdPipelineBarrier2"))?;
-
-        let bb = VkBufferMemoryBarrier2 {
-            sType: VkStructureType::STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-            srcStageMask: src_stage.0,
-            srcAccessMask: src_access.0,
-            dstStageMask: dst_stage.0,
-            dstAccessMask: dst_access.0,
-            srcQueueFamilyIndex: !0u32,
-            dstQueueFamilyIndex: !0u32,
-            buffer: buffer.handle,
-            offset: 0,
-            size: !0u64, // VK_WHOLE_SIZE
-            ..Default::default()
-        };
-        let info = VkDependencyInfo {
-            sType: VkStructureType::STRUCTURE_TYPE_DEPENDENCY_INFO,
-            bufferMemoryBarrierCount: 1,
-            pBufferMemoryBarriers: &bb,
-            ..Default::default()
-        };
-        // Safety: command buffer is recording; info and bb live until end of call.
-        unsafe { cmd(self.buffer.handle, &info) };
-        Ok(())
-    }
-
-    /// Record a global memory barrier between two pipeline stages.
-    ///
-    /// This is a simplified `vkCmdPipelineBarrier` that emits a single
-    /// `VkMemoryBarrier`. Useful for guaranteeing that compute writes are
-    /// visible to subsequent host reads (or to subsequent shader work).
-    pub fn memory_barrier(
-        &mut self,
-        src_stage: PipelineStage,
-        dst_stage: PipelineStage,
-        src_access: AccessFlags,
-        dst_access: AccessFlags,
-    ) {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdPipelineBarrier
-            .expect("vkCmdPipelineBarrier is required by Vulkan 1.0");
-
-        let barrier = VkMemoryBarrier {
-            sType: VkStructureType::STRUCTURE_TYPE_MEMORY_BARRIER,
-            srcAccessMask: src_access.0,
-            dstAccessMask: dst_access.0,
-            ..Default::default()
-        };
-
-        // Safety: command buffer is in recording state, barrier lives for the call.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                src_stage.0,
-                dst_stage.0,
-                0,
-                1,
-                &barrier,
-                0,
-                std::ptr::null(),
-                0,
-                std::ptr::null(),
-            )
-        };
-    }
-
-    /// Record `vkCmdBindDescriptorBuffersEXT` —
-    /// `VK_EXT_descriptor_buffer`.
-    ///
-    /// Establishes which `VkBuffer`(s) hold descriptor data for the
-    /// subsequent dispatches / draws. The actual set-to-offset mapping
-    /// is chosen per-dispatch with
-    /// [`set_descriptor_buffer_offsets`](Self::set_descriptor_buffer_offsets).
-    ///
-    /// The number of bindings cannot exceed
-    /// `VkPhysicalDeviceDescriptorBufferPropertiesEXT.maxDescriptorBufferBindings`.
-    pub fn bind_descriptor_buffers(&mut self, bindings: &[DescriptorBufferBinding]) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdBindDescriptorBuffersEXT
-            .ok_or(Error::MissingFunction("vkCmdBindDescriptorBuffersEXT"))?;
-
-        let raw: Vec<VkDescriptorBufferBindingInfoEXT> = bindings
-            .iter()
-            .map(|b| VkDescriptorBufferBindingInfoEXT {
-                sType: VkStructureType::STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT,
-                pNext: std::ptr::null(),
-                address: b.address,
-                usage: b.usage,
-            })
-            .collect();
-
-        // Safety: command buffer is recording; raw lives for the
-        // duration of the call.
-        unsafe { cmd(self.buffer.handle, raw.len() as u32, raw.as_ptr()) };
-        Ok(())
-    }
-
-    /// Record `vkCmdSetDescriptorBufferOffsetsEXT` —
-    /// `VK_EXT_descriptor_buffer`.
-    ///
-    /// For each set index in `[first_set, first_set + buffer_indices.len())`,
-    /// selects which previously-bound descriptor buffer (by index into
-    /// the last [`bind_descriptor_buffers`](Self::bind_descriptor_buffers)
-    /// call) and what byte offset within it to read the set's
-    /// descriptors from.
-    ///
-    /// `buffer_indices` and `offsets` must be parallel slices of the
-    /// same length.
-    pub fn set_descriptor_buffer_offsets(
-        &mut self,
-        bind_point: PipelineBindPoint,
-        layout: &PipelineLayout,
-        first_set: u32,
-        buffer_indices: &[u32],
-        offsets: &[u64],
-    ) -> Result<()> {
-        if buffer_indices.len() != offsets.len() {
-            return Err(Error::InvalidArgument(
-                "buffer_indices and offsets must have equal length",
-            ));
-        }
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdSetDescriptorBufferOffsetsEXT
-            .ok_or(Error::MissingFunction("vkCmdSetDescriptorBufferOffsetsEXT"))?;
-        // Safety: command buffer recording; layout valid; slices live
-        // for the call; length parity checked above.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                bind_point.to_raw(),
-                layout.handle,
-                first_set,
-                buffer_indices.len() as u32,
-                buffer_indices.as_ptr(),
-                offsets.as_ptr(),
-            )
-        };
-        Ok(())
-    }
-
-    /// Record `vkCmdBuildAccelerationStructuresKHR` —
-    /// `VK_KHR_acceleration_structure`.
-    ///
-    /// Builds (or updates, if `mode == Update`) a single acceleration
-    /// structure from `geometries` + `ranges`. Both slices must have
-    /// the same length — each `BuildRange` describes how many
-    /// primitives to consume from the matching geometry.
-    ///
-    /// `scratch_address` is the GPU virtual address of a scratch buffer
-    /// of ≥ [`BuildSizes::build_scratch_size`](super::BuildSizes::build_scratch_size)
-    /// bytes (or `update_scratch_size` when `mode == Update`). The
-    /// scratch buffer must have been created with
-    /// `STORAGE_BUFFER | SHADER_DEVICE_ADDRESS` usage and bound to
-    /// device memory before this call.
-    ///
-    /// `src` is only used when `mode == Update` — it's the
-    /// previously-built structure whose layout the update reads.
-    ///
-    /// For multi-AS builds in a single command, drop to the raw
-    /// [`CommandBufferRecordingExt::vk_cmd_build_acceleration_structures_khr`](crate::safe::auto::CommandBufferRecordingExt::vk_cmd_build_acceleration_structures_khr)
-    /// entry point.
-    #[allow(clippy::too_many_arguments)]
-    pub fn build_acceleration_structure(
-        &mut self,
-        type_: AccelerationStructureType,
-        mode: AccelerationStructureBuildMode,
-        flags: AccelerationStructureBuildFlags,
-        dst: &AccelerationStructure,
-        src: Option<&AccelerationStructure>,
-        geometries: &[AccelerationStructureGeometry],
-        ranges: &[BuildRange],
-        scratch_address: u64,
-    ) -> Result<()> {
-        if geometries.len() != ranges.len() {
-            return Err(Error::InvalidArgument(
-                "geometries and ranges must have equal length",
-            ));
-        }
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdBuildAccelerationStructuresKHR
-            .ok_or(Error::MissingFunction(
-                "vkCmdBuildAccelerationStructuresKHR",
-            ))?;
-
-        let raw_geoms: Vec<VkAccelerationStructureGeometryKHR> =
-            geometries.iter().map(|g| g.to_raw()).collect();
-        let raw_ranges: Vec<VkAccelerationStructureBuildRangeInfoKHR> =
-            ranges.iter().map(|r| r.to_raw()).collect();
-
-        let info = VkAccelerationStructureBuildGeometryInfoKHR {
-            sType: VkStructureType::STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-            pNext: std::ptr::null(),
-            r#type: type_.to_raw(),
-            flags: flags.0,
-            mode: mode.to_raw(),
-            srcAccelerationStructure: src.map_or(0, |s| s.raw()),
-            dstAccelerationStructure: dst.raw(),
-            geometryCount: raw_geoms.len() as u32,
-            pGeometries: if raw_geoms.is_empty() {
-                std::ptr::null()
-            } else {
-                raw_geoms.as_ptr()
-            },
-            ppGeometries: std::ptr::null(),
-            scratchData: VkDeviceOrHostAddressKHR {
-                deviceAddress: scratch_address,
-            },
-        };
-
-        // vkCmdBuildAccelerationStructuresKHR takes
-        // `ppBuildRangeInfos: *mut *const VkAccelerationStructureBuildRangeInfoKHR`
-        // — an array of pointers, one per `pInfos` entry, each pointing
-        // at a range array of length equal to that info's geometryCount.
-        // We're driving a single info here.
-        let ranges_ptr: *const VkAccelerationStructureBuildRangeInfoKHR = raw_ranges.as_ptr();
-        let range_ptrs: [*const VkAccelerationStructureBuildRangeInfoKHR; 1] = [ranges_ptr];
-
-        // Safety: command buffer is recording; info, raw_geoms, raw_ranges,
-        // and range_ptrs all live until end of function. `ppGeometries`
-        // is null so the driver uses pGeometries directly.
-        unsafe { cmd(self.buffer.handle, 1, &info, range_ptrs.as_ptr() as *mut _) };
-        Ok(())
-    }
-
-    /// Bind a [`RayTracingPipeline`] for subsequent
-    /// [`trace_rays`](Self::trace_rays) dispatches.
-    ///
-    /// Requires `VK_KHR_ray_tracing_pipeline` enabled on the device.
-    pub fn bind_ray_tracing_pipeline(&mut self, pipeline: &RayTracingPipeline) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdBindPipeline
-            .ok_or(Error::MissingFunction("vkCmdBindPipeline"))?;
-        // Safety: command buffer is recording, pipeline handle is valid.
-        // VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR = 1000165000
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                VkPipelineBindPoint::PIPELINE_BIND_POINT_RAY_TRACING_KHR,
-                pipeline.raw(),
-            )
-        };
-        Ok(())
-    }
-
-    /// Record `vkCmdTraceRaysKHR` — `VK_KHR_ray_tracing_pipeline`.
-    ///
-    /// Launches a `width × height × depth` grid of ray-generation
-    /// shader invocations, each one driving BVH traversal through the
-    /// currently-bound acceleration structure(s).
-    ///
-    /// The four [`ShaderBindingRegion`](super::ShaderBindingRegion)s
-    /// describe the rgen / miss / hit / callable sub-regions of the
-    /// SBT buffer. Unused regions pass `Default::default()` (a
-    /// zero-address, zero-stride, zero-size region is legal per spec
-    /// for miss / hit / callable). The rgen region is mandatory and
-    /// must contain exactly one handle.
-    ///
-    /// Requires `VK_KHR_ray_tracing_pipeline` enabled on the device.
-    #[allow(clippy::too_many_arguments)]
-    pub fn trace_rays(
-        &mut self,
-        raygen: ShaderBindingRegion,
-        miss: ShaderBindingRegion,
-        hit: ShaderBindingRegion,
-        callable: ShaderBindingRegion,
-        width: u32,
-        height: u32,
-        depth: u32,
-    ) -> Result<()> {
-        let cmd = self
-            .buffer
-            .device
-            .dispatch
-            .vkCmdTraceRaysKHR
-            .ok_or(Error::MissingFunction("vkCmdTraceRaysKHR"))?;
-        let rgen = raygen.to_raw();
-        let rmiss = miss.to_raw();
-        let rhit = hit.to_raw();
-        let rcall = callable.to_raw();
-        // Safety: command buffer recording; the four region structs
-        // all live until end of function.
-        unsafe {
-            cmd(
-                self.buffer.handle,
-                &rgen,
-                &rmiss,
-                &rhit,
-                &rcall,
-                width,
-                height,
-                depth,
-            )
-        };
-        Ok(())
-    }
-
     /// Finish recording explicitly. This is what `Drop` does — call this
     /// only if you want to inspect errors from `vkEndCommandBuffer`.
     pub fn end(self) -> Result<()> {
@@ -1169,6 +468,26 @@ impl<'a> CommandBufferRecording<'a> {
     /// Buffer and image copies and fills. See [`TransferRecorder`].
     pub fn transfer(&mut self) -> TransferRecorder<'_, 'a> {
         TransferRecorder(self)
+    }
+
+    /// Memory, buffer and image barriers. See [`SyncRecorder`].
+    pub fn sync(&mut self) -> SyncRecorder<'_, 'a> {
+        SyncRecorder(self)
+    }
+
+    /// Query-pool resets and timestamps. See [`QueryRecorder`].
+    pub fn query(&mut self) -> QueryRecorder<'_, 'a> {
+        QueryRecorder(self)
+    }
+
+    /// Push descriptors and descriptor buffers. See [`DescriptorRecorder`].
+    pub fn descriptors(&mut self) -> DescriptorRecorder<'_, 'a> {
+        DescriptorRecorder(self)
+    }
+
+    /// Acceleration-structure builds, ray-tracing pipeline binding and trace calls. See [`RayTracingRecorder`].
+    pub fn ray_tracing(&mut self) -> RayTracingRecorder<'_, 'a> {
+        RayTracingRecorder(self)
     }
 }
 

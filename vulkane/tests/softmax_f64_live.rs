@@ -247,7 +247,7 @@ fn dispatch_and_wait(device: &Dev, queue: &vulkane::safe::Queue, qf: u32, b: &Bo
         rec.compute()
             .bind_compute_descriptor_sets(b.layout, 0, &[b.dset]);
         rec.compute().dispatch(b.n_rows, 1, 1);
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
             AccessFlags::SHADER_WRITE,

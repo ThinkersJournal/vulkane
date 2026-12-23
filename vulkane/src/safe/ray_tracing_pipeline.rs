@@ -12,7 +12,7 @@
 //! by binding + calling a fixed shader. The traversal hardware calls
 //! shader groups by *index* into a **shader binding table** (SBT) — a
 //! GPU-visible buffer laid out with one entry per group. The tracer is
-//! launched with [`CommandBufferRecording::trace_rays`], which takes
+//! launched with [`RayTracingRecorder::trace_rays`], which takes
 //! four "strided regions" of the SBT: rgen, miss, hit, and callable.
 //!
 //! ## Minimal build flow
@@ -38,7 +38,7 @@
 //! 8. At dispatch time, build four
 //!    [`ShaderBindingRegion`](ShaderBindingRegion)s pointing at the
 //!    rgen / miss / hit / callable spans of that buffer and call
-//!    [`CommandBufferRecording::trace_rays`].
+//!    [`RayTracingRecorder::trace_rays`].
 //!
 //! For inline ray queries from compute shaders (no rtpipeline, just
 //! `rayQueryEXT`), you skip this entire module — enable the `rayQuery`
@@ -166,7 +166,7 @@ pub struct RayTracingStage<'a> {
 
 /// A single strided region of the shader-binding table.
 ///
-/// Four of these are passed to [`CommandBufferRecording::trace_rays`](crate::safe::CommandBufferRecording::trace_rays) —
+/// Four of these are passed to [`RayTracingRecorder::trace_rays`](crate::safe::RayTracingRecorder::trace_rays) —
 /// one each for rgen / miss / hit / callable. Each region points at a
 /// contiguous run of group handles inside the SBT buffer with a
 /// per-entry `stride` (which must be ≥ `shaderGroupHandleSize` and a

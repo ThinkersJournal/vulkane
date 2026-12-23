@@ -211,7 +211,7 @@ impl Gpu {
             rec.compute()
                 .bind_compute_descriptor_sets(layout, 0, &[dset]);
             rec.compute().dispatch(groups[0], groups[1], groups[2]);
-            rec.memory_barrier(
+            rec.sync().memory_barrier(
                 PipelineStage::COMPUTE_SHADER,
                 PipelineStage::HOST,
                 AccessFlags::SHADER_WRITE,

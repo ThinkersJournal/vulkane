@@ -464,7 +464,7 @@ fn test_compute_pipeline_full_dispatch() {
             .bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
         rec.compute().dispatch(N.div_ceil(64), 1, 1);
         // Compute -> Host barrier (compute_shader_bit -> host_bit, shader_write -> host_read)
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
             AccessFlags::SHADER_WRITE,
@@ -783,7 +783,7 @@ fn test_copy_buffer_staging_round_trip() {
             }],
         );
         // Transfer -> Host (transfer_bit -> host_bit, transfer_write -> host_read)
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_READ,
@@ -912,7 +912,7 @@ fn test_dispatch_indirect_with_explicit_count() {
             .bind_compute_descriptor_sets(&pipeline_layout, 0, &[&dset]);
         rec.compute().dispatch_indirect(&indirect, 0);
         // Compute -> Host
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
             AccessFlags::SHADER_WRITE,
@@ -1022,14 +1022,16 @@ fn test_query_pool_records_timestamp_around_dispatch() {
     {
         let mut rec = cmd.begin().unwrap();
         // Reset is required before any timestamp can be written.
-        rec.reset_query_pool(&qpool, 0, 2);
-        rec.write_timestamp(PipelineStage::TOP_OF_PIPE, &qpool, 0);
+        rec.query().reset_query_pool(&qpool, 0, 2);
+        rec.query()
+            .write_timestamp(PipelineStage::TOP_OF_PIPE, &qpool, 0);
         rec.compute().bind_compute_pipeline(&pipe);
         rec.compute().bind_compute_descriptor_sets(&pl, 0, &[&dset]);
         rec.compute().dispatch(N.div_ceil(64), 1, 1);
-        rec.write_timestamp(PipelineStage::BOTTOM_OF_PIPE, &qpool, 1);
+        rec.query()
+            .write_timestamp(PipelineStage::BOTTOM_OF_PIPE, &qpool, 1);
         // Compute -> Host
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::COMPUTE_SHADER,
             PipelineStage::HOST,
             AccessFlags::SHADER_WRITE,
@@ -1499,7 +1501,7 @@ fn test_image_buffer_round_trip_via_layout_transitions() {
     {
         let mut rec = cmd.begin().unwrap();
         // 1) UNDEFINED -> TRANSFER_DST_OPTIMAL
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::TOP_OF_PIPE,
             PipelineStage::TRANSFER,
             ImageBarrier::color(
@@ -1518,7 +1520,7 @@ fn test_image_buffer_round_trip_via_layout_transitions() {
             &[BufferImageCopy::full_2d(W, H)],
         );
         // 3) TRANSFER_DST -> TRANSFER_SRC_OPTIMAL
-        rec.image_barrier(
+        rec.sync().image_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::TRANSFER,
             ImageBarrier::color(
@@ -1537,7 +1539,7 @@ fn test_image_buffer_round_trip_via_layout_transitions() {
             &[BufferImageCopy::full_2d(W, H)],
         );
         // 5) Transfer -> Host barrier so the host read sees the bytes.
-        rec.memory_barrier(
+        rec.sync().memory_barrier(
             PipelineStage::TRANSFER,
             PipelineStage::HOST,
             AccessFlags::TRANSFER_WRITE,
@@ -1828,7 +1830,7 @@ fn test_sync2_memory_barrier_when_supported() {
     let mut cmd = pool.allocate_primary().unwrap();
     let supported = {
         let mut rec = cmd.begin().unwrap();
-        let s2 = rec.memory_barrier2(
+        let s2 = rec.sync().memory_barrier2(
             PipelineStage2::COMPUTE_SHADER,
             PipelineStage2::HOST,
             AccessFlags2::SHADER_WRITE,
@@ -2918,7 +2920,7 @@ fn test_device_features_synchronization2_round_trip() {
     let mut cmd = pool.allocate_primary().unwrap();
     let supported = {
         let mut rec = cmd.begin().unwrap();
-        let res = rec.memory_barrier2(
+        let res = rec.sync().memory_barrier2(
             PipelineStage2::COMPUTE_SHADER,
             PipelineStage2::HOST,
             AccessFlags2::SHADER_WRITE,
