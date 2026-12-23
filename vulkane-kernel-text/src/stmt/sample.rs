@@ -23,10 +23,14 @@ impl W<'_> {
             coords,
             filter,
             address,
+            layer,
         } = s
         else {
             unreachable!("`stmt` routes only `Sample` here");
         };
+        if layer.is_some() {
+            return Err(self.no("a layered `Sample` is not lowered"));
+        }
         let rank1 = matches!(
             self.kernel.params.get(*buffer as usize).map(|p| &p.kind),
             Some(ParamKind::Buffer { rank: Some(1), .. })

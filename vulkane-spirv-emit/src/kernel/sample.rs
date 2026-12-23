@@ -32,10 +32,14 @@ impl Kc<'_> {
             coords,
             filter,
             address,
+            layer,
         } = s
         else {
             unreachable!("`stmt` routes only `Sample` here");
         };
+        if layer.is_some() {
+            return Err(refuse(self.kernel, "a layered `Sample` is not lowered"));
+        }
         let slot = usize::try_from(*buffer).expect("buffer id fits usize");
         let rank1 = matches!(
             self.kernel.params.get(slot).map(|p| &p.kind),
