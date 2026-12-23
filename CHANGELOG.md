@@ -21,6 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.57.0] — **BREAKING**: `CommandBufferRecording` split by concern, part 2 of 2: barrier, query, descriptor-buffer and ray-tracing commands move to four sub-recorders
+
+13 methods keep their names and signatures and move to a short-lived borrow (each takes `&mut` of the recording). Behaviour is unchanged. Use `rec.<accessor>().<same name>(..)`:
+
+| Accessor (type) | Methods |
+|---|---|
+| `sync()` (`SyncRecorder`) | `memory_barrier`, `image_barrier`, `memory_barrier2`, `image_barrier2`, `buffer_barrier2` |
+| `query()` (`QueryRecorder`) | `reset_query_pool`, `write_timestamp` |
+| `descriptors()` (`DescriptorRecorder`) | `push_descriptor_set`, `bind_descriptor_buffers`, `set_descriptor_buffer_offsets` |
+| `ray_tracing()` (`RayTracingRecorder`) | `build_acceleration_structure`, `bind_ray_tracing_pipeline`, `trace_rays` |
+
+Before and after: `rec.memory_barrier(..)` becomes `rec.sync().memory_barrier(..)`. `CommandBufferRecording` now keeps only `end` and the eight accessors. Every in-repo caller (examples, tests, doc snippets) is updated. ROADMAP row 9b-api: the `CommandBufferRecording` split closes with this change; `GraphicsPipelineBuilder` follows in its own PR.
+
 ## [0.56.0] — **BREAKING**: `CommandBufferRecording` split by concern, part 1 of 2: compute, graphics, render and transfer commands move to four sub-recorders
 
 22 methods keep their names and signatures and move to a short-lived borrow (each takes `&mut` of the recording, so no command can outlive it). Behaviour is unchanged. Use `rec.<accessor>().<same name>(..)`:
