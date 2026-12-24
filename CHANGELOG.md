@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.58.0] — **BREAKING**: unpopped 0.152.1 and fishstringer 0.34
+
+Depend on unpopped `~0.152.1` and fishstringer `~0.34.0`. A layered `Stmt::Sample` (one with a `layer` index) is refused by name in the kernel-text and SPIR-V emitters; rank-1 reads lower as before. Verified with `cargo check --workspace --all-targets`; the device tests run in CI.
+
 ## [0.57.0] — **BREAKING**: `CommandBufferRecording` split by concern, part 2 of 2: barrier, query, descriptor-buffer and ray-tracing commands move to four sub-recorders
 
 13 methods keep their names and signatures and move to a short-lived borrow (each takes `&mut` of the recording). Behaviour is unchanged. Use `rec.<accessor>().<same name>(..)`:

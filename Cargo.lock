@@ -453,15 +453,15 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fishstringer-kernels-source"
-version = "0.32.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b5d867fe193a95d1161ff8e42e691f9070dedcab0f3a8a1ab91ec65c33c21e4"
+checksum = "28208152d735c70ca7603fc22dc3480c9364f8672ce516145adc16995ec0546b"
 
 [[package]]
 name = "fishstringer-slang-emit"
-version = "0.32.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d3165d4e5d4da031858fee7f4b75193ebd3bcbd47fdd539b920f29732d9c905"
+checksum = "aec05061a672fdf2b4fb397adbe4edc1aa7d82779f3444b48f15311daeefd8a5"
 dependencies = [
  "kiss-vulkan-vocab 0.45.2",
  "unpopped",
@@ -470,9 +470,9 @@ dependencies = [
 
 [[package]]
 name = "fishstringer-slang-parse"
-version = "0.32.0"
+version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99f6b93d000612eebbe510db7a875e62406ff2c9b2e4e863e363af6d831b7341"
+checksum = "90ff16ab543c8676de8edb333e12e16dc51753922d536c2b7aa1ea8a8c72b485"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",
@@ -752,7 +752,7 @@ checksum = "cf2cbbbb2b471733bc23b2c9189344ddc1e3c801a10844cbd81ff608a785dc60"
 
 [[package]]
 name = "kiss-vulkan-vocab"
-version = "0.57.0"
+version = "0.58.0"
 
 [[package]]
 name = "lalrpop-util"
@@ -1981,9 +1981,9 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unpopped"
-version = "0.143.7"
+version = "0.152.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4af5901cb3266e4f2b62f82b92c30b13cf1d32ed23a9c278829564a931e36469"
+checksum = "b5419a25f3b16824c992d63309616ddc590fd3f184b2e0128e1df63300d366c7"
 dependencies = [
  "libm",
  "serde",
@@ -1993,9 +1993,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-convert"
-version = "0.143.7"
+version = "0.152.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7f3dde46c85bb824320db965be5bf0eb8bff08a1a553eccf103b4e36c675133"
+checksum = "2e74341987fd534e3cd1a84087188ad741f0763ef310e897e22708a70cda4509"
 dependencies = [
  "tree-sitter",
  "unpopped",
@@ -2004,9 +2004,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-cpu-c"
-version = "0.143.7"
+version = "0.152.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de679e9f936d0522c10c3d228a6f0fdd4385686133f36babc9b6c97ff82b6839"
+checksum = "c1e3cad741a18b33c60b352f96f1ef29ae21657a1f0d5fb809c40586248e935f"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2014,9 +2014,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.143.7"
+version = "0.152.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f536ab694f663ef617529b946ce3ad9a9708d9a03a137387eaef2ac577836392"
+checksum = "c94a2d26f6ea36d17e88e2cf7a659db769dc7ae431c4885dd398f91c6efc5bb2"
 dependencies = [
  "float8",
  "half",
@@ -2071,7 +2071,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vulkan_gen"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "regex",
  "roxmltree 0.21.3",
@@ -2083,10 +2083,10 @@ dependencies = [
 
 [[package]]
 name = "vulkane"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "fishstringer-kernels-source",
- "kiss-vulkan-vocab 0.57.0",
+ "kiss-vulkan-vocab 0.58.0",
  "libloading 0.9.1",
  "naga",
  "raw-window-handle",
@@ -2101,7 +2101,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-glsl-emit"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2113,7 +2113,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-hlsl-emit"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "fishstringer-slang-emit",
  "tempfile",
@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-hlsl-parse"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-hlsl",
@@ -2141,7 +2141,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-kernel-text"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2149,11 +2149,11 @@ dependencies = [
 
 [[package]]
 name = "vulkane-kernels-source"
-version = "0.57.0"
+version = "0.58.0"
 
 [[package]]
 name = "vulkane-msl-emit"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2163,21 +2163,21 @@ dependencies = [
 
 [[package]]
 name = "vulkane-slang-emit"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "fishstringer-slang-emit",
 ]
 
 [[package]]
 name = "vulkane-slang-parse"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "fishstringer-slang-parse",
 ]
 
 [[package]]
 name = "vulkane-spirv-emit"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "fishstringer-slang-emit",
  "rspirv",
@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-spirv-parse"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "rspirv",
  "thiserror 2.0.21",
@@ -2201,7 +2201,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-test-support"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "tempfile",
  "unpopped",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-wgsl-emit"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "naga",
  "unpopped",
@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-wgsl-parse"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "naga",
  "wgsl-parse",
@@ -2234,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane_derive"
-version = "0.57.0"
+version = "0.58.0"
 dependencies = [
  "proc-macro2",
  "quote",

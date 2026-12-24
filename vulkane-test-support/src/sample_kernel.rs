@@ -40,6 +40,7 @@ fn kernel(filter: SampleFilter, address: SampleAddress) -> KernelFn {
             coords: vec![E::Local(1)],
             filter,
             address,
+            layer: None,
         },
         Stmt::Store {
             place: at(2, 0),
