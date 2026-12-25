@@ -7,7 +7,26 @@ use unpopped::launch_cases::launch_cases;
 use vulkane_msl_emit::Msl;
 
 /// Float divide.
-const DECLINED: [&str; 1] = ["div_f32"];
+const DECLINED: [&str; 7] = [
+    "div_f32", "f16_add", "bf16_add", "f16_fma", "bf16_fma", "u4_copy", "i4_copy",
+];
+
+/// Narrow-float and packed-integer kernels (unpopped 0.166 corpus): the compute dtype is one lane type, so a F16/Bf16
+/// operand, a packed U4/I4 buffer and a scalar parameter in a narrow kernel are refused by name, not lowered.
+const NARROW: [&str; 6] = [
+    "f16_add", "bf16_add", "f16_fma", "bf16_fma", "u4_copy", "i4_copy",
+];
+
+/// The reasons a narrow-dtype case is declined by name.
+fn narrow_reason(msg: &str) -> bool {
+    [
+        "compute dtype",
+        "scalar parameter is not lowered",
+        "float-control",
+    ]
+    .iter()
+    .any(|r| msg.contains(r))
+}
 
 #[test]
 fn every_case_is_lowered_with_its_params_block_or_is_a_named_decline() {
@@ -26,7 +45,11 @@ fn every_case_is_lowered_with_its_params_block_or_is_a_named_decline() {
                 assert!(block.is_some(), "{}: no params block", case.name);
             }
             Err(e) => {
-                assert!(e.to_string().contains("2.5 ULP"), "{}: {e}", case.name);
+                assert!(
+                    e.to_string().contains("2.5 ULP") || narrow_reason(&e.to_string()),
+                    "{}: {e}",
+                    case.name
+                );
                 declined.push(case.name);
             }
         }

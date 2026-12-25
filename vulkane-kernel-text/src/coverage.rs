@@ -83,6 +83,16 @@ pub fn coverage(stmt: &Stmt) -> Coverage {
         Stmt::Print { .. } => Coverage::Lowered,
         // One atomic call per target; a dialect with no spelling, or an order it cannot spell, declines by name.
         Stmt::AtomicCasWeak { .. } => Coverage::Lowered,
+        // Statements unpopped 0.157 added; none is lowered by any emitter here, and each declines by name.
+        Stmt::ImageQuery { .. }
+        | Stmt::SurfaceStore { .. }
+        | Stmt::MarkedMaskedLoad { .. }
+        | Stmt::AtomicRmwL2 { .. }
+        | Stmt::LaneFact { .. }
+        | Stmt::ReleaseAsyncGlobal { .. }
+        | Stmt::CopyTensorMulticast { .. } => Coverage::Row(
+            "unpopped 0.157-0.166 statements (`ImageQuery`, `SurfaceStore`, `MarkedMaskedLoad`, `AtomicRmwL2`, `LaneFact`, `ReleaseAsyncGlobal`, `CopyTensorMulticast`) are not lowered",
+        ),
         Stmt::Trap => Coverage::Row("ROADMAP row 9h: the device effect `Trap` (unpopped U48) is not lowered"),
         // `Sample` of a rank-1 buffer in SPIR-V and GLSL; the other backends and rank 2 decline it.
         Stmt::Sample { .. } => Coverage::Lowered,
