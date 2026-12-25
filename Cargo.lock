@@ -47,7 +47,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -453,26 +453,26 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fishstringer-kernels-source"
-version = "0.34.0"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28208152d735c70ca7603fc22dc3480c9364f8672ce516145adc16995ec0546b"
+checksum = "4b10b0cab2efdd7128d0edc1440bf9e8999938555618d1b621b51568b0081fa2"
 
 [[package]]
 name = "fishstringer-slang-emit"
-version = "0.34.0"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aec05061a672fdf2b4fb397adbe4edc1aa7d82779f3444b48f15311daeefd8a5"
+checksum = "4cd9ac7458788894794ea339787a7d21748ecad609b9afb8fb351f99bc510c17"
 dependencies = [
- "kiss-vulkan-vocab 0.45.2",
+ "kiss-vulkan-vocab 0.53.0",
  "unpopped",
  "unpopped-vocab",
 ]
 
 [[package]]
 name = "fishstringer-slang-parse"
-version = "0.34.0"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90ff16ab543c8676de8edb333e12e16dc51753922d536c2b7aa1ea8a8c72b485"
+checksum = "a15ac384ec0bdee4caa8419a3c9a28266c18ac0af62a2cb94cac8adf03fde46f"
 dependencies = [
  "tree-sitter",
  "tree-sitter-slang",
@@ -677,7 +677,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "walkdir",
  "windows-link 0.2.1",
 ]
@@ -746,9 +746,9 @@ dependencies = [
 
 [[package]]
 name = "kiss-vulkan-vocab"
-version = "0.45.2"
+version = "0.53.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf2cbbbb2b471733bc23b2c9189344ddc1e3c801a10844cbd81ff608a785dc60"
+checksum = "f48809323fc798e62f8d6455be6548152818b21b06b944409bc0976df570f5c5"
 
 [[package]]
 name = "kiss-vulkan-vocab"
@@ -980,7 +980,7 @@ dependencies = [
  "pp-rs",
  "rustc-hash",
  "spirv",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "unicode-ident",
 ]
 
@@ -1629,8 +1629,6 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
- "foldhash",
- "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -1807,11 +1805,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.24",
 ]
 
 [[package]]
@@ -1827,9 +1825,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1918,13 +1916,12 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "tree-sitter"
-version = "0.27.2"
+version = "0.27.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37b2bed8f39a73439f3b0b7ed8f452be5d2911b5e9da69d352ef113bb7448fb8"
+checksum = "8221f172d73e6d0f86fda99359d832340b3d96fa9e7a16893dd3dba485621efc"
 dependencies = [
  "cc",
  "regex",
- "serde_json",
  "streaming-iterator",
  "tree-sitter-language",
 ]
@@ -1981,9 +1978,9 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unpopped"
-version = "0.152.1"
+version = "0.166.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5419a25f3b16824c992d63309616ddc590fd3f184b2e0128e1df63300d366c7"
+checksum = "e5d8d4813f4bf00e624a091724997b339ad14cbebc52f367c1669629d799bb62"
 dependencies = [
  "libm",
  "serde",
@@ -1993,9 +1990,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-convert"
-version = "0.152.1"
+version = "0.166.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e74341987fd534e3cd1a84087188ad741f0763ef310e897e22708a70cda4509"
+checksum = "c431db2fc6a134a04b3e8d8cef6abdb36be28e3780bbe3af84fed6e91b4dc477"
 dependencies = [
  "tree-sitter",
  "unpopped",
@@ -2004,9 +2001,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-cpu-c"
-version = "0.152.1"
+version = "0.166.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1e3cad741a18b33c60b352f96f1ef29ae21657a1f0d5fb809c40586248e935f"
+checksum = "cf2009caa7215e64d4bb3395438198e0349e313955afd968cc47945b8f944ef4"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2014,9 +2011,9 @@ dependencies = [
 
 [[package]]
 name = "unpopped-vocab"
-version = "0.152.1"
+version = "0.166.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c94a2d26f6ea36d17e88e2cf7a659db769dc7ae431c4885dd398f91c6efc5bb2"
+checksum = "8e91c94972e9fdf16a795bb89b7ebefec12d58b28e102d4b9e77ebceeef590f1"
 dependencies = [
  "float8",
  "half",
@@ -2078,7 +2075,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -2196,7 +2193,7 @@ name = "vulkane-spirv-parse"
 version = "0.59.0"
 dependencies = [
  "rspirv",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -2462,7 +2459,7 @@ dependencies = [
  "lalrpop-util",
  "lexical",
  "logos",
- "thiserror 2.0.21",
+ "thiserror 2.0.24",
  "wgsl-types",
 ]
 
