@@ -245,8 +245,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_main")
         .topology(PrimitiveTopology::TRIANGLE_STRIP)
         .viewport_extent(W, H)
-        .cull_mode(vulkane::safe::CullMode::NONE)
-        .front_face(vulkane::safe::FrontFace::COUNTER_CLOCKWISE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            front_face: vulkane::safe::FrontFace::COUNTER_CLOCKWISE,
+            ..Default::default()
+        })
         .build(&device)?;
     println!("[OK] Built graphics pipeline (textured_quad)");
 

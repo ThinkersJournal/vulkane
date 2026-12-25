@@ -164,6 +164,75 @@ impl FrontFace {
     pub const COUNTER_CLOCKWISE: Self = Self(VkFrontFace::FRONT_FACE_COUNTER_CLOCKWISE);
 }
 
+/// Depth-bias (polygon offset) factors. Essential for shadow mapping to prevent shadow acne.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthBias {
+    /// Constant factor added to every fragment's depth.
+    pub constant: f32,
+    /// Factor applied to the fragment's slope.
+    pub slope: f32,
+    /// Upper bound on the bias (0.0 for none).
+    pub clamp: f32,
+}
+
+/// Fixed-function rasterization state: polygon mode, culling, winding and optional depth bias.
+///
+/// `RasterState::default()` is fill polygons, back-face culling, counter-clockwise front face and no depth bias.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RasterState {
+    /// How polygons are drawn.
+    pub polygon_mode: PolygonMode,
+    /// Which faces are culled.
+    pub cull_mode: CullMode,
+    /// The winding that counts as front-facing.
+    pub front_face: FrontFace,
+    /// Depth bias, or `None` for none.
+    pub depth_bias: Option<DepthBias>,
+}
+
+impl Default for RasterState {
+    fn default() -> Self {
+        Self {
+            polygon_mode: PolygonMode::FILL,
+            cull_mode: CullMode::BACK,
+            front_face: FrontFace::COUNTER_CLOCKWISE,
+            depth_bias: None,
+        }
+    }
+}
+
+/// Depth test state: whether the test and the write are on, and the comparison.
+///
+/// `DepthState::default()` is no test, no write, [`CompareOp::LESS_OR_EQUAL`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthState {
+    /// Enable the depth test.
+    pub test: bool,
+    /// Enable depth writes.
+    pub write: bool,
+    /// The depth comparison operator; meaningful when `test` is set.
+    pub compare_op: CompareOp,
+}
+
+impl Default for DepthState {
+    fn default() -> Self {
+        Self {
+            test: false,
+            write: false,
+            compare_op: CompareOp::LESS_OR_EQUAL,
+        }
+    }
+}
+
+/// Colour-blend state, applied to every colour attachment.
+///
+/// `BlendState::default()` is no blending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BlendState {
+    /// Enable alpha blending.
+    pub alpha_blending: bool,
+}
+
 /// Builder for a graphics [`GraphicsPipeline`].
 pub struct GraphicsPipelineBuilder<'a> {
     layout: &'a PipelineLayout,
@@ -174,19 +243,11 @@ pub struct GraphicsPipelineBuilder<'a> {
     vertex_bindings: &'a [VertexInputBinding],
     vertex_attributes: &'a [VertexInputAttribute],
     topology: PrimitiveTopology,
-    polygon_mode: PolygonMode,
-    cull_mode: CullMode,
-    front_face: FrontFace,
+    raster: RasterState,
     viewport_width: u32,
     viewport_height: u32,
-    blend_enable: bool,
-    depth_test: bool,
-    depth_write: bool,
-    depth_compare_op: CompareOp,
-    depth_bias_enable: bool,
-    depth_bias_constant: f32,
-    depth_bias_slope: f32,
-    depth_bias_clamp: f32,
+    blend: BlendState,
+    depth: DepthState,
     color_attachment_count: u32,
     dynamic_viewport_scissor: bool,
 }
@@ -207,19 +268,11 @@ impl<'a> GraphicsPipelineBuilder<'a> {
             vertex_bindings: &[],
             vertex_attributes: &[],
             topology: PrimitiveTopology::TRIANGLE_LIST,
-            polygon_mode: PolygonMode::FILL,
-            cull_mode: CullMode::BACK,
-            front_face: FrontFace::COUNTER_CLOCKWISE,
+            raster: RasterState::default(),
             viewport_width: 1,
             viewport_height: 1,
-            blend_enable: false,
-            depth_test: false,
-            depth_write: false,
-            depth_compare_op: CompareOp::LESS_OR_EQUAL,
-            depth_bias_enable: false,
-            depth_bias_constant: 0.0,
-            depth_bias_slope: 0.0,
-            depth_bias_clamp: 0.0,
+            blend: BlendState::default(),
+            depth: DepthState::default(),
             color_attachment_count: 1,
             dynamic_viewport_scissor: false,
         }
@@ -265,47 +318,21 @@ impl<'a> GraphicsPipelineBuilder<'a> {
         self
     }
 
-    pub fn polygon_mode(mut self, mode: PolygonMode) -> Self {
-        self.polygon_mode = mode;
+    /// Set the rasterization state ([`RasterState`]): polygon mode, culling, winding and depth bias.
+    pub fn raster(mut self, raster: RasterState) -> Self {
+        self.raster = raster;
         self
     }
 
-    pub fn cull_mode(mut self, mode: CullMode) -> Self {
-        self.cull_mode = mode;
+    /// Set the depth state ([`DepthState`]): test, write and comparison operator.
+    pub fn depth(mut self, depth: DepthState) -> Self {
+        self.depth = depth;
         self
     }
 
-    pub fn front_face(mut self, face: FrontFace) -> Self {
-        self.front_face = face;
-        self
-    }
-
-    pub fn alpha_blending(mut self, enable: bool) -> Self {
-        self.blend_enable = enable;
-        self
-    }
-
-    pub fn depth_test(mut self, test: bool, write: bool) -> Self {
-        self.depth_test = test;
-        self.depth_write = write;
-        self
-    }
-
-    /// Set the depth comparison operator. Default is
-    /// [`CompareOp::LESS_OR_EQUAL`]. Only meaningful when depth testing
-    /// is enabled via [`depth_test`](Self::depth_test).
-    pub fn depth_compare_op(mut self, op: CompareOp) -> Self {
-        self.depth_compare_op = op;
-        self
-    }
-
-    /// Enable depth bias (polygon offset) with the given factors.
-    /// Essential for shadow mapping to prevent shadow acne.
-    pub fn depth_bias(mut self, constant: f32, slope: f32, clamp: f32) -> Self {
-        self.depth_bias_enable = true;
-        self.depth_bias_constant = constant;
-        self.depth_bias_slope = slope;
-        self.depth_bias_clamp = clamp;
+    /// Set the colour-blend state ([`BlendState`]).
+    pub fn blend(mut self, blend: BlendState) -> Self {
+        self.blend = blend;
         self
     }
 
@@ -313,7 +340,7 @@ impl<'a> GraphicsPipelineBuilder<'a> {
     /// For deferred / G-buffer rendering with multiple color
     /// attachments, set this to match the render pass attachment
     /// count. Each attachment uses the blend state from
-    /// [`alpha_blending`](Self::alpha_blending).
+    /// [`blend`](Self::blend).
     pub fn color_attachment_count(mut self, count: u32) -> Self {
         self.color_attachment_count = count;
         self
@@ -445,13 +472,17 @@ impl<'a> GraphicsPipelineBuilder<'a> {
             sType: VkStructureType::STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
             depthClampEnable: 0,
             rasterizerDiscardEnable: 0,
-            polygonMode: self.polygon_mode.0,
-            cullMode: self.cull_mode.0,
-            frontFace: self.front_face.0,
-            depthBiasEnable: if self.depth_bias_enable { 1 } else { 0 },
-            depthBiasConstantFactor: self.depth_bias_constant,
-            depthBiasClamp: self.depth_bias_clamp,
-            depthBiasSlopeFactor: self.depth_bias_slope,
+            polygonMode: self.raster.polygon_mode.0,
+            cullMode: self.raster.cull_mode.0,
+            frontFace: self.raster.front_face.0,
+            depthBiasEnable: if self.raster.depth_bias.is_some() {
+                1
+            } else {
+                0
+            },
+            depthBiasConstantFactor: self.raster.depth_bias.map_or(0.0, |d| d.constant),
+            depthBiasClamp: self.raster.depth_bias.map_or(0.0, |d| d.clamp),
+            depthBiasSlopeFactor: self.raster.depth_bias.map_or(0.0, |d| d.slope),
             lineWidth: 1.0,
             ..Default::default()
         };
@@ -469,9 +500,9 @@ impl<'a> GraphicsPipelineBuilder<'a> {
 
         let depth_stencil_state = VkPipelineDepthStencilStateCreateInfo {
             sType: VkStructureType::STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-            depthTestEnable: if self.depth_test { 1 } else { 0 },
-            depthWriteEnable: if self.depth_write { 1 } else { 0 },
-            depthCompareOp: self.depth_compare_op.0,
+            depthTestEnable: if self.depth.test { 1 } else { 0 },
+            depthWriteEnable: if self.depth.write { 1 } else { 0 },
+            depthCompareOp: self.depth.compare_op.0,
             depthBoundsTestEnable: 0,
             stencilTestEnable: 0,
             front: VkStencilOpState::default(),
@@ -482,7 +513,7 @@ impl<'a> GraphicsPipelineBuilder<'a> {
         };
 
         let single_blend = VkPipelineColorBlendAttachmentState {
-            blendEnable: if self.blend_enable { 1 } else { 0 },
+            blendEnable: if self.blend.alpha_blending { 1 } else { 0 },
             srcColorBlendFactor: VkBlendFactor::BLEND_FACTOR_SRC_ALPHA,
             dstColorBlendFactor: VkBlendFactor::BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
             colorBlendOp: VkBlendOp::BLEND_OP_ADD,

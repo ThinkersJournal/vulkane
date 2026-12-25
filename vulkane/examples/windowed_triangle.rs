@@ -187,7 +187,10 @@ impl Renderer {
             .stage(GraphicsShaderStage::Vertex, &vert, "main")
             .stage(GraphicsShaderStage::Fragment, &frag, "main")
             .viewport_extent(extent.0, extent.1)
-            .cull_mode(vulkane::safe::CullMode::NONE)
+            .raster(vulkane::safe::RasterState {
+                cull_mode: vulkane::safe::CullMode::NONE,
+                ..Default::default()
+            })
             .build(&device)?;
 
         // 10. Command buffers — one per swapchain image, recorded once.

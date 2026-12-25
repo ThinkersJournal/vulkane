@@ -143,7 +143,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stage(GraphicsShaderStage::Fragment, &shader, "fs_main")
         .vertex_input(&bindings, &attributes)
         .viewport_extent(W, H)
-        .cull_mode(vulkane::safe::CullMode::NONE)
+        .raster(vulkane::safe::RasterState {
+            cull_mode: vulkane::safe::CullMode::NONE,
+            ..Default::default()
+        })
         .build(&device)?;
     println!("[OK] Built instanced graphics pipeline");
 
