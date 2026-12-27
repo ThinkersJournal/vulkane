@@ -13,7 +13,26 @@ use vulkane_glsl_emit::Glsl;
 use vulkane_test_support::{common, glslang, gpu};
 
 /// `F32` divide: the oracle rounds it correctly, Vulkan bounds `OpFDiv` at 2.5 ULP.
-const DECLINED: [&str; 1] = ["div_f32"];
+const DECLINED: [&str; 7] = [
+    "div_f32", "f16_add", "bf16_add", "f16_fma", "bf16_fma", "u4_copy", "i4_copy",
+];
+
+/// Narrow-float and packed-integer kernels (unpopped 0.166 corpus): the compute dtype is one lane type, so a F16/Bf16
+/// operand, a packed U4/I4 buffer and a scalar parameter in a narrow kernel are refused by name, not lowered.
+const NARROW: [&str; 6] = [
+    "f16_add", "bf16_add", "f16_fma", "bf16_fma", "u4_copy", "i4_copy",
+];
+
+/// The reasons a narrow-dtype case is declined by name.
+fn narrow_reason(msg: &str) -> bool {
+    [
+        "compute dtype",
+        "scalar parameter is not lowered",
+        "float-control",
+    ]
+    .iter()
+    .any(|r| msg.contains(r))
+}
 
 fn words_of(bytes: &[u8]) -> Vec<u32> {
     bytes
@@ -110,7 +129,11 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     let mut declined = Vec::new();
     for case in launch_cases() {
         if let Err(e) = Glsl.lower_kernel(&case.kernel) {
-            assert!(e.to_string().contains("2.5 ULP"), "{}: {e}", case.name);
+            assert!(
+                e.to_string().contains("2.5 ULP") || narrow_reason(&e.to_string()),
+                "{}: {e}",
+                case.name
+            );
             declined.push(case.name);
         }
     }

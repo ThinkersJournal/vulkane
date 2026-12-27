@@ -12,7 +12,34 @@ use vulkane_test_support::{common, gpu};
 use vulkane_wgsl_emit::Wgsl;
 
 /// Float kernels: WGSL cannot be held to the oracle's rounding.
-const DECLINED: [&str; 3] = ["fma_shape_f32", "div_f32", "launch_subgroup_range_f32"];
+const DECLINED: [&str; 9] = [
+    "fma_shape_f32",
+    "div_f32",
+    "launch_subgroup_range_f32",
+    "f16_add",
+    "bf16_add",
+    "f16_fma",
+    "bf16_fma",
+    "u4_copy",
+    "i4_copy",
+];
+
+/// Narrow-float and packed-integer kernels (unpopped 0.166 corpus): the compute dtype is one lane type, so a F16/Bf16
+/// operand, a packed U4/I4 buffer and a scalar parameter in a narrow kernel are refused by name, not lowered.
+const NARROW: [&str; 6] = [
+    "f16_add", "bf16_add", "f16_fma", "bf16_fma", "u4_copy", "i4_copy",
+];
+
+/// The reasons a narrow-dtype case is declined by name.
+fn narrow_reason(msg: &str) -> bool {
+    [
+        "compute dtype",
+        "scalar parameter is not lowered",
+        "float-control",
+    ]
+    .iter()
+    .any(|r| msg.contains(r))
+}
 
 /// `naga`'s SPIR-V for `source`; a parse or validation failure is a test failure.
 fn naga_words(name: &str, source: &str) -> Vec<u32> {
@@ -122,11 +149,7 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     let mut declined = Vec::new();
     for case in launch_cases() {
         if let Err(e) = Wgsl.lower_kernel(&case.kernel) {
-            assert!(
-                e.to_string().contains("float-control"),
-                "{}: {e}",
-                case.name
-            );
+            assert!(narrow_reason(&e.to_string()), "{}: {e}", case.name);
             declined.push(case.name);
         }
     }

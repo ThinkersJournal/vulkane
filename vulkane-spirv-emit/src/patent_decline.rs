@@ -117,6 +117,13 @@ fn nested(stmt: &Stmt) -> Option<Declined> {
         | Stmt::StoreAggregate { .. }
         | Stmt::LoadGroup { .. }
         | Stmt::Trap
+        | Stmt::ImageQuery { .. }
+        | Stmt::SurfaceStore { .. }
+        | Stmt::MarkedMaskedLoad { .. }
+        | Stmt::AtomicRmwL2 { .. }
+        | Stmt::LaneFact { .. }
+        | Stmt::ReleaseAsyncGlobal { .. }
+        | Stmt::CopyTensorMulticast { .. }
         | Stmt::Print { .. }
         | Stmt::PtrCompare { .. }
         | Stmt::LoadLanes { .. }

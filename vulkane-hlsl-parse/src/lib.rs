@@ -32,6 +32,7 @@
 //! function and do not require a clean parse.
 
 use tree_sitter::{Parser, Tree};
+use unpopped::ir::{BinaryOp, UnaryOp};
 use unpopped_convert::Frontend;
 
 /// Parse HLSL source into a tree-sitter CST.
@@ -69,7 +70,44 @@ pub const HLSL: Frontend = Frontend::new(
     "output",
     "input",
     parse_hlsl,
-);
+)
+.with_intrinsics(hlsl_unary, hlsl_binary);
+
+/// HLSL unary math intrinsic to [`UnaryOp`], or `None` (unrecognized, so the call is residue).
+///
+/// These are HLSL's own spellings (`exp`, `sqrt`, `abs`), not CUDA's `expf`. The core no longer ships a default table.
+#[must_use]
+pub fn hlsl_unary(name: &str) -> Option<UnaryOp> {
+    Some(match name {
+        "exp" => UnaryOp::Exp,
+        "log" => UnaryOp::Log,
+        "sqrt" => UnaryOp::Sqrt,
+        "rsqrt" => UnaryOp::Rsqrt,
+        "abs" => UnaryOp::Abs,
+        "tanh" => UnaryOp::Tanh,
+        "sin" => UnaryOp::Sin,
+        "cos" => UnaryOp::Cos,
+        "floor" => UnaryOp::Floor,
+        "ceil" => UnaryOp::Ceil,
+        "trunc" => UnaryOp::Trunc,
+        "exp2" => UnaryOp::Exp2,
+        _ => return None,
+    })
+}
+
+/// HLSL binary math intrinsic to [`BinaryOp`], or `None`.
+///
+/// `max` and `min` are deliberately absent: HLSL does not promise which operand wins when one is NaN, and the IR
+/// distinguishes the NaN-suppressing and NaN-propagating forms, so lifting them would pick a numerics behaviour the
+/// source never asked for. They stay residue until a qualifier can carry the choice.
+#[must_use]
+pub fn hlsl_binary(name: &str) -> Option<BinaryOp> {
+    Some(match name {
+        "pow" => BinaryOp::Pow,
+        "atan2" => BinaryOp::Atan2,
+        _ => return None,
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -80,6 +118,16 @@ mod tests {
     use unpopped_vocab::ElementKind;
 
     const F32: &[ElementKind] = &[ElementKind::F32];
+
+    #[test]
+    fn math_tables_use_hlsl_spellings() {
+        assert_eq!(hlsl_unary("exp"), Some(UnaryOp::Exp));
+        assert_eq!(hlsl_unary("sqrt"), Some(UnaryOp::Sqrt));
+        assert_eq!(hlsl_binary("pow"), Some(BinaryOp::Pow));
+        // CUDA's spellings are not HLSL, and `max` is refused on purpose (see `hlsl_binary`).
+        assert_eq!(hlsl_unary("expf"), None);
+        assert_eq!(hlsl_binary("max"), None);
+    }
 
     #[test]
     fn grammar_loads_and_parses() {
