@@ -752,7 +752,7 @@ checksum = "f48809323fc798e62f8d6455be6548152818b21b06b944409bc0976df570f5c5"
 
 [[package]]
 name = "kiss-vulkan-vocab"
-version = "0.59.0"
+version = "0.60.0"
 
 [[package]]
 name = "lalrpop-util"
@@ -2068,7 +2068,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vulkan_gen"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "regex",
  "roxmltree 0.21.3",
@@ -2080,10 +2080,10 @@ dependencies = [
 
 [[package]]
 name = "vulkane"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "fishstringer-kernels-source",
- "kiss-vulkan-vocab 0.59.0",
+ "kiss-vulkan-vocab 0.60.0",
  "libloading 0.9.1",
  "naga",
  "raw-window-handle",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-glsl-emit"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2110,7 +2110,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-hlsl-emit"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "fishstringer-slang-emit",
  "tempfile",
@@ -2127,7 +2127,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-hlsl-parse"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-hlsl",
@@ -2138,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-kernel-text"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2146,11 +2146,11 @@ dependencies = [
 
 [[package]]
 name = "vulkane-kernels-source"
-version = "0.59.0"
+version = "0.60.0"
 
 [[package]]
 name = "vulkane-msl-emit"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "unpopped",
  "unpopped-vocab",
@@ -2160,21 +2160,21 @@ dependencies = [
 
 [[package]]
 name = "vulkane-slang-emit"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "fishstringer-slang-emit",
 ]
 
 [[package]]
 name = "vulkane-slang-parse"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "fishstringer-slang-parse",
 ]
 
 [[package]]
 name = "vulkane-spirv-emit"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "fishstringer-slang-emit",
  "rspirv",
@@ -2190,7 +2190,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-spirv-parse"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "rspirv",
  "thiserror 2.0.24",
@@ -2198,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-test-support"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "tempfile",
  "unpopped",
@@ -2209,7 +2209,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-wgsl-emit"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "naga",
  "unpopped",
@@ -2223,7 +2223,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane-wgsl-parse"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "naga",
  "wgsl-parse",
@@ -2231,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "vulkane_derive"
-version = "0.59.0"
+version = "0.60.0"
 dependencies = [
  "proc-macro2",
  "quote",

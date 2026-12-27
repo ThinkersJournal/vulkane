@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.60.0] — **BREAKING**: unpopped 0.166.9, fishstringer 0.36.0 and the HLSL math table moves into `vulkane-hlsl-parse`
+
+- **unpopped and unpopped-convert/-vocab/-cpu-c move `~0.152.1` to `~0.166.9`; fishstringer-slang-emit, -slang-parse and -kernels-source move `~0.34.0` to `~0.36.0`.** Pre-1.0 the second number is the major, so every crate that re-exports an unpopped or fishstringer type (`vulkane-slang-emit`, `vulkane-slang-parse`, `vulkane-hlsl-emit` and the emitters) is Breaking for a consumer pinned to the old line.
+- **`vulkane-hlsl-parse` now supplies its own math tables.** unpopped 0.166 no longer defaults `Frontend::new` to CUDA's spellings, so `HLSL` is built with `with_intrinsics(hlsl_unary, hlsl_binary)` (new public `hlsl_unary` and `hlsl_binary`): `exp`, `log`, `sqrt`, `rsqrt`, `abs`, `tanh`, `sin`, `cos`, `floor`, `ceil`, `trunc`, `exp2`, `pow`, `atan2`. `max` and `min` are refused on purpose: HLSL does not say which operand wins on NaN, and the IR distinguishes the two forms. `unpopped` moves from a dev-dependency to a dependency of that crate.
+- **New `Stmt` variants are declined by name.** `ImageQuery`, `SurfaceStore`, `MarkedMaskedLoad`, `AtomicRmwL2`, `LaneFact`, `ReleaseAsyncGlobal` and `CopyTensorMulticast` are not lowered by the kernel-text, SPIR-V or HLSL emitters; each refuses them with a named reason.
+- **Launch-corpus declines widened.** The new narrow-float and packed-integer cases (`f16_add`, `bf16_add`, `f16_fma`, `bf16_fma`, `u4_copy`, `i4_copy`) are declined by name by the GLSL, SPIR-V, MSL, WGSL and (F16/Bf16 only) HLSL emitters; the corpus tests pin the list.
+- **Locks:** `thiserror` 2.0.24 and `tree-sitter` 0.27.3.
+
 ## [0.59.0] — **BREAKING**: `GraphicsPipelineBuilder` takes `RasterState`, `DepthState` and `BlendState`
 
 `GraphicsPipelineBuilder` groups its fixed-function settings into three plain value types, each with a `Default`: `RasterState` (`polygon_mode`, `cull_mode`, `front_face`, `depth_bias: Option<DepthBias>`), `DepthState` (`test`, `write`, `compare_op`) and `BlendState` (`alpha_blending`). The builder takes them through `raster(..)`, `depth(..)` and `blend(..)`.
