@@ -4,6 +4,9 @@ The HLSL front end for [Unpopped](https://crates.io/crates/unpopped): a tree-sit
 the HLSL residue list (`HLSL_RESIDUE`) and the `HLSL` `Frontend`, which feeds Unpopped's `lift_elementwise` /
 `lift_reduction` / `lift_scan` walkers to turn HLSL compute kernels into IR.
 
+`hlsl_unary` and `hlsl_binary` map HLSL's math intrinsics to IR operators. `max`, `min` (NaN operand order) and `ldexp`
+(non-integral exponent) are deliberately not mapped, so a kernel calling them is residue.
+
 Vulkane owns HLSL in the CireSnave ecosystem (ruling 2026-10-30): the language owner writes the parser and
 (next) the emitter, `vulkane-hlsl-emit`. Unpopped keeps the language-neutral `Frontend` and walkers.
 

@@ -149,7 +149,13 @@ fn every_case_is_lowered_or_is_a_named_decline() {
     let mut declined = Vec::new();
     for case in launch_cases() {
         if let Err(e) = Wgsl.lower_kernel(&case.kernel) {
-            assert!(narrow_reason(&e.to_string()), "{}: {e}", case.name);
+            let msg = e.to_string();
+            let right_reason = if NARROW.contains(&case.name.as_str()) {
+                narrow_reason(&msg)
+            } else {
+                msg.contains("a F32 kernel is not lowered")
+            };
+            assert!(right_reason, "{}: {e}", case.name);
             declined.push(case.name);
         }
     }

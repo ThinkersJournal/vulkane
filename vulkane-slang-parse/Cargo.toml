@@ -2,7 +2,7 @@
 name         = "vulkane-slang-parse"
 version      = "0.60.0"
 edition      = "2024"
-# 1.90: `fishstringer-slang-parse` 0.21 declares it (measured 2026-12-06: this crate also checks on 1.89 with --ignore-rust-version).
+# 1.90: `fishstringer-slang-parse` 0.36.0 declares it (read from its published manifest 2026-12-27).
 rust-version = "1.90"
 authors      = ["Eric Evans <CireSnave@gmail.com>"]
 license      = "MIT OR Apache-2.0"
