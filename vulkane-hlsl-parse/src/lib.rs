@@ -91,6 +91,16 @@ pub fn hlsl_unary(name: &str) -> Option<UnaryOp> {
         "ceil" => UnaryOp::Ceil,
         "trunc" => UnaryOp::Trunc,
         "exp2" => UnaryOp::Exp2,
+        "log2" => UnaryOp::Log2,
+        "log10" => UnaryOp::Log10,
+        "tan" => UnaryOp::Tan,
+        "asin" => UnaryOp::Asin,
+        "acos" => UnaryOp::Acos,
+        "atan" => UnaryOp::Atan,
+        "sinh" => UnaryOp::Sinh,
+        "cosh" => UnaryOp::Cosh,
+        "sign" => UnaryOp::Sign,
+        "rcp" => UnaryOp::Recip,
         _ => return None,
     })
 }
@@ -100,11 +110,15 @@ pub fn hlsl_unary(name: &str) -> Option<UnaryOp> {
 /// `max` and `min` are deliberately absent: HLSL does not promise which operand wins when one is NaN, and the IR
 /// distinguishes the NaN-suppressing and NaN-propagating forms, so lifting them would pick a numerics behaviour the
 /// source never asked for. They stay residue until a qualifier can carry the choice.
+///
+/// `ldexp` is absent too: HLSL allows a non-integral exponent, while [`BinaryOp::Ldexp`] requires an integer one.
 #[must_use]
 pub fn hlsl_binary(name: &str) -> Option<BinaryOp> {
     Some(match name {
         "pow" => BinaryOp::Pow,
         "atan2" => BinaryOp::Atan2,
+        // HLSL's `fmod` takes the sign of the dividend, which is the truncated remainder, not the floored `Rem`.
+        "fmod" => BinaryOp::RemTrunc,
         _ => return None,
     })
 }
@@ -121,12 +135,61 @@ mod tests {
 
     #[test]
     fn math_tables_use_hlsl_spellings() {
-        assert_eq!(hlsl_unary("exp"), Some(UnaryOp::Exp));
-        assert_eq!(hlsl_unary("sqrt"), Some(UnaryOp::Sqrt));
+        use UnaryOp as U;
+        for (name, op) in [
+            ("exp", U::Exp),
+            ("log", U::Log),
+            ("sqrt", U::Sqrt),
+            ("rsqrt", U::Rsqrt),
+            ("abs", U::Abs),
+            ("tanh", U::Tanh),
+            ("sin", U::Sin),
+            ("cos", U::Cos),
+            ("floor", U::Floor),
+            ("ceil", U::Ceil),
+            ("trunc", U::Trunc),
+            ("exp2", U::Exp2),
+            ("log2", U::Log2),
+            ("log10", U::Log10),
+            ("tan", U::Tan),
+            ("asin", U::Asin),
+            ("acos", U::Acos),
+            ("atan", U::Atan),
+            ("sinh", U::Sinh),
+            ("cosh", U::Cosh),
+            ("sign", U::Sign),
+            ("rcp", U::Recip),
+        ] {
+            assert_eq!(hlsl_unary(name), Some(op), "{name}");
+        }
         assert_eq!(hlsl_binary("pow"), Some(BinaryOp::Pow));
-        // CUDA's spellings are not HLSL, and `max` is refused on purpose (see `hlsl_binary`).
+        assert_eq!(hlsl_binary("atan2"), Some(BinaryOp::Atan2));
+        assert_eq!(hlsl_binary("fmod"), Some(BinaryOp::RemTrunc));
+        // CUDA's spellings are not HLSL, and these three are refused on purpose (see `hlsl_binary`).
         assert_eq!(hlsl_unary("expf"), None);
-        assert_eq!(hlsl_binary("max"), None);
+        for refused in ["max", "min", "ldexp"] {
+            assert_eq!(hlsl_binary(refused), None, "{refused}");
+        }
+    }
+
+    /// The tables are only reached through `HLSL`'s `with_intrinsics`, so lift a real call through it.
+    #[test]
+    fn a_math_call_lifts_through_the_frontend() {
+        let mul = include_str!("../tests/fixtures/mul.hlsl");
+        let product = "input0[i] * input1[i]";
+        assert_eq!(mul.matches(product).count(), 1, "fixture changed");
+        let src = mul.replace(product, "exp(input0[i]) * input1[i]");
+        let lifted = lift_elementwise(&HLSL, &src, "x", F32).unwrap();
+        assert_eq!(
+            lifted.op.body,
+            ScalarExpr::Mul(
+                Box::new(ScalarExpr::Unary(
+                    UnaryOp::Exp,
+                    Box::new(ScalarExpr::Input(0))
+                )),
+                Box::new(ScalarExpr::Input(1))
+            )
+        );
     }
 
     #[test]

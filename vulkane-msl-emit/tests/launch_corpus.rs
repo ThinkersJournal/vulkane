@@ -45,11 +45,13 @@ fn every_case_is_lowered_with_its_params_block_or_is_a_named_decline() {
                 assert!(block.is_some(), "{}: no params block", case.name);
             }
             Err(e) => {
-                assert!(
-                    e.to_string().contains("2.5 ULP") || narrow_reason(&e.to_string()),
-                    "{}: {e}",
-                    case.name
-                );
+                let msg = e.to_string();
+                let right_reason = if NARROW.contains(&case.name.as_str()) {
+                    narrow_reason(&msg)
+                } else {
+                    msg.contains("2.5 ULP")
+                };
+                assert!(right_reason, "{}: {e}", case.name);
                 declined.push(case.name);
             }
         }

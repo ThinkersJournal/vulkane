@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.60.1] — HLSL math table completed; tests for the 0.166 declines
+
+`vulkane-hlsl-parse` also maps `log2`, `log10`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `sign`, `rcp` and `fmod` (the truncated remainder).
+`max`, `min` and `ldexp` stay residue on purpose. Tests now cover every mapping, one lift through `HLSL`, the refusal of each
+of the seven new statements in every emitter, and the reason for each declined launch-corpus case. Follows the review of #273.
+
 ## [0.60.0] — **BREAKING**: unpopped 0.166.9, fishstringer 0.36.0 and the HLSL math table moves into `vulkane-hlsl-parse`
 
 - **unpopped and unpopped-convert/-vocab/-cpu-c move `~0.152.1` to `~0.166.9`; fishstringer-slang-emit, -slang-parse and -kernels-source move `~0.34.0` to `~0.36.0`.** Pre-1.0 the second number is the major, so every crate that re-exports an unpopped or fishstringer type (`vulkane-slang-emit`, `vulkane-slang-parse`, `vulkane-hlsl-emit` and the emitters) is Breaking for a consumer pinned to the old line.
