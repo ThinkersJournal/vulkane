@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use unpopped::backend::LowerError;
 use unpopped::exec::{Extent, MemorySpace};
-use unpopped::kernel::{BufferRole, KernelFn, ParamKind, Place, Stmt, check_kernel};
+use unpopped::kernel::{Block, BufferRole, KernelFn, ParamKind, Place, Stmt, check_kernel};
 use unpopped_vocab::ElementKind;
 
 use crate::dialect::{Decl, Dialect, Layout, is_fp8};
@@ -348,17 +348,6 @@ pub(crate) fn uses_atomics(block: &unpopped::kernel::Block) -> bool {
     !places.is_empty()
 }
 
-/// Whether any statement (at any depth) is a subgroup barrier or fence.
-pub(crate) fn uses_subgroup(block: &unpopped::kernel::Block) -> bool {
-    use unpopped::exec::Scope as S;
-    block.0.iter().any(|s| match s {
-        Stmt::Barrier { scope, .. } | Stmt::Fence { scope, .. } => *scope == S::Subgroup,
-        Stmt::If { then, els, .. } => uses_subgroup(then) || uses_subgroup(els),
-        Stmt::For { body, .. } | Stmt::While { body, .. } => uses_subgroup(body),
-        _ => false,
-    })
-}
-
 /// The launch shape: present, with a static grid.
 fn launch<'k>(
     d: &dyn Dialect,
@@ -395,7 +384,28 @@ fn other_sign_local(d: &dyn Dialect, kernel: &KernelFn, elem: ElementKind) -> bo
     matches!((kernel.compute, elem), (I32, U32) | (U32, I32))
         && d.bitcast("", kernel.compute, elem).is_some()
         // A dialect spells a collective at the kernel's signedness, so a kernel with one holds no other.
-        && !crate::stmt::uses_collective(&kernel.body)
+        && !uses_collective(&kernel.body)
+}
+
+/// Whether any statement (at any depth) is a subgroup barrier or fence.
+pub(crate) fn uses_subgroup(block: &unpopped::kernel::Block) -> bool {
+    use unpopped::exec::Scope as S;
+    block.0.iter().any(|s| match s {
+        Stmt::Barrier { scope, .. } | Stmt::Fence { scope, .. } => *scope == S::Subgroup,
+        Stmt::If { then, els, .. } => uses_subgroup(then) || uses_subgroup(els),
+        Stmt::For { body, .. } | Stmt::While { body, .. } => uses_subgroup(body),
+        _ => false,
+    })
+}
+
+/// Whether `block` holds a `Collective` at any depth.
+pub(crate) fn uses_collective(block: &Block) -> bool {
+    block.0.iter().any(|s| match s {
+        Stmt::Collective { .. } => true,
+        Stmt::If { then, els, .. } => uses_collective(then) || uses_collective(els),
+        Stmt::For { body, .. } | Stmt::While { body, .. } => uses_collective(body),
+        _ => false,
+    })
 }
 
 /// The element type a local of type `elem` is declared as. A `Bool` local is an ordinary integer local of the

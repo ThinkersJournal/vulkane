@@ -2,6 +2,7 @@
 //! Compute-pipeline binding, dispatch and push constants on [`CommandBufferRecording`], through [`ComputeRecorder`].
 
 use super::*;
+use crate::safe::{ComputePipeline, PipelineLayout};
 
 /// Compute-pipeline binding, dispatch and push constants; obtained from [`CommandBufferRecording::compute`].
 ///

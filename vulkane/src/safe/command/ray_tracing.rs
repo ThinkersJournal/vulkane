@@ -2,6 +2,11 @@
 //! Acceleration-structure builds, ray-tracing pipeline binding and trace calls on [`CommandBufferRecording`], through [`RayTracingRecorder`].
 
 use super::*;
+use crate::safe::{
+    AccelerationStructure, AccelerationStructureBuildFlags, AccelerationStructureBuildMode,
+    AccelerationStructureGeometry, AccelerationStructureType, BuildRange,
+};
+use crate::safe::{RayTracingPipeline, ShaderBindingRegion};
 
 /// Acceleration-structure builds, ray-tracing pipeline binding and trace calls; obtained from [`CommandBufferRecording::ray_tracing`].
 ///
@@ -127,7 +132,7 @@ impl<'r, 'a> RayTracingRecorder<'r, 'a> {
     /// shader invocations, each one driving BVH traversal through the
     /// currently-bound acceleration structure(s).
     ///
-    /// The four [`ShaderBindingRegion`](super::ShaderBindingRegion)s
+    /// The four [`ShaderBindingRegion`](crate::safe::ShaderBindingRegion)s
     /// describe the rgen / miss / hit / callable sub-regions of the
     /// SBT buffer. Unused regions pass `Default::default()` (a
     /// zero-address, zero-stride, zero-size region is legal per spec

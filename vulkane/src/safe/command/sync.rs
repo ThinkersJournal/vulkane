@@ -2,6 +2,7 @@
 //! Memory, buffer and image barriers on [`CommandBufferRecording`], through [`SyncRecorder`].
 
 use super::*;
+use crate::safe::{AccessFlags, AccessFlags2, PipelineStage, PipelineStage2};
 
 /// Memory, buffer and image barriers; obtained from [`CommandBufferRecording::sync`].
 ///

@@ -21,8 +21,7 @@
 //!   and `Select` the clamp bound or `0` otherwise. `NearestAway` is declined (`Round` leaves ties
 //!   to the implementation) and so is a 64-bit destination (not yet spelled).
 
-use rspirv::dr::Builder;
-use rspirv::spirv::{Capability, Word};
+use rspirv::spirv::Word;
 use unpopped::backend::{Decline, DeclinedOp, LowerError, Spelling};
 use unpopped::ir::{CastSpec, RoundMode, Saturation};
 use unpopped_vocab::ElementKind;
@@ -48,32 +47,6 @@ fn int_range(dst: Family) -> (f64, f64) {
         (-(2f64.powi(bits as i32 - 1)), 2f64.powi(bits as i32 - 1))
     } else {
         (0.0, 2f64.powi(bits as i32))
-    }
-}
-
-/// The widths (16, 32, 64 bits) at which a conversion needs `RoundingModeRTE`.
-#[derive(Default)]
-pub(crate) struct Rte([bool; 3]);
-
-impl Rte {
-    /// Record that a conversion needs the device to round to nearest even at `dst`'s width.
-    pub(crate) fn need(&mut self, dst: Family) {
-        self.0[match dst.bits() {
-            16 => 0,
-            32 => 1,
-            _ => 2,
-        }] = true;
-    }
-
-    /// The capabilities a kernel that did rounding conversions needs, declared once at the end.
-    pub(crate) fn declare(&self, b: &mut Builder, main: Word) {
-        use rspirv::spirv::ExecutionMode;
-        for (i, width) in [16u32, 32, 64].into_iter().enumerate() {
-            if self.0[i] {
-                b.capability(Capability::RoundingModeRTE);
-                b.execution_mode(main, ExecutionMode::RoundingModeRTE, [width]);
-            }
-        }
     }
 }
 

@@ -2,6 +2,7 @@
 //! Render-pass and dynamic-rendering recording on [`CommandBufferRecording`], through [`RenderRecorder`].
 
 use super::*;
+use crate::safe::{Framebuffer, RenderPass};
 
 /// Render-pass and dynamic-rendering recording; obtained from [`CommandBufferRecording::render`].
 ///

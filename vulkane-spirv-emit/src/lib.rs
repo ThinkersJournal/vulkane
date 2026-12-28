@@ -160,10 +160,12 @@ mod family;
 mod features;
 mod fp8;
 mod half;
+mod ids;
 mod kernel;
 mod operands;
 mod ops;
 mod patent_decline;
+mod rte;
 mod skeleton;
 
 use std::cell::RefCell;
@@ -182,11 +184,12 @@ use unpopped::plan::{KernelPlan, Schedule};
 use unpopped::types::Ty;
 use unpopped_vocab::{ElementKind, TargetId};
 
-use cast::{Converter, Rte};
+use cast::Converter;
 use family::Family;
 pub use features::{MMA_SUBGROUP_SIZE, RequiredFeatures, mma_device_check, required_features};
 use operands::Operands;
 use ops::{Em, FloatOps, PlanIo, Temps, lo};
+use rte::Rte;
 use skeleton::declare;
 
 /// The SPIR-V compute-shader backend. Lowers a [`KernelPlan`] to a SPIR-V module.
