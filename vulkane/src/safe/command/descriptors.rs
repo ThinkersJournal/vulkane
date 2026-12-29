@@ -2,6 +2,7 @@
 //! Push descriptors and descriptor buffers on [`CommandBufferRecording`], through [`DescriptorRecorder`].
 
 use super::*;
+use crate::safe::PipelineLayout;
 
 /// Push descriptors and descriptor buffers; obtained from [`CommandBufferRecording::descriptors`].
 ///

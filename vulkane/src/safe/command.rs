@@ -32,19 +32,9 @@
 //!   [`draw`](GraphicsRecorder::draw),
 //!   [`draw_indexed`](GraphicsRecorder::draw_indexed)
 
-use super::acceleration_structure::{
-    AccelerationStructure, AccelerationStructureBuildFlags, AccelerationStructureBuildMode,
-    AccelerationStructureGeometry, AccelerationStructureType, BuildRange,
-};
 use super::descriptor::{DescriptorSet, ShaderStageFlags};
 use super::device_inner::DeviceInner;
-use super::flags::{AccessFlags, AccessFlags2, PipelineStage, PipelineStage2};
-use super::graphics_pipeline::GraphicsPipeline;
 use super::image::{BufferImageCopy, Image, ImageBarrier, ImageLayout, ImageView, Sampler};
-use super::pipeline::{ComputePipeline, PipelineLayout};
-use super::query::QueryPool;
-use super::ray_tracing_pipeline::{RayTracingPipeline, ShaderBindingRegion};
-use super::render_pass::{Framebuffer, RenderPass};
 use super::{Buffer, Device, Error, Result, check};
 use crate::raw::bindings::*;
 use std::sync::Arc;

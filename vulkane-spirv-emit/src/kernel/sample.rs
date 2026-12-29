@@ -103,7 +103,7 @@ impl Kc<'_> {
             (at, floor, texels, i)
         };
         if !linear {
-            let texel = self.texel(&texels, i)?;
+            let texel = texels.texel(self, i)?;
             return self.store_local(*local, texel);
         }
         let (t, rest, next) = {
@@ -115,8 +115,8 @@ impl Kc<'_> {
             let next = lo(e.b.i_add(texels.int, None, i, step))?;
             (t, rest, next)
         };
-        let first = self.texel(&texels, i)?;
-        let second = self.texel(&texels, next)?;
+        let first = texels.texel(self, i)?;
+        let second = texels.texel(self, next)?;
         let sum = {
             let mut e = self.em.borrow_mut();
             let first = lo(e.b.f_mul(f32_t, None, first, rest))?;
@@ -125,30 +125,32 @@ impl Kc<'_> {
         };
         self.store_local(*local, sum)
     }
+}
 
+impl Texels {
     /// The element `i` addresses, `i` brought into the buffer by the address mode.
-    fn texel(&self, x: &Texels, i: Word) -> Result<Word, LowerError> {
-        let zero = self.u32_const(0);
-        let f32_t = self.t();
-        let mut e = self.em.borrow_mut();
-        let int = x.int;
+    fn texel(&self, kc: &Kc<'_>, i: Word) -> Result<Word, LowerError> {
+        let zero = kc.u32_const(0);
+        let f32_t = kc.t();
+        let mut e = kc.em.borrow_mut();
+        let int = self.int;
         // Wrap is `rem_euclid` with no negative operand to the remainder: `s` is all ones for a negative `i`, else
         // zero.
-        let index = if x.wrap {
+        let index = if self.wrap {
             let shift = e.b.constant_bit32(int, 31);
             let s = lo(e.b.shift_right_arithmetic(int, None, i, shift))?;
             let j = lo(e.b.bitwise_xor(int, None, i, s))?;
-            let r = lo(e.b.s_rem(int, None, j, x.length))?;
+            let r = lo(e.b.s_rem(int, None, j, self.length))?;
             let flipped = lo(e.b.bitwise_xor(int, None, s, r))?;
-            let add = lo(e.b.bitwise_and(int, None, x.length, s))?;
+            let add = lo(e.b.bitwise_and(int, None, self.length, s))?;
             lo(e.b.i_add(int, None, flipped, add))?
         } else {
             let (low, one) = (e.b.constant_bit32(int, 0), e.b.constant_bit32(int, 1));
-            let last = lo(e.b.i_sub(int, None, x.length, one))?;
+            let last = lo(e.b.i_sub(int, None, self.length, one))?;
             e.gl_on(int, GLOp::SClamp, &[i, low, last])?
         };
         let ptr_t = e.b.type_pointer(None, StorageClass::StorageBuffer, f32_t);
-        let ptr = lo(e.b.access_chain(ptr_t, None, x.variable, [zero, index]))?;
+        let ptr = lo(e.b.access_chain(ptr_t, None, self.variable, [zero, index]))?;
         lo(e.b.load(f32_t, None, ptr, None, []))
     }
 }

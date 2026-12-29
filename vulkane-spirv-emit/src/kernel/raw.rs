@@ -15,7 +15,7 @@ use unpopped_vocab::ElementKind;
 
 use super::{Memory, refuse};
 use crate::family::Family;
-use crate::operands::type_of;
+use crate::ids::type_of;
 use crate::ops::lo;
 
 /// log2 of the size of the element types a raw access is lowered for.
@@ -95,7 +95,7 @@ impl Memory<'_, '_> {
             } => {
                 let slot = usize::try_from(*alloc).expect("alloc id fits usize");
                 let decl = &self.kc.kernel.allocs[slot];
-                if self.kc.alloc_is_other_type(slot) {
+                if (Memory { kc: self.kc }).alloc_is_other_type(slot) {
                     return Err(refuse(
                         self.kc.kernel,
                         format!(

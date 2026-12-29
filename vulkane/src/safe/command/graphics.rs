@@ -2,6 +2,8 @@
 //! Graphics-pipeline binding, draws and dynamic state on [`CommandBufferRecording`], through [`GraphicsRecorder`].
 
 use super::*;
+use crate::safe::GraphicsPipeline;
+use crate::safe::PipelineLayout;
 
 /// Graphics-pipeline binding, draws and dynamic state; obtained from [`CommandBufferRecording::graphics`].
 ///

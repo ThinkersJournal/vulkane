@@ -10,7 +10,7 @@ use unpopped::kernel::{ParamKind, SampleAddress, SampleFilter, Stmt};
 use unpopped_vocab::ElementKind::{F32, I32};
 
 use super::W;
-use crate::module;
+use crate::bind;
 
 /// The widest range of floats that converts to a 32-bit integer and leaves room to add one.
 const INT_RANGE: f64 = 2_147_483_520.0;
@@ -43,7 +43,7 @@ impl W<'_> {
                 "`Sample` is lowered for a rank-1 buffer of an `F32` kernel with no strided view and no device calls",
             ));
         }
-        let name = module::bound(self.bind, *buffer).name();
+        let name = bind::bound(self.bind, *buffer).name();
         let (Some(len), Some(int)) = (self.d.array_length(&name), self.d.type_name(I32)) else {
             return Err(self.no("`Sample` needs a buffer's length, which has no spelling here"));
         };

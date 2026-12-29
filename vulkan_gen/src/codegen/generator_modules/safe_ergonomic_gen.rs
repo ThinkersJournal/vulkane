@@ -793,6 +793,7 @@ fn set_output_stypes(body: &str, chainable: &HashSet<&str>) -> String {
     out
 }
 
+/// Write the safe extension-trait file into `output_dir` from the command and struct tables in `intermediate_dir`.
 pub fn generate_safe_ergonomic(
     intermediate_dir: &Path,
     output_dir: &Path,

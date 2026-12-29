@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `vulkan_gen` 0.5.2: the row 9a module-cycle fix changes its source, and 0.5.1 is already served on crates.io with different source, so the version-divergence gate requires an unpublished version. No other crate version was bumped. The same 0.5.2 (still unpublished) also carries the `vk.xml` 368 generator fix: a mutable `void*` parameter is no longer turned into a by-value `-> c_void` safe method (`vkGetLatencyTimingsLegacyNV`, new in 368).
 
+## [0.60.2] — internal: module cycles and size findings removed (ROADMAP 9b); no API or output change
+
+No public path or behaviour changes, so there is nothing to migrate.
+
+- `vulkane-kernel-text`: the `expr`/`module`/`scope`/`stmt` cycle is broken. What a device call binds moves to a leaf
+  module `bind` (re-exported from the crate root as before), and `uses_collective` moves beside the other block queries.
+- `vulkane-spirv-emit`: the `cast`/`operands`/`ops` cycle is broken (leaf modules `rte` and `ids`).
+- Both statement walkers hand `Data` statements (and, in kernel-text, `Call`) to facet types.
+- `vulkane`: each command sub-recorder imports the types only it names.
+- `vulkan_gen`: the one undocumented public function is documented.
+
 ## [0.60.1] — HLSL math table completed; tests for the 0.166 declines
 
 `vulkane-hlsl-parse` also maps `log2`, `log10`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `sign`, `rcp` and `fmod` (the truncated remainder).

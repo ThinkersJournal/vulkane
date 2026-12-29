@@ -43,6 +43,7 @@
 
 mod atomic;
 mod check;
+mod data;
 mod declare;
 mod flow;
 mod mma;
@@ -66,12 +67,13 @@ use unpopped::kernel::{BarrierKind, Block, KernelFn, MemoryOrder, ParamKind, Pla
 use unpopped::types::Ty;
 use unpopped_vocab::ElementKind;
 
-use crate::cast::Rte;
 use crate::family::Family;
 use crate::ops::{Em, PlanIo, Temps, lo};
+use crate::rte::Rte;
 use crate::{KernelSeams, lower_body};
 use atomic::Atomics;
 use check::check_scope;
+use data::Data;
 use declare::{Module, declare};
 use flow::Flow;
 pub(crate) use module::lower_module;
@@ -287,11 +289,6 @@ impl Kc<'_> {
         self.em.borrow().t
     }
 
-    /// Whether allocation `slot` holds a type other than the compute dtype.
-    fn alloc_is_other_type(&self, slot: usize) -> bool {
-        self.alloc_elem[slot] != self.t()
-    }
-
     /// A `u32` constant.
     fn u32_const(&self, v: u32) -> Word {
         self.em
@@ -332,9 +329,9 @@ impl Kc<'_> {
     fn stmt(&self, s: &Stmt) -> Result<(), LowerError> {
         match s {
             Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Load { .. } | Stmt::Store { .. } => {
-                self.data(s)
+                Data { kc: self }.data(s)
             }
-            Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
+            Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => Data { kc: self }.masked(s),
             // One thread's lane reorder: one assignment per result from the source lane the constant list names.
             Stmt::LaneShuffle {
                 values,
@@ -348,7 +345,7 @@ impl Kc<'_> {
                             "a lane shuffle names a lane past its values",
                         ));
                     };
-                    self.assign(*r, v)?;
+                    Data { kc: self }.assign(*r, v)?;
                 }
                 Ok(())
             }
@@ -392,57 +389,6 @@ impl Kc<'_> {
             )),
         }
     }
-
-    /// `Let`, `Assign`, `Load` and `Store`.
-    fn data(&self, s: &Stmt) -> Result<(), LowerError> {
-        match s {
-            Stmt::Let { local, init: value } | Stmt::Assign { local, value } => {
-                self.assign(*local, value)
-            }
-            Stmt::Load { local, place } => Memory { kc: self }.load_stmt(*local, place),
-            Stmt::Store { place, value } => Memory { kc: self }.store_stmt(place, value),
-            _ => unreachable!("`stmt` routes only data statements here"),
-        }
-    }
-
-    /// Predicated access (ROADMAP 9e) as the structured `If` it means: the access sits in the taken arm only, so the
-    /// memory is not touched where the mask is false (no bounds check, no race record). A `OpSelect` of a load would
-    /// still execute it.
-    fn masked(&self, s: &Stmt) -> Result<(), LowerError> {
-        let (mask, then, els) = match s {
-            Stmt::MaskedLoad {
-                local,
-                place,
-                mask,
-                fill,
-            } => (
-                mask,
-                Block(vec![Stmt::Load {
-                    local: *local,
-                    place: place.clone(),
-                }]),
-                Block(vec![Stmt::Assign {
-                    local: *local,
-                    value: fill.clone(),
-                }]),
-            ),
-            Stmt::MaskedStore { place, value, mask } => (
-                mask,
-                Block(vec![Stmt::Store {
-                    place: place.clone(),
-                    value: value.clone(),
-                }]),
-                Block(vec![]),
-            ),
-            _ => unreachable!("`stmt` routes only masked statements here"),
-        };
-        Flow { kc: self }.lower_if(mask, &then, &els)
-    }
-
-    fn assign(&self, local: u32, value: &ScalarExpr) -> Result<(), LowerError> {
-        let v = self.expr(value)?;
-        self.store_local(local, v)
-    }
 }
 
 /// Places: pointers into buffers and arrays, and the loads and stores through them.
@@ -451,6 +397,11 @@ struct Memory<'a, 'k> {
 }
 
 impl Memory<'_, '_> {
+    /// Whether allocation `slot` holds a type other than the compute dtype.
+    fn alloc_is_other_type(&self, slot: usize) -> bool {
+        self.kc.alloc_elem[slot] != self.kc.t()
+    }
+
     /// The SPIR-V type of the element `place` names.
     fn place_ty(&self, place: &Place) -> Word {
         match place {

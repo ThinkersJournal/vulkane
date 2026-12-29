@@ -15,16 +15,20 @@ use unpopped::kernel::{
 use unpopped::types::{Ty, infer_ty_in};
 use unpopped_vocab::ElementKind;
 
+use crate::bind;
 use crate::dialect::{Dialect, SubgroupCollective, is_narrow_int};
 use crate::expr;
-use crate::module;
 use crate::scope::{Scope, place_name, place_ok, refuse};
 
 mod atomic;
+mod call;
+mod data;
 mod print;
 mod sample;
 
 use atomic::Atomics;
+use call::Calls;
+use data::Data;
 
 /// The text being written.
 struct W<'a> {
@@ -39,27 +43,17 @@ struct W<'a> {
     fns: Option<&'a [KernelFn]>,
     /// In a device function, the locals holding its values: the first is returned, the rest go to out-parameters.
     ret: &'a [u32],
-    /// In a device function, what is bound to each parameter (see [`module::Bind`]).
-    bind: &'a [Option<module::Target>],
+    /// In a device function, what is bound to each parameter (see [`bind::Bind`]).
+    bind: &'a [Option<bind::Target>],
 }
 
 /// Write the body of `kernel` at one level of indentation.
-/// Whether `block` holds a `Collective` at any depth.
-pub(crate) fn uses_collective(block: &Block) -> bool {
-    block.0.iter().any(|s| match s {
-        Stmt::Collective { .. } => true,
-        Stmt::If { then, els, .. } => uses_collective(then) || uses_collective(els),
-        Stmt::For { body, .. } | Stmt::While { body, .. } => uses_collective(body),
-        _ => false,
-    })
-}
-
 pub(crate) fn emit_body(
     d: &dyn Dialect,
     kernel: &KernelFn,
     sc: &Scope,
     fns: Option<&[KernelFn]>,
-    (ret, bind): (&[u32], &[Option<module::Target>]),
+    (ret, bind): (&[u32], &[Option<bind::Target>]),
     out: &mut String,
 ) -> Result<(), LowerError> {
     let mut w = W {
@@ -74,7 +68,7 @@ pub(crate) fn emit_body(
         ret,
         bind,
     };
-    w.scalar_params()?;
+    Calls { w: &mut w }.scalar_params()?;
     w.block(&kernel.body).map(drop)
 }
 
@@ -222,8 +216,8 @@ impl W<'_> {
 
     fn stmt(&mut self, s: &Stmt) -> Result<(), LowerError> {
         match s {
-            Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Load { .. } | Stmt::Store { .. } => self.data(s),
-            Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => self.masked(s),
+            Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Load { .. } | Stmt::Store { .. } => Data { w: self }.data(s),
+            Stmt::MaskedLoad { .. } | Stmt::MaskedStore { .. } => Data { w: self }.masked(s),
             Stmt::Barrier { .. } | Stmt::Fence { .. } => self.sync(s),
             Stmt::AtomicRmw { .. } | Stmt::AtomicCas { .. } | Stmt::AtomicCasWeak { .. } => {
                 Atomics { w: self }.atomic(s)
@@ -251,7 +245,7 @@ impl W<'_> {
             Stmt::Break => self.emit("break;"),
             Stmt::Continue => self.emit("continue;"),
             Stmt::Return => {
-                for line in module::leave(self.d, self.ret) {
+                for line in bind::leave(self.d, self.ret) {
                     self.emit(&line)?;
                 }
                 Ok(())
@@ -260,12 +254,12 @@ impl W<'_> {
                 callee,
                 args,
                 result,
-            } if self.fns.is_some() => self.call(*callee, args, result.as_slice()),
+            } if self.fns.is_some() => Calls { w: self }.call(*callee, args, result.as_slice()),
             Stmt::CallTuple {
                 callee,
                 args,
                 results,
-            } if self.fns.is_some() => self.call(*callee, args, results),
+            } if self.fns.is_some() => Calls { w: self }.call(*callee, args, results),
             // U50 (unpopped 0.64): `Assume` is a pure value fact (undefined behaviour on a device when false, so omitting it
             // cannot change defined behaviour) and the migration note lets an emitter ignore it. Emitting nothing keeps every
             // kernel a front end gives a `multiple_of` fact; a hint is a later row, after the target's documented hint is read.
@@ -279,185 +273,6 @@ impl W<'_> {
                 crate::coverage::not_lowered_note(other).map_or_else(String::new, |n| format!(": {n}"))
             ))),
         }
-    }
-
-    /// `lR = fnC(args, outs);` (ROADMAP 8g): a buffer argument is not passed, it names the instance called. `dests`
-    /// takes the callee's values in order; a `Call` of a callee with several takes the first.
-    fn call(&mut self, callee: u32, args: &[CallArg], dests: &[u32]) -> Result<(), LowerError> {
-        let values = self
-            .fns
-            .and_then(|f| f.get(callee as usize))
-            .map_or(0, |f| f.all_results().count());
-        let mut text: Vec<String> = self
-            .d
-            .call_prefix()
-            .iter()
-            .map(|a| (*a).to_string())
-            .collect();
-        let bind = module::bind_of(self.bind, args);
-        for t in module::targets_of(&bind) {
-            let name = t.name();
-            let passed = match t {
-                module::Target::Buffer(_) => self.d.buffer_argument(&name, false, false),
-                module::Target::Alloc(_) => self.d.array_argument(&name, false, false),
-            };
-            if passed.is_some() {
-                text.push(name);
-            }
-        }
-        let Some(by_value) = module::value_args(self.kernel, args) else {
-            return Err(self.no("this argument to a device call is not lowered yet"));
-        };
-        for e in &by_value {
-            text.push(self.expr(e)?);
-        }
-        let mut scratch = Vec::new();
-        for i in 1..values {
-            let var = match dests.get(i) {
-                Some(l) => format!("l{l}"),
-                None => {
-                    self.pins += 1;
-                    let var = format!("d{}", self.pins);
-                    scratch.push(self.d.scratch(&var, self.sc.signed));
-                    var
-                }
-            };
-            text.push(self.d.out_argument(&var));
-        }
-        for line in scratch {
-            self.emit(&line)?;
-        }
-        let name = module::name_of(callee as usize, &bind);
-        let call = format!("{name}({});", text.join(", "));
-        match dests.first() {
-            Some(l) => self.emit(&format!("l{l} = {call}")),
-            None => self.emit(&call),
-        }
-    }
-
-    /// In a viewed kernel, each scalar parameter's local starts at its value in the params block.
-    fn scalar_params(&mut self) -> Result<(), LowerError> {
-        if !self.sc.viewed {
-            return Ok(());
-        }
-        for (i, p) in self.kernel.params.iter().enumerate() {
-            if let ParamKind::Scalar { local, .. } = p.kind {
-                let Some(v) = self.d.scalar_param(i) else {
-                    return Err(self.no("a scalar parameter has no spelling here"));
-                };
-                self.line(&format!("l{local} = {v};"));
-            }
-            if let ParamKind::Struct { fields } = &p.kind {
-                for (k, f) in fields.iter().enumerate() {
-                    let Some(v) = self.d.struct_field_param(i, k) else {
-                        return Err(self.no("a struct parameter has no spelling here"));
-                    };
-                    self.line(&format!("l{} = {v};", f.local));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn data(&mut self, s: &Stmt) -> Result<(), LowerError> {
-        match s {
-            Stmt::Let { local, init: v } | Stmt::Assign { local, value: v } => {
-                let v = self.expr(v)?;
-                self.emit(&format!("l{local} = {v};"))
-            }
-            Stmt::Load { local, place } => {
-                let mut at = Places { w: self };
-                if let Some((name, index, elem, writable)) = at.packed(place)? {
-                    let Some(e) = self.d.packed_load(&name, &index, elem, writable) else {
-                        return Err(self.no(format!("a packed {elem:?} load has no spelling here")));
-                    };
-                    return self.emit(&format!("l{local} = {e};"));
-                }
-                let (e, pun) = at.accessed(place)?;
-                let mut e = at.read_of(place, e)?;
-                if let Some((stored, value)) = pun {
-                    e = at.w.punned(&e, stored, value)?;
-                }
-                if let Some(elem) = at.buffer_elem(place) {
-                    e = self.d.buffer_read(elem, e);
-                }
-                self.emit(&format!("l{local} = {e};"))
-            }
-            Stmt::Store { place, value } => {
-                if let Some((name, index, elem, _)) = (Places { w: self }).packed(place)? {
-                    let v = self.expr(value)?;
-                    let Some(lines) = self.d.packed_store(&name, &index, elem, &v) else {
-                        return Err(
-                            self.no(format!("a packed {elem:?} store has no spelling here"))
-                        );
-                    };
-                    return lines.iter().try_for_each(|l| self.emit(l));
-                }
-                let (e, pun) = Places { w: self }.accessed(place)?;
-                let v = self.expr(value)?;
-                let mut v = match pun {
-                    // A float is pinned before its bits are taken, so its multiplies and adds are not fused.
-                    Some((stored, value @ ElementKind::F32)) => {
-                        let v = self.pinned_elem(v, value)?;
-                        self.punned(&v, value, stored)?
-                    }
-                    Some((stored, value)) => self.punned(&v, value, stored)?,
-                    None => self.pinned(v, place)?,
-                };
-                if let Some(elem) = (Places { w: self }).buffer_elem(place) {
-                    v = self.d.buffer_write(elem, v);
-                }
-                let text = Places { w: self }.write_of(place, &e, &v)?;
-                self.emit(&text)
-            }
-            _ => unreachable!("`stmt` routes only data statements here"),
-        }
-    }
-
-    /// Predicated access (ROADMAP 9e): a guarded plain access, so the memory is not touched where the mask is false
-    /// (no bounds check, no race record: exactly the IR's meaning). `MaskedLoad` is
-    /// `if (mask) { l = element; } else { l = fill; }`, `MaskedStore` is `if (mask) { element = value; }`; each goes
-    /// through the plain `Load` / `Store` path, so an atomically typed buffer and a pinned float value behave as there.
-    fn masked(&mut self, s: &Stmt) -> Result<(), LowerError> {
-        match s {
-            Stmt::MaskedLoad {
-                local,
-                place,
-                mask,
-                fill,
-            } => {
-                let t = self.condition(mask)?;
-                self.line(&format!("if {t} {{"));
-                self.guarded(&Stmt::Load {
-                    local: *local,
-                    place: place.clone(),
-                })?;
-                self.line("} else {");
-                self.guarded(&Stmt::Assign {
-                    local: *local,
-                    value: fill.clone(),
-                })?;
-                self.emit("}")
-            }
-            Stmt::MaskedStore { place, value, mask } => {
-                let t = self.condition(mask)?;
-                self.line(&format!("if {t} {{"));
-                self.guarded(&Stmt::Store {
-                    place: place.clone(),
-                    value: value.clone(),
-                })?;
-                self.emit("}")
-            }
-            _ => unreachable!("`stmt` routes only masked statements here"),
-        }
-    }
-
-    /// One data statement one level deeper (the depth is restored on an error too).
-    fn guarded(&mut self, s: &Stmt) -> Result<(), LowerError> {
-        self.depth += 1;
-        let r = self.data(s);
-        self.depth -= 1;
-        r
     }
 
     fn sync(&mut self, s: &Stmt) -> Result<(), LowerError> {
@@ -663,9 +478,9 @@ impl Places<'_, '_> {
             )));
         }
         let (name, idx, is_buffer) = match place {
-            // A parameter bound to an array was rewritten to it (`module::instance`).
+            // A parameter bound to an array was rewritten to it (`bind::instance`).
             Place::Logical { buffer, coords } => {
-                let b = module::bound(self.w.bind, *buffer).name();
+                let b = bind::bound(self.w.bind, *buffer).name();
                 (b, &coords[0], true)
             }
             Place::Alloc { alloc, index } => (format!("a{alloc}"), index, false),

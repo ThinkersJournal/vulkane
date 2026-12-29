@@ -2,6 +2,8 @@
 //! Query-pool resets and timestamps on [`CommandBufferRecording`], through [`QueryRecorder`].
 
 use super::*;
+use crate::safe::PipelineStage;
+use crate::safe::QueryPool;
 
 /// Query-pool resets and timestamps; obtained from [`CommandBufferRecording::query`].
 ///

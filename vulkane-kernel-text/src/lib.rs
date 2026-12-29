@@ -28,6 +28,7 @@
 //! The thirteen NVIDIA-only statements of board 434 C and its extension (`CopyAsync`, `Collective`,
 //! `MbarInit`, `WgmmaWait`, ...) and `LaunchGrid` (board 539) are refused by name, at any nesting depth, before the walk starts.
 
+mod bind;
 mod bindless;
 mod coverage;
 mod decline;
@@ -43,16 +44,17 @@ mod stmt;
 mod vector;
 mod views;
 
+pub use bind::{
+    Bind, Target, array_argument_refusal, bind_of, bound, instance, name_of, value_args,
+    value_params,
+};
 pub use coverage::{Coverage, coverage, coverage_in, not_lowered_note};
 pub use decline::{
     DECLINED_434C, DECLINED_434C_EXT, DECLINED_539, DECLINED_MAX_DEPTH, collective_is_ruled,
     declined_by_name, declined_by_name_with,
 };
 pub use dialect::{BIT_OPS, COMPARISONS, Decl, Dialect, Layout, SubgroupCollective, operator};
-pub use module::{
-    Bind, Target, array_argument_refusal, bind_of, bound, callee_refusal, declined_extern,
-    instance, lower_module, name_of, reached, value_args, value_params,
-};
+pub use module::{callee_refusal, declined_extern, lower_module, reached};
 pub use print::{PrintFormat, print_format, print_literal};
 pub use resolve::{rewrite_module_statements, rewrite_statements};
 pub use scalarize::scalarize;
@@ -90,7 +92,7 @@ pub fn lower_kernel(
     // The body first: a rounding conversion in it adds a declaration to the prologue.
     let mut body = String::new();
     stmt::emit_body(dialect, kernel, &sc, None, (&[], &[]), &mut body)?;
-    let mut out = dialect.prologue_for(&sc.layout(kernel), stmt::uses_collective(&kernel.body));
+    let mut out = dialect.prologue_for(&sc.layout(kernel), scope::uses_collective(&kernel.body));
     out.push_str(&body);
     out.push_str(dialect.epilogue());
     let generated = GeneratedKernel::new(kernel.name.clone(), out);

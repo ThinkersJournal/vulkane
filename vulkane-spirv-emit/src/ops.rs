@@ -10,9 +10,9 @@ use unpopped::ir::{ArithOp, BinaryOp, UnaryOp};
 use unpopped_vocab::ElementKind;
 
 use crate::accuracy::{arith_refusal, binary_refusal, unary_refusal};
-use crate::cast::Rte;
 use crate::family::Family;
-use crate::operands::{is_wide_value, type_of};
+use crate::ids::{is_wide_value, type_of};
+use crate::rte::Rte;
 
 /// GLSL.std.450 instruction numbers this backend uses, from `extinst.glsl.std.450.grammar.json`
 /// (SPIR-V Headers, Vulkan SDK 1.4.350). `rspirv` 0.13 ships no enum for them.
