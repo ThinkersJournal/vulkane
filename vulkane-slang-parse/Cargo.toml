@@ -1,6 +1,6 @@
 [package]
 name         = "vulkane-slang-parse"
-version      = "0.60.1"
+version      = "0.60.2"
 edition      = "2024"
 # 1.90: `fishstringer-slang-parse` 0.36.0 declares it (read from its published manifest 2026-12-27).
 rust-version = "1.90"
